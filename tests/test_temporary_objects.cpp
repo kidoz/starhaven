@@ -2006,9 +2006,10 @@ TEST_CASE("8080 removal paths retain existing particles without adding a burst o
         std::ranges::none_of(live.trail_particles(), [](const auto& p) { return p.remaining; }));
 }
 
-TEST_CASE("1000 and 2081 redirect away from decorations without transforming or resetting age",
-          "[temporary-objects]") {
-    const auto id = GENERATE(1000U, 2081U);
+TEST_CASE(
+    "1000, 2081 and 4070 redirect away from decorations without transforming or resetting age",
+    "[temporary-objects]") {
+    const auto id = GENERATE(1000U, 2081U, 4070U);
     CAPTURE(id);
     const Resources resources;
     TemporaryObjects live;
@@ -2065,7 +2066,7 @@ TEST_CASE("1000 and 2081 redirect away from decorations without transforming or 
     constexpr float kDamping = 58500.0f / 65536.0f;
     REQUIRE(std::hypot(after.velocity.x, after.velocity.z) ==
             Approx(std::hypot(before.velocity.x, before.velocity.z) * kDamping));
-    const float gravity = id == 1000 ? 5.0f : 0.0f;
+    const float gravity = id == 2081 ? 0.0f : 5.0f;
     REQUIRE(after.velocity.y == Approx((before.velocity.y - gravity) * kDamping));
     REQUIRE(after.definition.lifetime == before.definition.lifetime);
     REQUIRE(after.active);
@@ -2135,7 +2136,7 @@ TEST_CASE("1000 and 2081 decoration candidates use swept height and positive dim
 TEST_CASE("decoration contact remains scoped to researched families", "[temporary-objects]") {
     const Resources resources;
     TemporaryObjects live;
-    spawn(live, resources, request(GENERATE(4070U, 8080U)));
+    spawn(live, resources, request(8080));
     const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 20, 200}};
     ObjectContacts contacts{};
     contacts.decorations = decorations;
@@ -2149,9 +2150,9 @@ TEST_CASE("researched families choose decoration contacts against characters and
           "[temporary-objects]") {
     const Resources resources;
     TemporaryObjects live;
-    auto req = request(GENERATE(1000U, 1050U, 2081U, 2100U));
-    const bool actor_impact = req.object_id == 1050;
-    const bool impact = actor_impact || req.object_id == 2100;
+    auto req = request(GENERATE(1000U, 1050U, 2081U, 2100U, 4070U));
+    const bool actor_impact = req.object_id == 1050 || req.object_id == 4070;
+    const bool impact = req.object_id == 1050 || req.object_id == 2100;
     req.scatter = true;
     req.speed = 32767;
     spawn(live, resources, req);
@@ -2194,7 +2195,7 @@ TEST_CASE("researched families choose decoration contacts against characters and
             (wall_first || (actor_first && (!tied || actor_impact)) ? 0U : 1U));
     REQUIRE(step.bounces == (wall_first && !impact ? 1U : 0U));
     REQUIRE(step.detonations.size() ==
-            (impact && (!actor_first || tied || actor_impact) ? 1U : 0U));
+            ((impact && (!actor_first || tied)) || (actor_first && actor_impact) ? 1U : 0U));
 }
 
 TEST_CASE("settled no-gravity 2081 still checks decorations without extra particles",
@@ -2354,4 +2355,102 @@ TEST_CASE("2100 can deflect from an actor then impact a decoration in one tick",
     REQUIRE(next.decoration_contacts == 0);
     REQUIRE(next.detonations.empty());
     REQUIRE(next.trail_emitted == 0);
+}
+
+TEST_CASE("4070 decoration deflection keeps its deadline and emits no particles",
+          "[temporary-objects]") {
+    Resources resources;
+    resources.objects[7].lifetime = 24;
+    TemporaryObjects live;
+    spawn(live, resources, request(4070));
+    std::array decorations{ObjectDecoration{7, {0, 100, 0}, 20, 200}};
+    ObjectContacts contacts;
+    contacts.decorations = decorations;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 1);
+    REQUIRE(live.advance(10, {}, nullptr, &contacts).decoration_contacts == 0);
+    decorations.front().position.x = 1000;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 0);
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
+    decorations.front().position.x = 0;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 1);
+    REQUIRE(live.slots().front().age == 13);
+    REQUIRE(live.advance(10, {}, nullptr, &contacts).detonations.empty());
+    const auto end = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(end.detonations.size() == 1);
+    REQUIRE(end.trail_emitted == 0);
+    REQUIRE(live.slots().front().definition.id == 4071);
+    REQUIRE(live.slots().front().age == 0);
+    REQUIRE(render::length(live.slots().front().velocity) == 0);
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
+    const auto rest = live.advance(resources.objects[8].lifetime, {}, nullptr, &contacts);
+    REQUIRE(rest.decoration_contacts == 0);
+    REQUIRE(rest.expired == 1);
+    REQUIRE(rest.detonations.empty());
+    for (const auto& particle : live.trail_particles())
+        REQUIRE(particle.remaining == 0);
+}
+
+TEST_CASE("4070 decoration cutoff precedes ordinary response and requires impact flag",
+          "[temporary-objects]") {
+    Resources resources;
+    const bool impact = GENERATE(false, true);
+    if (!impact)
+        resources.objects[7].flags &= ~0x40U;
+    TemporaryObjects live;
+    auto req = request(4070);
+    req.speed = 32767;
+    spawn(live, resources, req);
+    (void)live.advance(24, {});
+    const std::array decorations{ObjectDecoration{0, live.slots().front().position, 20, 200}};
+    ObjectContacts contacts;
+    contacts.decorations = decorations;
+    const auto hit = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(hit.decoration_contacts == (impact ? 1U : 0U));
+    REQUIRE(hit.expired == (impact ? 1U : 0U));
+    REQUIRE(hit.detonations.empty());
+    REQUIRE(hit.trail_emitted == 0);
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
+}
+
+TEST_CASE("settled gravity 4070 skips decorations but keeps its timed replacement",
+          "[temporary-objects]") {
+    const Resources resources;
+    TemporaryObjects live;
+    auto req = request(4070);
+    req.z = 0;
+    req.speed = 0;
+    spawn(live, resources, req);
+    const auto collision = floor();
+    (void)live.advance(8, collision);
+    REQUIRE(live.slots().front().resting);
+    const std::array decorations{ObjectDecoration{0, {0, 0, 0}, 20, 160}};
+    ObjectContacts contacts;
+    contacts.decorations = decorations;
+    const auto rest = live.advance(247, collision, nullptr, &contacts);
+    REQUIRE(rest.decoration_contacts == 0);
+    REQUIRE(rest.detonations.empty());
+    REQUIRE(live.advance(1, collision, nullptr, &contacts).detonations.size() == 1);
+    REQUIRE(live.slots().front().definition.id == 4071);
+}
+
+TEST_CASE("4070 decoration deflection can precede a party impact in one tick",
+          "[temporary-objects]") {
+    const Resources resources;
+    TemporaryObjects live;
+    auto req = request(4070);
+    req.scatter = true;
+    req.speed = 32767;
+    spawn(live, resources, req);
+    const auto delta = live.slots().front().velocity * (1.0f / 128);
+    const std::array decorations{ObjectDecoration{0, {0, 0, 0}, 4, 1000}};
+    ObjectContacts contacts;
+    contacts.decorations = decorations;
+    contacts.party = ObjectParty{{delta.x / 4, 0, 0}, 4, 1000};
+    const auto hit = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(hit.decoration_contacts == 1);
+    REQUIRE(hit.party_contacts == 1);
+    REQUIRE(hit.detonations.size() == 1);
+    REQUIRE(hit.trail_emitted == 0);
+    REQUIRE(live.slots().front().definition.id == 4071);
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
 }

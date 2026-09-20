@@ -221,7 +221,11 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
             party_hit = true;
         }
     }
-    if (ordinary_contacts || object.definition.id == 1050 || object.definition.id == 2100) {
+    const bool skip_settled_decoration = object.definition.id == 4070 && object.resting &&
+                                         (object.definition.flags & kNoGravity) == 0;
+    if (!skip_settled_decoration &&
+        (ordinary_contacts || object.definition.id == 1050 || object.definition.id == 2100 ||
+         object.definition.id == 4070)) {
         for (const auto& decoration : contacts->decorations) {
             if (object.touching_decoration == decoration.index)
                 continue;
@@ -242,11 +246,12 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
     object.position = from + (to - from) * nearest - offset;
     if (decoration_hit != nullptr) {
         ++result.decoration_contacts;
-        if (ordinary_contacts) {
+        if (ordinary_contacts || (object.definition.id == 4070 &&
+                                  render::length(object.position - object.origin) < 5020.0f)) {
             redirect_from(object, decoration_hit->position);
             object.touching_decoration = decoration_hit->index;
         } else {
-            // IDs 1050/2100 consume type-5 contact in their shared impact action.
+            // Replacement impacts and far 4070 contacts use the common finish path.
             finish(object, result);
         }
     } else if (party_hit) {
@@ -326,7 +331,7 @@ void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collisi
         if (const auto fraction = contact_bodies(object, center, target, hit ? hit->fraction : 2.0f,
                                                  result, contacts)) {
             if (!object.active || (object.definition.id != 1000 && object.definition.id != 2081 &&
-                                   object.definition.id != 2100))
+                                   object.definition.id != 2100 && object.definition.id != 4070))
                 return;
             remaining *= 1 - *fraction;
             continue;

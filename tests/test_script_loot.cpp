@@ -1174,9 +1174,9 @@ TEST_CASE("live 2081 trails survive expiry and clear while particles remain", "[
     REQUIRE(loot.random == random);
 }
 
-TEST_CASE("live 1000 and 2081 decoration collision follows current visibility and descriptor",
+TEST_CASE("live 1000, 2081 and 4070 decoration collision follows current visibility and descriptor",
           "[script-loot]") {
-    const auto id = GENERATE(1000U, 2081U);
+    const auto id = GENERATE(1000U, 2081U, 4070U);
     CAPTURE(id);
     Fixture f;
     f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
@@ -1239,7 +1239,7 @@ TEST_CASE("live 1000 and 2081 decoration collision follows current visibility an
     REQUIRE(apply_script_decorations(f.session, shown, memory) == 1);
     const auto hit = advance(1.0 / 128);
     REQUIRE(hit.decoration_contacts == 1);
-    REQUIRE(hit.trail_emitted == 1);
+    REQUIRE(hit.trail_emitted == (id == 4070 ? 0U : 1U));
     REQUIRE(hit.detonations.empty());
     REQUIRE(hit.actor_contacts == 0);
     REQUIRE(loot.random == 123);
