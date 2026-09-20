@@ -14,7 +14,7 @@ std::vector<ObjectDecoration> decoration_bodies(const world::MapSession& session
     if (std::ranges::none_of(objects, [](const auto& object) {
             return object.active && (object.definition.id == 1000 || object.definition.id == 2081 ||
                                      object.definition.id == 1050 || object.definition.id == 2100 ||
-                                     object.definition.id == 4070);
+                                     object.definition.id == 4070 || object.definition.id == 8080);
         }))
         return {};
     std::vector<ObjectDecoration> bodies;

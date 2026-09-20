@@ -1254,10 +1254,9 @@ TEST_CASE("live 1000, 2081 and 4070 decoration collision follows current visibil
     REQUIRE(advance(1.0 / 128).decoration_contacts == 1);
 }
 
-TEST_CASE(
-    "live 1050 and 2100 decoration impacts follow opcode 13 visibility and descriptor changes",
-    "[script-loot]") {
-    const auto id = GENERATE(1050U, 2100U);
+TEST_CASE("live impact decoration contacts follow opcode 13 visibility and descriptor changes",
+          "[script-loot]") {
+    const auto id = GENERATE(1050U, 2100U, 8080U);
     CAPTURE(id);
     Fixture f;
     f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
@@ -1311,7 +1310,7 @@ TEST_CASE(
     REQUIRE(advance(0).decoration_contacts == 0);
     const auto first = advance(1.0 / 128);
     REQUIRE(first.decoration_contacts == (collides ? 1U : 0U));
-    REQUIRE(first.detonations.size() == (collides ? 1U : 0U));
+    REQUIRE(first.detonations.size() == (collides && id != 8080 ? 1U : 0U));
     REQUIRE(advance(1.0 / 128).decoration_contacts == 0);
     REQUIRE(loot.random == 123);
     live.clear();
@@ -1324,16 +1323,23 @@ TEST_CASE(
     REQUIRE(apply_script_decorations(f.session, shown, memory) == 1);
     const auto hit = advance(1.0 / 128);
     REQUIRE(hit.decoration_contacts == 1);
-    REQUIRE(hit.trail_emitted >= 5);
-    REQUIRE(hit.trail_emitted <= 10);
-    REQUIRE(hit.detonations.size() == 1);
     REQUIRE(hit.actor_contacts == 0);
     REQUIRE(loot.random == 123);
-    const auto rest = advance((id == 1050 ? 47.0 : 79.0) / 128);
-    REQUIRE(rest.decoration_contacts == 0);
-    REQUIRE(rest.detonations.empty());
-    REQUIRE(live.active_count() == 1);
-    REQUIRE(advance(1.0 / 128).expired == 1);
+    if (id == 8080) {
+        REQUIRE(hit.expired == 1);
+        REQUIRE(hit.trail_emitted == 0);
+        REQUIRE(hit.detonations.empty());
+        REQUIRE(live.active_count() == 0);
+    } else {
+        REQUIRE(hit.trail_emitted >= 5);
+        REQUIRE(hit.trail_emitted <= 10);
+        REQUIRE(hit.detonations.size() == 1);
+        const auto rest = advance((id == 1050 ? 47.0 : 79.0) / 128);
+        REQUIRE(rest.decoration_contacts == 0);
+        REQUIRE(rest.detonations.empty());
+        REQUIRE(live.active_count() == 1);
+        REQUIRE(advance(1.0 / 128).expired == 1);
+    }
     live.clear();
     REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
     const std::array passable{world::DecorationChange{0, true, "B"}};

@@ -161,7 +161,7 @@ chest placement consumers use them directly. `observed`
 
 Event-object collision searches read both fields as signed words. They skip
 hidden placements (`0x20`) and no-block descriptors (`1`); no-draw (`2`) alone
-does not suppress collision. StarHaven's ID-1000/1050/2081/2100/4070 paths resolve current
+does not suppress collision. StarHaven's six supported temporary-object paths resolve current
 descriptors, reject missing rows/nonpositive signed dimensions and respond through the
 [temporary-object lifecycle](map-events.md#temporary-object-lifecycle).
 IDs 1050/2100 invoke their impact actions and become stationary IDs 1051/2101
@@ -169,7 +169,9 @@ with an incoming-color particle burst; IDs 1000/2081 redirect and damp without
 replacement. ID 4070 also redirects and damps on decoration contact, but its
 impact displacement guard runs first and its original deadline still replaces
 it with ID 4071. Settled gravity-enabled 4070 skips the decoration search.
-Other object families' decoration responses remain unimplemented.
+ID 8080 removes on decoration contact without replacement, actor resistance or
+new particles; existing particles retain their own deadlines. Other object IDs'
+decoration responses remain unimplemented.
 
 ## `+0x46` is light radius
 

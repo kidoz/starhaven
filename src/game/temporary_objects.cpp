@@ -225,7 +225,7 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
                                          (object.definition.flags & kNoGravity) == 0;
     if (!skip_settled_decoration &&
         (ordinary_contacts || object.definition.id == 1050 || object.definition.id == 2100 ||
-         object.definition.id == 4070)) {
+         object.definition.id == 4070 || object.definition.id == 8080)) {
         for (const auto& decoration : contacts->decorations) {
             if (object.touching_decoration == decoration.index)
                 continue;
@@ -251,7 +251,7 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
             redirect_from(object, decoration_hit->position);
             object.touching_decoration = decoration_hit->index;
         } else {
-            // Replacement impacts and far 4070 contacts use the common finish path.
+            // Replacement impacts, 8080 removal and far 4070 contacts finish here.
             finish(object, result);
         }
     } else if (party_hit) {

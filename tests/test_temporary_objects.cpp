@@ -1446,8 +1446,9 @@ TEST_CASE("party contacts remain gated by object family and impact flag", "[temp
     }
 }
 
-TEST_CASE("8080 party removal needs no replacement even at distant contacts",
+TEST_CASE("8080 party and decoration removal need no replacement even at distant contacts",
           "[temporary-objects]") {
+    const bool decoration = GENERATE(false, true);
     const Resources resources;  // deliberately no 8081 descriptor
     TemporaryObjects live;
     auto req = request(8080);
@@ -1462,10 +1463,16 @@ TEST_CASE("8080 party removal needs no replacement even at distant contacts",
         contacts.party->position.y = 5500;
         ticks = 23;
     }
+    const std::array decorations{ObjectDecoration{0, contacts.party->position, 2, 10}};
+    if (decoration) {
+        contacts.party.reset();
+        contacts.decorations = decorations;
+    }
     spawn(live, resources, req);
     REQUIRE(live.advance(0, {}, nullptr, &contacts).party_contacts == 0);
     const auto hit = live.advance(ticks, {}, nullptr, &contacts);
-    REQUIRE(hit.party_contacts == 1);
+    REQUIRE(hit.party_contacts == (decoration ? 0U : 1U));
+    REQUIRE(hit.decoration_contacts == (decoration ? 1U : 0U));
     REQUIRE(hit.actor_contacts == 0);
     REQUIRE(hit.missing_actor_replacements == 0);
     REQUIRE(hit.detonations.empty());
@@ -1473,6 +1480,7 @@ TEST_CASE("8080 party removal needs no replacement even at distant contacts",
     REQUIRE(live.active_count() == 0);
     const auto later = live.advance(100, {}, nullptr, &contacts);
     REQUIRE(later.party_contacts == 0);
+    REQUIRE(later.decoration_contacts == 0);
     REQUIRE(later.expired == 0);
     REQUIRE(later.detonations.empty());
 }
@@ -1929,6 +1937,7 @@ TEST_CASE("8080 removal paths retain existing particles without adding a burst o
     bool missing = false;
     bool bad_frame = false;
     bool party = false;
+    bool decoration = false;
     bool geometry = false;
     bool expiry = false;
     bool far = false;
@@ -1941,6 +1950,21 @@ TEST_CASE("8080 removal paths retain existing particles without adding a burst o
     }
     SECTION("party") {
         party = true;
+    }
+    SECTION("decoration") {
+        decoration = true;
+    }
+    SECTION("decoration without replacement") {
+        decoration = true;
+        missing = true;
+    }
+    SECTION("decoration with invalid replacement") {
+        decoration = true;
+        bad_frame = true;
+    }
+    SECTION("far decoration") {
+        decoration = true;
+        far = true;
     }
     SECTION("geometry") {
         geometry = true;
@@ -1978,6 +2002,12 @@ TEST_CASE("8080 removal paths retain existing particles without adding a burst o
             return missing || bad_frame;
         },
     };
+    const std::array decorations{ObjectDecoration{0, position, 32, 160}};
+    if (decoration) {
+        contacts.bodies = {};
+        contacts.decorations = decorations;
+        contacts.react_to_actor = [](std::size_t) { FAIL("decoration cannot react an actor"); };
+    }
     world::CollisionWorld collision;
     if (party) {
         contacts.bodies = {};
@@ -1995,10 +2025,11 @@ TEST_CASE("8080 removal paths retain existing particles without adding a burst o
     }
     const auto end = live.advance(1, collision, nullptr, &contacts);
     REQUIRE(end.expired == 1);
+    REQUIRE(end.decoration_contacts == (decoration ? 1U : 0U));
     REQUIRE(end.trail_emitted == 0);
     REQUIRE(end.detonations.empty());
-    REQUIRE(end.missing_actor_replacements == (missing || bad_frame ? 1U : 0U));
-    REQUIRE(calls == (party || geometry || expiry || far ? 0 : 1));
+    REQUIRE(end.missing_actor_replacements == (!decoration && (missing || bad_frame) ? 1U : 0U));
+    REQUIRE(calls == (party || decoration || geometry || expiry || far ? 0 : 1));
     REQUIRE(live.active_count() == 0);
     REQUIRE(live.trail_particles().front().remaining == first.remaining - 1);
     REQUIRE(live.advance(319, {}).trail_emitted == 0);
@@ -2133,8 +2164,9 @@ TEST_CASE("1000 and 2081 decoration candidates use swept height and positive dim
     REQUIRE(live.slots().front().velocity.x > 0);
 }
 
-TEST_CASE("decoration contact remains scoped to researched families", "[temporary-objects]") {
-    const Resources resources;
+TEST_CASE("8080 decoration removal requires the impact flag", "[temporary-objects]") {
+    Resources resources;
+    resources.objects[9].flags &= ~0x40U;
     TemporaryObjects live;
     spawn(live, resources, request(8080));
     const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 20, 200}};
@@ -2453,4 +2485,77 @@ TEST_CASE("4070 decoration deflection can precede a party impact in one tick",
     REQUIRE(hit.trail_emitted == 0);
     REQUIRE(live.slots().front().definition.id == 4071);
     REQUIRE_FALSE(live.slots().front().touching_decoration);
+}
+
+TEST_CASE("8080 chooses decoration removal against actor resistance and geometry",
+          "[temporary-objects]") {
+    const bool accepted = GENERATE(false, true);
+    const Resources resources;
+    std::vector definitions(resources.objects.begin(), resources.objects.end());
+    auto replacement = resources.objects[3];
+    replacement.object_id = 8081;
+    definitions.push_back(replacement);
+    TemporaryObjects live;
+    auto req = request(8080);
+    req.scatter = true;
+    req.speed = 32767;
+    Mm6Random random{1};
+    REQUIRE(live.spawn(req, definitions, resources.frames, random).created == 1);
+    const auto delta = live.slots().front().velocity * (1.0f / 128);
+    std::array decorations{ObjectDecoration{0, {delta.x / 4, 0, delta.z / 4}, 4, 1000}};
+    std::array actors{ObjectActor{0, {delta.x * 0.75f, 0, delta.z * 0.75f}, 4, 1000}};
+    ObjectContacts contacts{actors};
+    contacts.decorations = decorations;
+    bool actor_first = false;
+    bool party_first = false;
+    bool wall_first = false;
+    bool no_gate = false;
+    SECTION("decoration first") {}
+    SECTION("actor first") {
+        std::swap(actors.front().position, decorations.front().position);
+        actor_first = true;
+    }
+    SECTION("actor tie") {
+        actors.front().position = decorations.front().position;
+        actor_first = true;
+    }
+    SECTION("party tie") {
+        contacts.party = ObjectParty{decorations.front().position, 4, 1000};
+        party_first = true;
+    }
+    SECTION("no actor callback still permits decoration removal") {
+        actors.front().position = decorations.front().position;
+        no_gate = true;
+    }
+    world::CollisionWorld collision;
+    SECTION("wall first") {
+        const float x = delta.x / 8;
+        const std::array wall{
+            render::Vec3{x, -1000, -1000},
+            render::Vec3{x, 1000, -1000},
+            render::Vec3{x, 1000, 1000},
+            render::Vec3{x, -1000, 1000},
+        };
+        collision.add_polygon(wall, {-1, 0, 0});
+        wall_first = true;
+    }
+    std::size_t gates = 0;
+    if (!no_gate)
+        contacts.apply = [&](std::size_t) {
+            ++gates;
+            return accepted;
+        };
+    const auto hit = live.advance(1, collision, nullptr, &contacts);
+    REQUIRE(hit.actor_contacts == (actor_first ? 1U : 0U));
+    REQUIRE(gates == (actor_first ? 1U : 0U));
+    REQUIRE(hit.party_contacts == (party_first ? 1U : 0U));
+    REQUIRE(hit.decoration_contacts == (actor_first || party_first || wall_first ? 0U : 1U));
+    REQUIRE(hit.actor_accepted == (actor_first && accepted ? 1U : 0U));
+    REQUIRE(hit.expired == (actor_first && accepted ? 0U : 1U));
+    if (actor_first && accepted) {
+        REQUIRE(live.slots().front().definition.id == 8081);
+        REQUIRE(live.advance(1, collision, nullptr, &contacts).decoration_contacts == 0);
+    }
+    REQUIRE(hit.detonations.empty());
+    REQUIRE(hit.trail_emitted == 0);
 }
