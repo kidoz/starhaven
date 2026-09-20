@@ -1363,8 +1363,8 @@ caller (`0x462818..0x462853`); its actor helper excludes states 4, 5 and 11
 
 StarHaven uses the same expanded-cylinder sweep as 8080, with the earliest
 contact winning. Geometry wins a tie, then actors in stable order, then the
-party. Settled 4070 objects also test body overlap each simulation tick. These
-are engine policies. The live adapter supplies the party body at camera eye
+party and decorations. Settled 4070 objects retain their existing actor/party
+overlap checks each simulation tick. These are engine policies. The live adapter supplies the party body at camera eye
 position minus the existing eye height, using player movement's radius/height
 constants. It does not invent a monster-stat row for the party. Living actors
 with valid stat rows remain the actor candidates; magic immunity does not
@@ -1372,6 +1372,36 @@ prevent a 4070 contact. Missing party input disables party contacts for isolated
 probes. Actor/party positions remain fixed within one simulation call. The
 5,020-unit cutoff removes before transition, and neither target path consumes
 resistance RNG. Stationary 4071 effects do not contact characters again.
+
+**ID 4070 decoration contact is implemented.** Target type 5 returns to
+ordinary response at `0x45cc48..0x45cc4b`, before replacement or presentation.
+The caller redirects horizontal velocity away from the decoration, preserving
+horizontal speed before all-axis **58500/65536** damping
+(`0x462a70..0x462b53`, `0x462c8c..0x462cbe`; outdoor
+`0x463541..0x463624`, `0x46375d..0x46378f`). These are `observed` branches.
+The common impact guard still removes a contact at displacement 5,020 or more
+before deflection. Otherwise ID, age, gravity and the original deadline remain
+unchanged. There is no actor reaction, resistance draw, decoration activation,
+area notification or particle burst at a decoration hit.
+
+Both live adapters resolve current descriptor/visibility and signed cylinder
+sizes using the shared [decoration rules](odm-decorations.md#collision-size-0x42-and-0x44),
+including opcode-13 changes. Motion continues after deflection, so a later wall
+can bounce the object and a later character contact can replace it in the same
+tick. Independent decoration overlap latching and the four-contact bound are
+engine policies. A fully settled, gravity-enabled 4070 skips decoration search:
+the original grounded paths return before candidates at `0x46259e..0x4625b1`
+and `0x46305b..0x46306c`. The existing actor/party overlap policy is retained.
+
+Timed expiry still creates stationary ID 4071, then removes it at its own
+deadline. Both installed descriptors lack ordinary-trail flags, and neither
+this deflection nor timed replacement emits particles. The controlled
+`evt_info --object-4070-decorations` probe checks all 45 OUTE3 event-220 objects
+against blocking/hidden placements, initial damping, 45 transitions at tick 256,
+3,600 stationary replacement samples and final removal at tick 336. Synthetic
+tests cover current descriptors, ordering, separation, cutoff, grounded behavior
+and differing lifetimes. Original collision rounding, sector/tile selection and
+visual parity remain unverified.
 
 ID 8080 uses descriptor 209, frame 377, flags `0x174` and lifetime **768 ticks**.
 It retains launch velocity without gravity. Its impact handler removes it for

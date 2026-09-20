@@ -59,6 +59,7 @@ void print_usage(const char* argv0) {
               << "  --object-party    verify controlled D01 2100 party impacts\n"
               << "  --object-actor [PPM] verify 8080 contacts and 8081 trails/resources\n"
               << "  --object-removal  verify OUTD3 event 200 non-actor 8080 lifecycle\n"
+              << "  --object-4070-decorations verify OUTE3 deflection and timed replacement\n"
               << "  --object-expiry  verify OUTE3 event 220 timed object replacement\n"
               << "  --object-reaction verify D01 actor deflection and hurt animation\n"
               << "  --object-2081-reaction verify CD2 actor deflection and effect expiry\n"
@@ -1199,7 +1200,7 @@ int do_object_impact(const std::filesystem::path& data_dir, const std::string& s
 // preceding ID-1050 launches. This is a timed-effects witness, not the whole
 // event or character-contact acceptance. Compare the terrain path with a
 // model-only control to require an observable installed-data terrain response.
-int do_object_expiry(const std::filesystem::path& data_dir) {
+int do_object_expiry(const std::filesystem::path& data_dir, bool decorations = false) {
     using namespace starhaven;
     assets::AssetCache cache;
     cache.open(data_dir);
@@ -1224,6 +1225,34 @@ int do_object_expiry(const std::filesystem::path& data_dir) {
     game::WalkState state;
     const auto outcome = game::walk_event(session.script, 220, state, 4, session.file_name);
     bool ok = outcome.unsupported.empty() && outcome.object_spawns.size() == 3;
+    if (!ok)
+        return 1;
+    if (decorations) {
+        const auto found = std::ranges::find_if(session.decorations, [&](const auto& placement) {
+            const auto* type = session.decoration_types.at(placement.descriptor_id);
+            return placement.active() && type != nullptr && (type->flags & 1U) == 0 &&
+                   type->radius > 0 && type->radius < 32768 && type->height > 0 &&
+                   type->height < 32768;
+        });
+        if (found == session.decorations.end())
+            return 1;
+        session.decorations = std::vector(outcome.object_spawns.size(), *found);
+        for (std::size_t i = 0; i < session.decorations.size(); ++i) {
+            const auto& request = outcome.object_spawns[i].request;
+            session.decorations[i].position = {
+                static_cast<float>(request.x),
+                static_cast<float>(request.z),
+                static_cast<float>(request.y),
+            };
+        }
+        const auto descriptor = session.decorations.front().descriptor_id;
+        const auto* type = session.decoration_types.at(descriptor);
+        std::cout << "OBJECT_4070_DECORATIONS descriptor=" << descriptor
+                  << " radius=" << type->radius << " height=" << type->height
+                  << " flags=" << type->flags << '\n';
+        session.kind = world::MapKind::Indoor;
+        session.collision = {};
+    }
     game::ScriptObjectEffects live;
     game::ScriptLootState loot;
     game::ScriptObjectEffects without_terrain;
@@ -1241,6 +1270,10 @@ int do_object_expiry(const std::filesystem::path& data_dir) {
              result.dropped == 0 && ok;
     }
     ok = created == 45 && live.active_count() == 45 && ok;
+    const auto random = loot.random;
+    const auto initial = live.sprites(session.sprite_frames);
+    auto previous = initial;
+    std::size_t decoration_contacts = 0;
     std::size_t detonations = 0;
     std::size_t expired = 0;
     std::size_t visible_impacts = 0;
@@ -1254,13 +1287,41 @@ int do_object_expiry(const std::filesystem::path& data_dir) {
         expired += step.expired;
         contacts += step.bounces;
         terrain_contacts += step.terrain_contacts;
-        (void)without_terrain.advance(1.0 / game::kObjectTicksPerSecond, models_only);
+        decoration_contacts += step.decoration_contacts;
+        if (decorations) {
+            for (auto& placement : session.decorations)
+                placement.flags |= 0x20U;
+            const auto control_step =
+                without_terrain.advance(1.0 / game::kObjectTicksPerSecond, session);
+            for (auto& placement : session.decorations)
+                placement.flags &= ~0x20U;
+            ok = control_step.decoration_contacts == 0 && step.trail_emitted == 0 &&
+                 loot.random == random && control_loot.random == random && ok;
+            if (ticks == 0)
+                ok = step.decoration_contacts == created && step.detonations.empty() && ok;
+        } else {
+            (void)without_terrain.advance(1.0 / game::kObjectTicksPerSecond, models_only);
+        }
         const auto sprites = live.sprites(session.sprite_frames);
         const auto control = without_terrain.sprites(session.sprite_frames);
         ok = sprites.size() == control.size() && ok;
         for (std::size_t i = 0; i < std::min(sprites.size(), control.size()); ++i)
             changed_positions +=
                 render::length(sprites[i].position - control[i].position) > 0.01f ? 1 : 0;
+        if (decorations) {
+            for (std::size_t i = 0; i < sprites.size() && i < initial.size() && i < control.size();
+                 ++i) {
+                if (ticks == 0) {
+                    const auto distance = render::length(sprites[i].position - initial[i].position);
+                    const auto unimpeded =
+                        render::length(control[i].position - initial[i].position);
+                    ok = std::abs(distance - unimpeded * (58500.0f / 65536.0f)) < 0.01f && ok;
+                }
+                if (ticks >= flight->lifetime && i < previous.size())
+                    ok = render::length(sprites[i].position - previous[i].position) == 0 && ok;
+            }
+            previous = sprites;
+        }
         if (!step.detonations.empty())
             ok = ticks + 1 == flight->lifetime && step.detonations.size() == created && ok;
         if (step.expired != 0)
@@ -1281,8 +1342,10 @@ int do_object_expiry(const std::filesystem::path& data_dir) {
     }
     ok = detonations == created && expired == created && live.active_count() == 0 &&
          visible_impacts == created * impact->lifetime && loot.objects.empty() &&
-         terrain_contacts > 0 && changed_positions > 0 && ok;
-    std::cout << "OBJECT_EXPIRY " << (ok ? "PASS" : "FAIL")
+         (decorations ? decoration_contacts >= created : terrain_contacts > 0) &&
+         changed_positions > 0 && ok;
+    std::cout << (decorations ? "OBJECT_4070_DECORATIONS " : "OBJECT_EXPIRY ")
+              << (ok ? "PASS" : "FAIL")
               << " event=220 entry=4 object=4070 replacement=4071 created=" << created
               << " transitions=" << detonations << " expired=" << expired
               << " impact_samples=" << visible_impacts << " ticks=" << ticks
@@ -1293,7 +1356,9 @@ int do_object_expiry(const std::filesystem::path& data_dir) {
               << " descriptor=" << (flight - descriptors.begin())
               << " replacement_descriptor=" << (impact - descriptors.begin())
               << " terrain_contacts=" << terrain_contacts
-              << " changed_positions=" << changed_positions << " actor_contacts=not_checked\n";
+              << " changed_positions=" << changed_positions
+              << " decoration_contacts=" << decoration_contacts
+              << " controlled_decorations=" << decorations << " actor_contacts=not_checked\n";
     return ok ? 0 : 1;
 }
 
@@ -4522,6 +4587,8 @@ int main(int argc, char** argv) {
         }
         return do_object_removal(*install / "data");
     }
+    if (stem == "--object-4070-decorations")
+        return do_object_expiry(*install / "data", true);
     if (stem == "--object-expiry") {
         if (argc != 2) {
             print_usage(argv[0]);

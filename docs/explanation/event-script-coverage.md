@@ -62,7 +62,8 @@ immediately on party contact. ID 4070 transitions to 4071 on actor or
 party contact. IDs 1000, 2081 and 2100 deflect from actors with a resource-timed hurt
 animation; IDs 1000/2081 also slow on party contact while keeping their original
 expiry, and ID 2100 transitions to 2101 on party or decoration contact.
-IDs 1000/2081 now redirect from blocking decorations while preserving their clocks and trails. Remaining work
+IDs 1000/2081 now redirect from blocking decorations while preserving their clocks and trails.
+ID 4070 also deflects from decorations, keeping its timed replacement and distance cutoff. Remaining work
 includes other families' decoration contacts and trails, exact character-contact/AI
 parity, terrain material responses, sound and other original object behavior.
 
@@ -412,6 +413,16 @@ visible rendering; all three cases retain flight points until their expiry.
 The optional PPM captures the point renderer. This does not prove natural
 activation or original collision/visual parity; see the
 [temporary-object specification](../formats/map-events.md#temporary-object-lifecycle).
+
+`evt_info --object-4070-decorations` verifies all 45 OUTE3 event-220 objects
+against a blocking descriptor with controlled placement and hidden controls.
+Decoration contact deflects and damps without immediate replacement or particles;
+timed expiry still produces 45 ID-4071 effects at tick 256, with 3,600 stationary
+samples before removal at tick 336. Gameplay RNG is unchanged. Both live
+adapters follow opcode-13 changes; synthetic cases also cover continued movement,
+contact ordering, overlap separation, distance cutoff and settled-object search
+suppression. Natural event activation, terrain materials and original collision
+rounding/visual parity remain outside this acceptance.
 
 `evt_info --object-1050-contacts` seeds D18 event 56's four ID-1050 spawn
 branches and checks controlled character contact. Eight actor and eight party
