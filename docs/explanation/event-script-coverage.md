@@ -3,7 +3,7 @@ title: Event-script coverage audit
 summary: Reproducible coverage of every shipped MM6 event script against the current walker, with missing-handler locations and a prioritized backlog.
 doc_type: explanation
 status: partial
-last_updated: 2026-09-19
+last_updated: 2026-09-20
 source_files:
   - src/game/script_object_effects.cpp
   - tools/evt_info.cpp
@@ -54,8 +54,9 @@ correcting its tentative party-coordinate label. Its
 pickup, map memory and save/load. Temporary IDs 1000/1050/2081/2100/4070/8080 now move, collide
 with indoor/model geometry and outdoor terrain, animate and expire in the live
 adapter. ID 1050 transitions to 1051 on actor or party contact without damage.
-IDs 1000, 1050/1051, 2081 and 2100/2101 emit colored points; 1050 and 2100
-also burst on replacement.
+IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 emit colored points; 1050 and 2100
+also burst on replacement. ID 8080 skips emission on accepted contact, then
+8081 emits stationary points; its other removal paths add no particles.
 ID 8080 has its resisted actor response and 8081 replacement, and removes
 immediately on party contact. ID 4070 transitions to 4071 on actor or
 party contact. IDs 1000, 2081 and 2100 deflect from actors with a resource-timed hurt
@@ -178,9 +179,9 @@ behavior check. A handler that merely consumes a record is not completion.
    and impacts. IDs 1000/1050 now run in live simulation and rendering, with an
    event-56 branch probe; CD2's ID-2081 effect and ID-1 loot pass a combined
    entry-path probe, including pickup and save/map return.
-   IDs 1000, 1050/1051, 2081 and 2100/2101 now have colored point trails,
-   including the 1050/2100 impact bursts. Next resolve other trails,
-   decorative contacts, sound and other types. Keep
+   IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 now have colored point trails,
+   including the 1050/2100 impact bursts and the 8080 no-burst transition.
+   Next resolve decorative contacts, sound, other trails and other types. Keep
    the absent descriptor ID 36 in ZNWC visible. Opcode 23 already changes passage collision.
    Opcode 43 has one seven-byte use, `T7 / 1 / 1`, in a door event. The two
    two-byte uses of opcode 10 are `OUTC1 / 211 / 2` (quest) and
@@ -372,16 +373,20 @@ Terrain materials, natural activation and exact original selection remain gaps;
 these probes are bounded object-behavior evidence, not full event acceptance.
 
 `evt_info --object-removal` exercises OUTD3 event 200 after its unsupported timer
-record, with activation counter 105 seeded. Its three ID-8080 requests now
-animate and remove on geometry contact or expiry without a detonation or
+record, with activation counter 105 seeded. Its three ID-8080 requests animate,
+trail and remove on geometry contact or expiry without a detonation or
 replacement. The capped/disabled branches are checked; an empty-geometry
-control verifies the full 768-tick lifetime. Controlled party overlap now
-checks three immediate removals without resistance draws or replacement; the
-three no-party controls remain active. Natural party placement, companion
-summons and actor contacts are excluded from that probe. The separate
-`--object-actor` probe checks accepted, resisted and immune contacts using controlled overlap and
-installed resources, including all 96 ticks of the stationary 8081 animation.
-This does not prove natural activation or original collision selection; see the
+control verifies the full 768-tick lifetime. Both runs check ordinary emission,
+no particles on removal, unchanged RNG and final particle expiry. Controlled
+party overlap after 11 flight ticks removes all three requests without new
+particles or resistance draws; no-party controls remain active and emit.
+Natural party placement, companion summons and actor contacts are excluded.
+The separate `--object-actor [PPM]` probe checks accepted, resisted and immune
+contacts after the same flight warmup. None emits on contact. Acceptance checks
+all 96 ticks of stationary 8081 animation, 23 replacement-colored points and
+visible rendering; all three cases retain flight points until their expiry.
+The optional PPM captures the point renderer. This does not prove natural
+activation or original collision/visual parity; see the
 [temporary-object specification](../formats/map-events.md#temporary-object-lifecycle).
 
 `evt_info --object-1050-contacts` seeds D18 event 56's four ID-1050 spawn

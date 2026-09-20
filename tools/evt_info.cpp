@@ -57,7 +57,7 @@ void print_usage(const char* argv0) {
               << "  --object-contacts verify controlled 4070 actor/party impacts\n"
               << "  --object-1050-contacts verify controlled D18 actor/party impacts\n"
               << "  --object-party    verify controlled D01 2100 party impacts\n"
-              << "  --object-actor    verify controlled 8080 actor contacts and 8081 resources\n"
+              << "  --object-actor [PPM] verify 8080 contacts and 8081 trails/resources\n"
               << "  --object-removal  verify OUTD3 event 200 non-actor 8080 lifecycle\n"
               << "  --object-expiry  verify OUTE3 event 220 timed object replacement\n"
               << "  --object-reaction verify D01 actor deflection and hurt animation\n"
@@ -1258,7 +1258,7 @@ int do_object_contacts(const std::filesystem::path& data_dir, std::uint16_t obje
     return ok ? 0 : 1;
 }
 
-int do_object_actor(const std::filesystem::path& data_dir) {
+int do_object_actor(const std::filesystem::path& data_dir, const std::string& screenshot) {
     using namespace starhaven;
     assets::AssetCache cache;
     cache.open(data_dir);
@@ -1283,20 +1283,22 @@ int do_object_actor(const std::filesystem::path& data_dir) {
         return row.hit_points > 0 && (resistance == data::kResistanceImmune || resistance >= 200);
     });
     const auto& descriptors = session.object_descriptors.entries();
+    const auto flight = std::ranges::find(descriptors, 8080, &world::ObjectDescriptor::object_id);
     const auto replacement =
         std::ranges::find(descriptors, 8081, &world::ObjectDescriptor::object_id);
     game::WalkState state;
     state.variables[105] = 1;
     const auto outcome = game::walk_event(session.script, 200, state, 1, session.file_name);
     if (outcome.object_spawns.empty() || vulnerable == monsters.entries().end() ||
-        immune == monsters.entries().end() || replacement == descriptors.end() ||
+        immune == monsters.entries().end() || flight == descriptors.end() ||
+        replacement == descriptors.end() ||
         replacement->sprite_frame_index >= session.sprite_frames.size()) {
         std::cerr << "error: missing object-actor joins\n";
         return 1;
     }
     const auto request = outcome.object_spawns.front().request;
     const auto& group = session.sprite_frames.frames()[replacement->sprite_frame_index].group_name;
-    // Controlled initial overlap isolates contact semantics from map traversal.
+    // Controlled overlap after flight isolates contact semantics from map traversal.
     // Original timer activation, companion summons and sector selection are not tested.
     session.kind = world::MapKind::Indoor;
     session.collision = {};
@@ -1313,6 +1315,8 @@ int do_object_actor(const std::filesystem::path& data_dir) {
     });
     bool ok = request.object_id == 8080 && request.count == 1;
     std::size_t drawable = 0;
+    std::size_t replacement_points = 0;
+    std::size_t visible_points = 0;
     for (int mode = 0; mode < 3; ++mode) {
         const bool accepted = mode == 0;
         const auto row = mode == 2 ? immune : vulnerable;
@@ -1339,6 +1343,17 @@ int do_object_actor(const std::filesystem::path& data_dir) {
         loot.random = seed;
         game::ScriptObjectEffects live;
         ok = seed < 65536 && live.spawn(request, session, items, loot).created == 1 && ok;
+        const auto launch_random = loot.random;
+        ok = live.advance(11.0 / game::kObjectTicksPerSecond, session).trail_emitted == 2 &&
+             loot.random == launch_random && ok;
+        const auto flying = live.sprites(session.sprite_frames);
+        if (flying.size() != 1)
+            return 1;
+        session.actors.front().position = flying.front().position;
+        const auto first_particle = live.trail_particles().front();
+        ok = first_particle.color.r == flight->trail_red &&
+             first_particle.color.g == flight->trail_green &&
+             first_particle.color.b == flight->trail_blue && ok;
         Mm6Random expected{loot.random};
         if (mode != 2)
             (void)expected.next();
@@ -1346,9 +1361,14 @@ int do_object_actor(const std::filesystem::path& data_dir) {
             live.advance(1.0 / game::kObjectTicksPerSecond, session, battle, monsters, loot);
         ok = step.actor_contacts == 1 && step.actor_accepted == (accepted ? 1U : 0U) &&
              step.expired == (accepted ? 0U : 1U) && step.detonations.empty() &&
-             step.missing_actor_replacements == 0 && loot.random == expected.state() &&
-             battle.health_of(0) == health && battle.slot_up(0, 0) && ok;
+             step.trail_emitted == 0 && step.missing_actor_replacements == 0 &&
+             loot.random == expected.state() && battle.health_of(0) == health &&
+             battle.slot_up(0, 0) && ok;
+        ok = live.trail_particles().front().remaining == first_particle.remaining - 1 && ok;
         if (accepted) {
+            render::SceneRenderer scene(640, 480);
+            render::Camera camera;
+            camera.position = flying.front().position + render::Vec3{0, 80, 512};
             render::Vec3 position{};
             for (std::uint32_t age = 0; age < replacement->lifetime; ++age) {
                 const auto sprites = live.sprites(session.sprite_frames);
@@ -1367,16 +1387,52 @@ int do_object_actor(const std::filesystem::path& data_dir) {
                 ++drawable;
                 const auto frame = live.advance(1.0 / game::kObjectTicksPerSecond, session, battle,
                                                 monsters, loot);
+                const bool emits = age + 1U < replacement->lifetime && (age + 13U) % 4 == 0;
+                ok = frame.trail_emitted == (emits ? 1U : 0U) && ok;
+                if (emits) {
+                    const auto& particle = live.trail_particles()[2 + replacement_points++];
+                    ok = particle.color.r == replacement->trail_red &&
+                         particle.color.g == replacement->trail_green &&
+                         particle.color.b == replacement->trail_blue &&
+                         render::length(particle.position - position) == 0 && ok;
+                }
+                scene.begin(camera, {0, 0, 0});
+                for (const auto& particle : live.trail_particles())
+                    if (particle.remaining != 0)
+                        visible_points +=
+                            scene.draw_point(particle.position, particle.color) ? 1U : 0U;
+                if (age == 15 && !screenshot.empty())
+                    ok = render::write_ppm(screenshot, scene.framebuffer()) && ok;
                 ok = frame.actor_contacts == 0 && frame.detonations.empty() &&
                      frame.expired == (age + 1 == replacement->lifetime ? 1U : 0U) && ok;
             }
         }
-        ok = live.active_count() == 0 && loot.random == expected.state() && ok;
+        ok = live.active_count() == 0 && loot.random == expected.state() &&
+             std::ranges::any_of(live.trail_particles(),
+                                 [](const auto& particle) { return particle.remaining; }) &&
+             ok;
+        for (std::uint32_t tick = 0; tick < 319; ++tick) {
+            const auto frame =
+                live.advance(1.0 / game::kObjectTicksPerSecond, session, battle, monsters, loot);
+            ok = frame.trail_emitted == 0 && frame.expired == 0 && frame.actor_contacts == 0 &&
+                 frame.detonations.empty() && loot.random == expected.state() && ok;
+        }
+        ok = std::ranges::none_of(live.trail_particles(),
+                                  [](const auto& particle) { return particle.remaining; }) &&
+             ok;
     }
+    ok = replacement_points == (replacement->lifetime - 1U) / 4 && visible_points > 0 && ok;
     std::cout << "OBJECT_ACTOR " << (ok ? "PASS" : "FAIL")
               << " object=8080 replacement=8081 cases=accepted,resisted,immune"
               << " replacement_lifetime=" << replacement->lifetime
-              << " drawable_samples=" << drawable
+              << " drawable_samples=" << drawable << " replacement_points=" << replacement_points
+              << " visible_point_samples=" << visible_points
+              << " flight_rgb=" << static_cast<int>(flight->trail_red) << ','
+              << static_cast<int>(flight->trail_green) << ','
+              << static_cast<int>(flight->trail_blue)
+              << " replacement_rgb=" << static_cast<int>(replacement->trail_red) << ','
+              << static_cast<int>(replacement->trail_green) << ','
+              << static_cast<int>(replacement->trail_blue)
               << " controlled_overlap=1 map_geometry=excluded timer_and_summons=excluded\n";
     return ok ? 0 : 1;
 }
@@ -1424,6 +1480,10 @@ int do_object_removal(const std::filesystem::path& data_dir) {
              result.dropped == 0 && control.created == result.created &&
              control.error == result.error && ok;
     }
+    const auto random = loot.random;
+    const auto air_random = air_loot.random;
+    std::size_t trail_points = 0;
+    std::size_t air_points = 0;
     std::size_t expired = 0;
     std::size_t early_removals = 0;
     std::size_t air_expired = 0;
@@ -1442,6 +1502,12 @@ int do_object_removal(const std::filesystem::path& data_dir) {
         }
         const auto step = live.advance(1.0 / game::kObjectTicksPerSecond, session);
         const auto air_step = airborne.advance(1.0 / game::kObjectTicksPerSecond, empty);
+        trail_points += step.trail_emitted;
+        air_points += air_step.trail_emitted;
+        const bool emits = (ticks + 1) % 4 == 0;
+        ok = step.trail_emitted == (emits ? live.active_count() : 0U) &&
+             air_step.trail_emitted == (emits ? airborne.active_count() : 0U) &&
+             loot.random == random && air_loot.random == air_random && ok;
         expired += step.expired;
         air_expired += air_step.expired;
         if (ticks + 1 < flight->lifetime)
@@ -1453,6 +1519,18 @@ int do_object_removal(const std::filesystem::path& data_dir) {
     ok = created == 3 && expired == created && air_expired == created && early_removals > 0 &&
          live.active_count() == 0 && airborne.active_count() == 0 && drawable > 0 &&
          loot.objects.empty() && air_loot.objects.empty() && ok;
+    ok = air_points == created * ((flight->lifetime - 1U) / 4) &&
+         std::ranges::any_of(airborne.trail_particles(),
+                             [](const auto& particle) { return particle.remaining; }) &&
+         ok;
+    for (std::uint32_t tick = 0; tick < 319; ++tick) {
+        ok = live.advance(1.0 / game::kObjectTicksPerSecond, session).trail_emitted == 0 &&
+             airborne.advance(1.0 / game::kObjectTicksPerSecond, empty).trail_emitted == 0 && ok;
+    }
+    for (const auto* effects : {&live, &airborne})
+        ok = std::ranges::none_of(effects->trail_particles(),
+                                  [](const auto& particle) { return particle.remaining; }) &&
+             ok;
     // Isolate each request against the party. Retain real descriptors/frames,
     // but exclude natural placement, terrain and actors from this witness.
     session.kind = world::MapKind::Indoor;
@@ -1469,13 +1547,14 @@ int do_object_removal(const std::filesystem::path& data_dir) {
         game::ScriptLootState touching_loot;
         game::ScriptLootState control_loot;
         const auto& request = spawn.request;
-        const render::Vec3 eye{
-            static_cast<float>(request.x),
-            static_cast<float>(request.z) + game::kEyeHeight,
-            static_cast<float>(request.y),
-        };
         ok = touching.spawn(request, session, items, touching_loot).created == 1 &&
              control.spawn(request, session, items, control_loot).created == 1 && ok;
+        ok = touching.advance(11.0 / game::kObjectTicksPerSecond, session).trail_emitted == 2 &&
+             control.advance(11.0 / game::kObjectTicksPerSecond, session).trail_emitted == 2 && ok;
+        const auto sprites = touching.sprites(session.sprite_frames);
+        if (sprites.size() != 1)
+            return 1;
+        const auto eye = sprites.front().position + render::Vec3{0, game::kEyeHeight, 0};
         const auto random = touching_loot.random;
         ok = touching.advance(0, session, battle, monsters, touching_loot, eye).expired == 0 && ok;
         const auto hit = touching.advance(1.0 / game::kObjectTicksPerSecond, session, battle,
@@ -1486,21 +1565,26 @@ int do_object_removal(const std::filesystem::path& data_dir) {
         party_removed += hit.expired;
         controls_alive += control.active_count();
         ok = hit.party_contacts == 1 && hit.expired == 1 && hit.actor_contacts == 0 &&
-             hit.actor_accepted == 0 && hit.actor_redirects == 0 &&
+             hit.actor_accepted == 0 && hit.actor_redirects == 0 && hit.trail_emitted == 0 &&
              hit.missing_actor_replacements == 0 && hit.detonations.empty() &&
              touching.active_count() == 0 && touching.sprites(session.sprite_frames).empty() &&
              touching_loot.random == random && control_loot.random == random &&
              miss.party_contacts == 0 && miss.expired == 0 && miss.detonations.empty() &&
-             control.active_count() == 1 && ok;
+             miss.trail_emitted == 1 && control.active_count() == 1 && ok;
         const auto later = touching.advance(1, session, battle, monsters, touching_loot, eye);
-        ok = later.party_contacts == 0 && later.expired == 0 && later.detonations.empty() && ok;
+        ok = later.party_contacts == 0 && later.expired == 0 && later.detonations.empty() &&
+             later.trail_emitted == 0 &&
+             std::ranges::any_of(touching.trail_particles(),
+                                 [](const auto& particle) { return particle.remaining; }) &&
+             ok;
     }
     ok = party_contacts == 3 && party_removed == 3 && controls_alive == 3 && ok;
     std::cout << "OBJECT_REMOVAL " << (ok ? "PASS" : "FAIL")
               << " event=200 entry=1 counter105=1 object=8080 created=" << created
               << " removed=" << expired << " geometry_removals=" << early_removals
               << " airborne_expired=" << air_expired << " ticks=" << ticks
-              << " drawable_samples=" << drawable
+              << " drawable_samples=" << drawable << " trail_points=" << trail_points
+              << " airborne_trail_points=" << air_points
               << " descriptor=" << (flight - descriptors.begin()) << " flags=" << flight->flags
               << " lifetime=" << flight->lifetime << " frame=" << flight->sprite_frame_index
               << " detonations=0 party_contacts=" << party_contacts
@@ -4214,7 +4298,7 @@ int main(int argc, char** argv) {
             std::cerr << "error: game installation not found\n";
             return 1;
         }
-        return do_object_actor(*install / "data");
+        return do_object_actor(*install / "data", argc == 3 ? argv[2] : "");
     }
     if (stem == "--object-removal") {
         if (argc != 2) {

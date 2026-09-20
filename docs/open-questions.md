@@ -3,7 +3,7 @@ title: "Open-question register"
 summary: "Authoritative evidence-backed answers and unresolved questions gathered from public StarHaven documentation."
 doc_type: index
 status: verified
-last_updated: 2026-09-19
+last_updated: 2026-09-20
 tags:
   - open-questions
   - research
@@ -243,7 +243,11 @@ The audit reduces the old sections to these bounded unknowns:
   Its separate resistance/actor-state/8081 path is covered by controlled
   installed-resource actor checks. Party contact now removes immediately,
   without that actor response or RNG draw; all three requests pass controlled
-  overlap and no-party comparisons. Natural timer activation and original
+  overlap and no-party comparisons. IDs 8080/8081 now emit descriptor-colored
+  ordinary trails; accepted contact skips emission before the stationary 8081
+  trail, and all removal paths add no particles. Installed checks cover visible
+  points and final particle expiry with unchanged gameplay RNG. ID 4070/4071
+  descriptors lack the ordinary trail flag. Natural timer activation and original
   collision selection remain unverified.
   Temporary effects clear
   on successful map open/load as an explicit engine policy. Exact original

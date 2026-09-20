@@ -3,7 +3,7 @@ title: "Map event scripts"
 summary: "Container framing, opcode semantics, and runtime joins for Might and Magic VI map scripts."
 doc_type: reference
 status: partial
-last_updated: 2026-09-19
+last_updated: 2026-09-20
 source_files:
   - src/core/world/collision.cpp
   - tests/test_collision.cpp
@@ -1048,8 +1048,8 @@ continue until expiry or pool overwrite. Pause freezes them, and successful
 map/load clear discards them. Rendering uses one internal-framebuffer pixel,
 8-bit descriptor RGB and the existing camera/depth convention. Exact original
 cadence, shared RNG ordering, color quantization and doubled-resolution mode
-remain outside this implementation. IDs 1050/1051, 2081 and 2100/2101 use this
-same particle path as described below; other families' trails remain open.
+remain outside this implementation. IDs 1050/1051, 2081, 2100/2101 and 8080/8081
+use this same particle path as described below; other families' trails remain open.
 
 ID 1000 actor contact is implemented through the ordinary collision response.
 Flag `0x40` is absent, so it bypasses the impact handler and its 5,020-unit
@@ -1337,6 +1337,20 @@ lifetime **96 ticks**. Missing or invalid replacement resources remove the
 object after its accepted actor response; they do not prevent launching 8080.
 The common 5,020-unit displacement guard removes before the resistance draw.
 
+ID 8080/8081 colored trails are implemented. Both installed descriptors supply
+**RGB 255, 255, 0**. Moving 8080 emits ordinary points. Accepted actor contact
+adds **no burst and no ordinary point on the transition tick**: the accepted
+branch jumps directly to sound at `0x45d8ea..0x45d916`, bypassing the common
+burst emitter, then returns zero at `0x45d9a4..0x45d9b9`; the caller exits before
+ordinary emission at `0x4628df..0x4628f7`. Subsequent stationary 8081 updates
+use its own descriptor color and ordinary-trail flags until its 96-tick expiry.
+Rejected or immune hits, missing/invalid replacement resources, the distant-hit
+cutoff, party/geometry removal and timed expiry add no points. Existing
+particles survive replacement or removal until their independent expiry.
+These branch facts are `observed`; the shared pool, fixed 32 Hz emission/jitter
+and separate visual RNG remain StarHaven policies. Exact original frame timing,
+process-wide random ordering and visual parity remain unverified.
+
 StarHaven maps state zero to ending the battle's wince animation, preserving
 health, recovery, hostility and all condition/buff timers. Only living actors
 with valid monster-stat rows are candidates. A swept expanded vertical cylinder
@@ -1556,22 +1570,30 @@ contacts, pause, clearing and the distant-contact cutoff.
 `evt_info --object-removal` exercises OUTD3 event 200 from sequence 1 with
 activation counter 105 seeded to 1. It checks the disabled/capped branches,
 three live ID-8080 requests, valid flight sprites and removal without any
-replacement or detonation. A second run of the same requests in empty geometry
-checks expiry at the descriptor lifetime. A separate controlled-party pass
-places the party at each launch origin without actors or geometry: all three
-objects remove on their first tick, with no replacement, detonation or RNG
-change. The same three requests remain active in no-party controls. The
-unsupported timer record at sequence 0, companion monster summons, natural
+replacement or detonation. The loaded-geometry run emits 389 trail points; an
+empty-geometry control emits 573 and verifies expiry at 768 ticks. Both check
+unchanged gameplay RNG, no emission on removal and eventual particle expiry.
+A separate controlled-party pass warms each flight for 11 ticks, then overlaps
+the party with its current position: all three remove at tick 12 without a
+burst, ordinary point, replacement, detonation or RNG change. Existing particles
+survive; the three no-party controls stay active and emit their next point.
+The unsupported timer record at sequence 0, companion monster summons, natural
 party placement and actor contacts are excluded; this is not natural
 player-reachability or whole-event acceptance.
 
-`evt_info --object-actor` uses the first seeded OUTD3 event-200 request with
-controlled actor overlap and no map geometry. It loads real monster statistics,
-body dimensions, descriptors and sprite frames, checks accepted/resisted/immune
-cases with deterministic seeds, preserves actor health and an active buff, and
-verifies stationary ID-8081 drawing and expiry across its 96 ticks. It writes
-no saves and does not establish natural event activation, moving-target
-selection, or original-runtime visual parity.
+`evt_info --object-actor [PPM]` uses the first seeded OUTD3 event-200 request
+with controlled actor overlap after 11 flight ticks and no map geometry. It
+loads real monster statistics, body dimensions, descriptors and sprite frames,
+checks accepted/resisted/immune cases with deterministic seeds, and preserves
+actor health, an active buff and resistance RNG ordering. No contact case adds
+particles at tick 12. Acceptance checks all 96 stationary ID-8081 sprite samples,
+23 replacement points, descriptor colors, visible points and final particle
+expiry; the optional PPM captures the point renderer. Rejection and immunity
+also retain the earlier flight points until their own expiry. It writes no
+saves and does not establish natural event activation, moving-target selection,
+or original-runtime visual parity. Synthetic tests additionally cover different
+flight/replacement colors, trail flags, custom deadlines, missing/bad resources,
+far removal, emission-phase alignment, pause, clear and both live map adapters.
 
 ### Persistent event loot
 
