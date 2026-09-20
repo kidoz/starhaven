@@ -58,6 +58,7 @@ void print_usage(const char* argv0) {
               << "  --object-1050-contacts verify controlled D18 actor/party impacts\n"
               << "  --object-party    verify controlled D01 2100 party impacts\n"
               << "  --object-actor [PPM] verify 8080 contacts and 8081 trails/resources\n"
+              << "  --object-8080-decorations verify OUTD3 removal and surviving particles\n"
               << "  --object-removal  verify OUTD3 event 200 non-actor 8080 lifecycle\n"
               << "  --object-4070-decorations verify OUTE3 deflection and timed replacement\n"
               << "  --object-expiry  verify OUTE3 event 220 timed object replacement\n"
@@ -1705,7 +1706,7 @@ int do_object_actor(const std::filesystem::path& data_dir, const std::string& sc
     return ok ? 0 : 1;
 }
 
-int do_object_removal(const std::filesystem::path& data_dir) {
+int do_object_removal(const std::filesystem::path& data_dir, bool decoration_contact = false) {
     using namespace starhaven;
     assets::AssetCache cache;
     cache.open(data_dir);
@@ -1799,14 +1800,33 @@ int do_object_removal(const std::filesystem::path& data_dir) {
         ok = std::ranges::none_of(effects->trail_particles(),
                                   [](const auto& particle) { return particle.remaining; }) &&
              ok;
-    // Isolate each request against the party. Retain real descriptors/frames,
+    // Isolate each request against the party or decoration. Retain real descriptors/frames,
     // but exclude natural placement, terrain and actors from this witness.
+    if (decoration_contact) {
+        const auto found = std::ranges::find_if(session.decorations, [&](const auto& decoration) {
+            const auto* type = session.decoration_types.at(decoration.descriptor_id);
+            return decoration.active() && type != nullptr && (type->flags & 1U) == 0 &&
+                   type->radius > 0 && type->radius < 32768 && type->height > 0 &&
+                   type->height < 32768;
+        });
+        if (found == session.decorations.end())
+            return 1;
+        session.decorations = {*found};
+        const auto descriptor = session.decorations.front().descriptor_id;
+        const auto* type = session.decoration_types.at(descriptor);
+        std::cout << "OBJECT_8080_DECORATIONS descriptor=" << descriptor
+                  << " radius=" << type->radius << " height=" << type->height
+                  << " flags=" << type->flags << '\n';
+    } else {
+        session.decorations.clear();
+    }
     session.kind = world::MapKind::Indoor;
     session.collision = {};
     session.actors.clear();
     game::Battle battle;
     const data::MonsterStatsTable monsters;
     std::size_t party_contacts = 0;
+    std::size_t decoration_contacts = 0;
     std::size_t party_removed = 0;
     std::size_t controls_alive = 0;
     for (const auto& spawn : outcome.object_spawns) {
@@ -1815,6 +1835,8 @@ int do_object_removal(const std::filesystem::path& data_dir) {
         game::ScriptLootState touching_loot;
         game::ScriptLootState control_loot;
         const auto& request = spawn.request;
+        if (decoration_contact)
+            session.decorations.front().flags |= 0x20U;
         ok = touching.spawn(request, session, items, touching_loot).created == 1 &&
              control.spawn(request, session, items, control_loot).created == 1 && ok;
         ok = touching.advance(11.0 / game::kObjectTicksPerSecond, session).trail_emitted == 2 &&
@@ -1825,29 +1847,53 @@ int do_object_removal(const std::filesystem::path& data_dir) {
         const auto eye = sprites.front().position + render::Vec3{0, game::kEyeHeight, 0};
         const auto random = touching_loot.random;
         ok = touching.advance(0, session, battle, monsters, touching_loot, eye).expired == 0 && ok;
-        const auto hit = touching.advance(1.0 / game::kObjectTicksPerSecond, session, battle,
-                                          monsters, touching_loot, eye);
+        const auto first = touching.trail_particles().front();
+        if (decoration_contact) {
+            session.decorations.front().position = sprites.front().position;
+            session.decorations.front().flags &= ~0x20U;
+        }
+        const auto hit = decoration_contact
+                             ? touching.advance(1.0 / game::kObjectTicksPerSecond, session)
+                             : touching.advance(1.0 / game::kObjectTicksPerSecond, session, battle,
+                                                monsters, touching_loot, eye);
+        if (decoration_contact)
+            session.decorations.front().flags |= 0x20U;
         const auto miss = control.advance(1.0 / game::kObjectTicksPerSecond, session, battle,
                                           monsters, control_loot);
+        if (decoration_contact)
+            session.decorations.front().flags &= ~0x20U;
+        decoration_contacts += hit.decoration_contacts;
         party_contacts += hit.party_contacts;
         party_removed += hit.expired;
         controls_alive += control.active_count();
-        ok = hit.party_contacts == 1 && hit.expired == 1 && hit.actor_contacts == 0 &&
-             hit.actor_accepted == 0 && hit.actor_redirects == 0 && hit.trail_emitted == 0 &&
-             hit.missing_actor_replacements == 0 && hit.detonations.empty() &&
-             touching.active_count() == 0 && touching.sprites(session.sprite_frames).empty() &&
-             touching_loot.random == random && control_loot.random == random &&
-             miss.party_contacts == 0 && miss.expired == 0 && miss.detonations.empty() &&
-             miss.trail_emitted == 1 && control.active_count() == 1 && ok;
+        ok = hit.party_contacts == (decoration_contact ? 0U : 1U) &&
+             hit.decoration_contacts == (decoration_contact ? 1U : 0U) && hit.expired == 1 &&
+             hit.actor_contacts == 0 && hit.actor_accepted == 0 && hit.actor_redirects == 0 &&
+             hit.trail_emitted == 0 && hit.missing_actor_replacements == 0 &&
+             hit.detonations.empty() && touching.active_count() == 0 &&
+             touching.sprites(session.sprite_frames).empty() && touching_loot.random == random &&
+             control_loot.random == random &&
+             touching.trail_particles().front().remaining == first.remaining - 1 &&
+             miss.decoration_contacts == 0 && miss.party_contacts == 0 && miss.expired == 0 &&
+             miss.detonations.empty() && miss.trail_emitted == 1 && control.active_count() == 1 &&
+             ok;
         const auto later = touching.advance(1, session, battle, monsters, touching_loot, eye);
         ok = later.party_contacts == 0 && later.expired == 0 && later.detonations.empty() &&
              later.trail_emitted == 0 &&
              std::ranges::any_of(touching.trail_particles(),
                                  [](const auto& particle) { return particle.remaining; }) &&
              ok;
+        for (int second = 0; second < 2; ++second)
+            ok = touching.advance(1, session).trail_emitted == 0 && ok;
+        ok = std::ranges::none_of(touching.trail_particles(),
+                                  [](const auto& particle) { return particle.remaining; }) &&
+             ok;
     }
-    ok = party_contacts == 3 && party_removed == 3 && controls_alive == 3 && ok;
-    std::cout << "OBJECT_REMOVAL " << (ok ? "PASS" : "FAIL")
+    ok = party_contacts == (decoration_contact ? 0U : 3U) &&
+         decoration_contacts == (decoration_contact ? 3U : 0U) && party_removed == 3 &&
+         controls_alive == 3 && ok;
+    std::cout << (decoration_contact ? "OBJECT_8080_DECORATIONS " : "OBJECT_REMOVAL ")
+              << (ok ? "PASS" : "FAIL")
               << " event=200 entry=1 counter105=1 object=8080 created=" << created
               << " removed=" << expired << " geometry_removals=" << early_removals
               << " airborne_expired=" << air_expired << " ticks=" << ticks
@@ -1856,8 +1902,12 @@ int do_object_removal(const std::filesystem::path& data_dir) {
               << " descriptor=" << (flight - descriptors.begin()) << " flags=" << flight->flags
               << " lifetime=" << flight->lifetime << " frame=" << flight->sprite_frame_index
               << " detonations=0 party_contacts=" << party_contacts
-              << " party_removed=" << party_removed << " party_controls_alive=" << controls_alive
-              << " party_overlap=controlled party_geometry=excluded"
+              << " decoration_contacts=" << decoration_contacts
+              << (decoration_contact ? " decoration_removed=" : " party_removed=") << party_removed
+              << (decoration_contact ? " decoration_controls_alive=" : " party_controls_alive=")
+              << controls_alive
+              << (decoration_contact ? " decoration_overlap=controlled decoration_geometry=excluded"
+                                     : " party_overlap=controlled party_geometry=excluded")
               << " actor_contacts=not_checked summons=not_applied\n";
     return ok ? 0 : 1;
 }
@@ -4580,6 +4630,8 @@ int main(int argc, char** argv) {
         }
         return do_object_actor(*install / "data", argc == 3 ? argv[2] : "");
     }
+    if (stem == "--object-8080-decorations")
+        return do_object_removal(*install / "data", true);
     if (stem == "--object-removal") {
         if (argc != 2) {
             print_usage(argv[0]);

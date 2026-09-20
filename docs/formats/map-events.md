@@ -1431,6 +1431,29 @@ original sector or moving-target parity. Missing party input disables party
 contacts for isolated probes. Removed objects produce no repeat contact or
 expiry notification on later ticks.
 
+Decoration contact (target type 5) is implemented through the same immediate
+removal path. The ID-8080 branch selects its presentation parameters at
+`0x45d747..0x45d7a2`, then rejects every target except actor type 3 at
+`0x45d7a2..0x45d7ad`. Type 5 reaches removal and a zero return at
+`0x45c760..0x45c772`, before resistance, buffs, replacement or sound. Both
+motion callers therefore skip ordinary decoration response and emission. These
+are `observed` branches. No 8081 descriptor or actor callback is required, and
+there is no area notification, decoration activation or particle burst.
+
+Both live adapters apply the shared current descriptor/visibility and cylinder
+rules, including opcode-13 changes. A nearer decoration removes before actor
+resistance; a nearer or tied actor retains its accepted/rejected path. Geometry
+wins ties, then stable actor order, party and decorations. These sweep/ordering
+rules remain engine policies. Far decoration contacts remove before resistance
+under the common distance guard. Existing particles survive the removal update
+and expire independently; that update adds no ordinary point even on a visual
+emission tick. The `evt_info --object-8080-decorations` probe checks all three
+OUTD3 event-200 requests against blocking/hidden controls after flight emission,
+then follows the retained particles to expiry. Synthetic tests cover missing or
+invalid replacement resources, no callback, zero speed, cutoff, flag gating,
+ordering and both live adapters. Original collision rounding and visual parity
+remain unverified.
+
 Actor contact takes a separate, implemented path (`observed` at
 `0x45d7b3..0x45d8e6`). The gate at `0x421e90..0x421f17` uses the actor's
 magic resistance and level. Immunity (resistance 200 or above) rejects without
@@ -1456,7 +1479,7 @@ burst emitter, then returns zero at `0x45d9a4..0x45d9b9`; the caller exits befor
 ordinary emission at `0x4628df..0x4628f7`. Subsequent stationary 8081 updates
 use its own descriptor color and ordinary-trail flags until its 96-tick expiry.
 Rejected or immune hits, missing/invalid replacement resources, the distant-hit
-cutoff, party/geometry removal and timed expiry add no points. Existing
+cutoff, party/decoration/geometry removal and timed expiry add no points. Existing
 particles survive replacement or removal until their independent expiry.
 These branch facts are `observed`; the shared pool, fixed 32 Hz emission/jitter
 and separate visual RNG remain StarHaven policies. Exact original frame timing,
@@ -1473,8 +1496,8 @@ positions within a simulation call are **StarHaven policies**, not proven
 original sector/actor selection parity. Actor resistance draws use the saved
 per-map object RNG; tick-first processing preserves their order across frame
 batches for fixed actor positions. Ordering against MM6's process-wide RNG
-remains unverified. Other object families' character paths, decorative
-contacts, trails and sound remain open.
+remains unverified. Other object IDs' character and decoration paths, other trails and sound remain
+open.
 
 The binary descriptor already contains its effective lifetime. The text-table
 builder derives animation lifetime from DSFT group length multiplied by eight;
@@ -1534,7 +1557,7 @@ persistent loot keeps its version-7 save contract. This is an explicit
 the walker and the same live application helper, checks drawable sprite
 resources, and advances against loaded geometry until all effects expire.
 It does not prove natural branch reachability or original-runtime visual parity.
-Other families' decoration contacts and trails, exact character-contact/AI parity,
+Other object IDs and trails, exact character-contact/AI parity,
 terrain-material responses, sound, the remaining IDs and original temporary-object
 persistence remain unresolved before opcode 34 can be called complete. See the
 [event-script coverage audit](../explanation/event-script-coverage.md).

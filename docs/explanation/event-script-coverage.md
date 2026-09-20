@@ -58,13 +58,13 @@ IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 emit colored points; 1050 and
 also burst on replacement. ID 8080 skips emission on accepted contact, then
 8081 emits stationary points; its other removal paths add no particles.
 ID 8080 has its resisted actor response and 8081 replacement, and removes
-immediately on party contact. ID 4070 transitions to 4071 on actor or
+immediately on party or decoration contact. ID 4070 transitions to 4071 on actor or
 party contact. IDs 1000, 2081 and 2100 deflect from actors with a resource-timed hurt
 animation; IDs 1000/2081 also slow on party contact while keeping their original
 expiry, and ID 2100 transitions to 2101 on party or decoration contact.
 IDs 1000/2081 now redirect from blocking decorations while preserving their clocks and trails.
 ID 4070 also deflects from decorations, keeping its timed replacement and distance cutoff. Remaining work
-includes other families' decoration contacts and trails, exact character-contact/AI
+includes other object IDs and trails, exact character-contact/AI
 parity, terrain material responses, sound and other original object behavior.
 
 ## Reproduce
@@ -183,7 +183,8 @@ behavior check. A handler that merely consumes a record is not completion.
    entry-path probe, including pickup and save/map return.
    IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 now have colored point trails,
    including the 1050/2100 impact bursts and the 8080 no-burst transition.
-   Next resolve decorative contacts, sound, other trails and other types. Keep
+   Decoration responses now cover all six supported temporary families. Next
+   resolve sound, other trails and other types. Keep
    the absent descriptor ID 36 in ZNWC visible. Opcode 23 already changes passage collision.
    Opcode 43 has one seven-byte use, `T7 / 1 / 1`, in a door event. The two
    two-byte uses of opcode 10 are `OUTC1 / 211 / 2` (quest) and
@@ -413,6 +414,16 @@ visible rendering; all three cases retain flight points until their expiry.
 The optional PPM captures the point renderer. This does not prove natural
 activation or original collision/visual parity; see the
 [temporary-object specification](../formats/map-events.md#temporary-object-lifecycle).
+
+`evt_info --object-8080-decorations` checks the three OUTD3 requests against a
+blocking decoration with controlled placement and hidden controls. Two flight
+points per object survive immediate removal on tick 12, which adds no particle,
+replacement or area notification. Controls remain alive and emit normally;
+retained particles later expire without changing gameplay RNG. Synthetic cases
+cover absent/invalid 8081 resources, zero speed, distant contacts, current
+opcode-13 changes and competing accepted/resisted actor hits. Decoration hits
+use no actor callback. Original collision/visual parity and natural placement
+remain unverified.
 
 `evt_info --object-4070-decorations` verifies all 45 OUTE3 event-220 objects
 against a blocking descriptor with controlled placement and hidden controls.

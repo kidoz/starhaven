@@ -264,13 +264,17 @@ The audit reduces the old sections to these bounded unknowns:
   overlap and no-party comparisons. IDs 8080/8081 now emit descriptor-colored
   ordinary trails; accepted contact skips emission before the stationary 8081
   trail, and all removal paths add no particles. Installed checks cover visible
-  points and final particle expiry with unchanged gameplay RNG. ID 4070/4071
+  points and final particle expiry with unchanged gameplay RNG. Decoration
+  contact now removes 8080 without actor resistance, replacement or new particles.
+  All three OUTD3 requests pass blocking/hidden controls and final particle expiry;
+  both adapters follow current descriptors and opcode-13 changes. All six supported
+  temporary families now have scoped decoration responses. ID 4070/4071
   descriptors lack the ordinary trail flag. Natural timer activation and original
   collision selection remain unverified.
   Temporary effects clear
   on successful map open/load as an explicit engine policy. Exact original
   collision, presentation and temporary persistence remain unverified. Next
-  resolve decorative contacts, exact character-contact parity, terrain materials,
+  resolve exact character-contact parity, terrain materials, other object IDs,
   trails and sound, preserving the resource mismatch. Original actor selection
   and process-wide random ordering remain open.
   Original cursor-item delivery, shared random ordering across subsystems,
