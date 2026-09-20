@@ -3,7 +3,7 @@ title: "Object descriptor table (DOBJLIST.BIN)"
 summary: "Container, record, and flag layout for Might and Magic VI sprite-object descriptors."
 doc_type: reference
 status: verified
-last_updated: 2026-09-19
+last_updated: 2026-09-20
 tags:
   - mm6
   - dobjlist
@@ -119,8 +119,9 @@ Startup at `0x457d84..0x457df9` converts `+0x30..32` RGB to the display-format
 packed color at `+0x2C`; the binary loader itself only copies records.
 Ordinary particle emission (`0x462da4..0x462dbf`, `0x4348e0..0x434976`) consumes
 that packed word. StarHaven reads the source RGB directly for its 8-bit-channel
-framebuffer. Trails for IDs 1000, 1050/1051, 2081 and 2100/2101, including the
-1050/2100 impact bursts using incoming descriptor colors, are implemented through the
+framebuffer. Trails for IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081,
+including the 1050/2100 impact bursts using incoming descriptor colors, are
+implemented through the
 [temporary-object lifecycle](map-events.md#temporary-object-lifecycle);
 other trail families remain separate work.
 

@@ -475,12 +475,15 @@ TemporaryObjectStep TemporaryObjects::advance(std::uint32_t ticks,
                     result.trail_emitted += emit_trail_burst(object.position, incoming.trail_color);
                 continue;
             }
+            // Accepted 8080 jumps directly to sound, with no particles on this update.
+            if (incoming.id == 8080 && object.definition.id == 8081)
+                continue;
             const auto id = object.definition.id;
             // No-gravity 2081 bypasses the original grounded early return.
-            const bool emits =
-                id == 1051 || id == 2101 ||
-                (id == 2081 && (object.definition.flags & kNoGravity) != 0) ||
-                (!object.resting && (id == 1000 || id == 1050 || id == 2081 || id == 2100));
+            const bool emits = id == 1051 || id == 2101 || id == 8081 ||
+                               (id == 2081 && (object.definition.flags & kNoGravity) != 0) ||
+                               (!object.resting && (id == 1000 || id == 1050 || id == 2081 ||
+                                                    id == 2100 || id == 8080));
             if (trail_tick_ == 0 && emits && (object.definition.flags & 0x700U) == 0x100U) {
                 emit_trail_particle(object.position, object.definition.trail_color);
                 ++result.trail_emitted;

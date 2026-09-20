@@ -1457,7 +1457,7 @@ TEST_CASE("8080 party removal needs no replacement even at distant contacts",
 
 TEST_CASE("flight trails use descriptor color, independent lifetimes and upward jitter",
           "[temporary-objects]") {
-    const auto id = GENERATE(1000U, 1050U, 2081U, 2100U);
+    const auto id = GENERATE(1000U, 1050U, 2081U, 2100U, 8080U);
     CAPTURE(id);
     Resources resources;
     auto& descriptor =
@@ -1518,7 +1518,7 @@ TEST_CASE("trail particles outlive their source and clear resets the visual sequ
 TEST_CASE("trail ring replacement and tick batching are deterministic", "[temporary-objects]") {
     const Resources resources;
     TemporaryObjects live;
-    auto req = request(GENERATE(1000U, 2081U));
+    auto req = request(GENERATE(1000U, 2081U, 8080U));
     req.scatter = true;
     req.count = 101;
     spawn(live, resources, req);
@@ -1782,25 +1782,28 @@ TEST_CASE("2081 trails continue through stationary and ordinary contact paths",
         std::ranges::none_of(live.trail_particles(), [](const auto& p) { return p.remaining; }));
 }
 
-TEST_CASE("2081 trail emission respects descriptor flags and resource lifetime",
+TEST_CASE("No-gravity flight trail emission respects descriptor flags and resource lifetime",
           "[temporary-objects]") {
+    const auto id = GENERATE(2081U, 8080U);
+    CAPTURE(id);
     Resources resources;
-    resources.objects[4].lifetime = 9;
+    auto& flight = *std::ranges::find(resources.objects, id, &world::ObjectDescriptor::object_id);
+    flight.lifetime = 9;
     std::size_t expected = 0;
     SECTION("ordinary") {
         expected = 2;
     }
     SECTION("trail absent") {
-        resources.objects[4].flags &= ~0x100U;
+        flight.flags &= ~0x100U;
     }
     SECTION("fire") {
-        resources.objects[4].flags |= 0x200U;
+        flight.flags |= 0x200U;
     }
     SECTION("line") {
-        resources.objects[4].flags |= 0x400U;
+        flight.flags |= 0x400U;
     }
     TemporaryObjects live;
-    spawn(live, resources, request(2081));
+    spawn(live, resources, request(id));
     const auto step = live.advance(9, {});
     REQUIRE(step.trail_emitted == expected);
     REQUIRE(step.expired == 1);
@@ -1829,4 +1832,147 @@ TEST_CASE("2100 actor contact keeps ordinary emission without an impact burst",
                            live.slots().front().position) == 0);
     REQUIRE(live.advance(4, {}, nullptr, &contacts).trail_emitted == 1);
     REQUIRE(live.slots().front().age == 8);
+}
+
+TEST_CASE("8080 acceptance skips particles on transition then uses 8081 trail flags and color",
+          "[temporary-objects]") {
+    Resources resources;
+    resources.objects[9].trail_red = 31;
+    auto replacement = resources.objects[3];
+    replacement.object_id = 8081;
+    replacement.lifetime = 16;
+    replacement.trail_blue = 219;
+    const auto trail_flags = GENERATE(0x100U, 0U, 0x300U, 0x500U);
+    replacement.flags = static_cast<std::uint16_t>(0x3cU | trail_flags);
+    std::vector definitions(resources.objects.begin(), resources.objects.end());
+    definitions.push_back(replacement);
+    TemporaryObjects live;
+    auto req = request(8080);
+    req.speed = 0;
+    Mm6Random random{1};
+    REQUIRE(live.spawn(req, definitions, resources.frames, random).created == 1);
+    const auto warmup = GENERATE(8U, 11U);
+    REQUIRE(live.advance(warmup, {}).trail_emitted == 2);
+    const auto first = live.trail_particles().front();
+    int calls = 0;
+    const std::array actors{ObjectActor{0, {0, 100, 0}, 32, 160}};
+    const ObjectContacts contacts{
+        actors,
+        [&](std::size_t) {
+            ++calls;
+            return true;
+        },
+    };
+    const auto hit = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(hit.actor_accepted == 1);
+    REQUIRE(hit.trail_emitted == 0);
+    REQUIRE(hit.detonations.empty());
+    REQUIRE(live.slots().front().definition.id == 8081);
+    REQUIRE(live.slots().front().age == 0);
+    REQUIRE(live.trail_particles().front().remaining == first.remaining - 1);
+    std::size_t emitted = 2;
+    for (std::uint32_t age = 1; age <= replacement.lifetime; ++age) {
+        const auto step = live.advance(1, {}, nullptr, &contacts);
+        const bool emits =
+            trail_flags == 0x100 && age < replacement.lifetime && (warmup + 1 + age) % 4 == 0;
+        REQUIRE(step.trail_emitted == (emits ? 1U : 0U));
+        REQUIRE(step.expired == (age == replacement.lifetime ? 1U : 0U));
+        REQUIRE(step.detonations.empty());
+        if (emits) {
+            const auto& particle = live.trail_particles()[emitted++];
+            REQUIRE(particle.color.r == 0);
+            REQUIRE(particle.color.b == 219);
+            REQUIRE(render::length(particle.position - live.slots().front().position) == 0);
+        }
+    }
+    REQUIRE(calls == 1);
+    REQUIRE(live.trail_particles().front().color.r == 31);
+    REQUIRE(live.trail_particles().front().remaining > 0);
+    REQUIRE(live.advance(319, {}).trail_emitted == 0);
+    REQUIRE(
+        std::ranges::none_of(live.trail_particles(), [](const auto& p) { return p.remaining; }));
+}
+
+TEST_CASE("8080 removal paths retain existing particles without adding a burst or ordinary point",
+          "[temporary-objects]") {
+    Resources resources;
+    resources.objects[9].lifetime = 768;
+    bool missing = false;
+    bool bad_frame = false;
+    bool party = false;
+    bool geometry = false;
+    bool expiry = false;
+    bool far = false;
+    SECTION("resisted") {}
+    SECTION("missing replacement") {
+        missing = true;
+    }
+    SECTION("invalid replacement") {
+        bad_frame = true;
+    }
+    SECTION("party") {
+        party = true;
+    }
+    SECTION("geometry") {
+        geometry = true;
+    }
+    SECTION("expiry") {
+        expiry = true;
+        resources.objects[9].lifetime = 12;
+    }
+    SECTION("far actor before resistance") {
+        far = true;
+    }
+    std::vector definitions(resources.objects.begin(), resources.objects.end());
+    if (!missing) {
+        auto replacement = resources.objects[3];
+        replacement.object_id = 8081;
+        if (bad_frame)
+            replacement.sprite_frame_index = 99;
+        definitions.push_back(replacement);
+    }
+    TemporaryObjects live;
+    auto req = request(8080);
+    req.speed = far ? 32767 : 0;
+    Mm6Random random{1};
+    REQUIRE(live.spawn(req, definitions, resources.frames, random).created == 1);
+    const auto warmup = far ? 23U : 11U;
+    REQUIRE(live.advance(warmup, {}).trail_emitted == warmup / 4);
+    const auto first = live.trail_particles().front();
+    const auto position = live.slots().front().position;
+    const std::array actors{ObjectActor{0, position, 32, 160}};
+    int calls = 0;
+    ObjectContacts contacts{
+        actors,
+        [&](std::size_t) {
+            ++calls;
+            return missing || bad_frame;
+        },
+    };
+    world::CollisionWorld collision;
+    if (party) {
+        contacts.bodies = {};
+        contacts.party = ObjectParty{position, 32, 160};
+    }
+    if (geometry) {
+        contacts.bodies = {};
+        const std::array ground{
+            render::Vec3{-100, 102, -100},
+            render::Vec3{100, 102, -100},
+            render::Vec3{100, 102, 100},
+            render::Vec3{-100, 102, 100},
+        };
+        collision.add_polygon(ground, {0, 1, 0});
+    }
+    const auto end = live.advance(1, collision, nullptr, &contacts);
+    REQUIRE(end.expired == 1);
+    REQUIRE(end.trail_emitted == 0);
+    REQUIRE(end.detonations.empty());
+    REQUIRE(end.missing_actor_replacements == (missing || bad_frame ? 1U : 0U));
+    REQUIRE(calls == (party || geometry || expiry || far ? 0 : 1));
+    REQUIRE(live.active_count() == 0);
+    REQUIRE(live.trail_particles().front().remaining == first.remaining - 1);
+    REQUIRE(live.advance(319, {}).trail_emitted == 0);
+    REQUIRE(
+        std::ranges::none_of(live.trail_particles(), [](const auto& p) { return p.remaining; }));
 }

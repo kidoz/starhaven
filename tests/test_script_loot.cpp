@@ -657,13 +657,14 @@ TEST_CASE("8080 live effects animate until contact or expiry and leave persisten
 TEST_CASE("live 8080 actor contact uses combat state, magic resistance and saved random state",
           "[script-loot]") {
     Fixture f;
+    f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
     data::TextTable text;
     REQUIRE(data::TextTable::parse_body("#\tPicture\tName\tLVL\tHP\tMag\tFire\r\n"
                                         "1\tsynthetic\tSynthetic\t0\t100\t0\t200\r\n",
                                         text) == data::TextTableError::None);
     data::MonsterStatsTable monsters;
     REQUIRE(data::MonsterStatsTable::parse(text, monsters) == data::MonsterStatsError::None);
-    f.session.actors.push_back({"synthetic", "Synthetic", 1, {10, 100, 20}});
+    f.session.actors.push_back({"synthetic", "Synthetic", 1, {10, 20000, 20}});
     Battle battle;
     battle.reset(f.session, monsters, 1);
     battle.hold_slot(0, 0, 100);
@@ -688,6 +689,7 @@ TEST_CASE("live 8080 actor contact uses combat state, magic resistance and saved
     ScriptObjectEffects live;
     auto req = request();
     req.object_id = 8080;
+    req.z = 20000;
     REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
     Mm6Random expected{loot.random};
     if (!dead)
@@ -697,6 +699,7 @@ TEST_CASE("live 8080 actor contact uses combat state, magic resistance and saved
     REQUIRE(step.actor_contacts == (dead ? 0U : 1U));
     REQUIRE(step.actor_accepted == (dead ? 0U : 1U));
     REQUIRE(step.detonations.empty());
+    REQUIRE(step.trail_emitted == 0);
     REQUIRE(loot.random == expected.state());
     if (!dead) {
         REQUIRE(battle.animation_of(0) == world::MonsterAnimation::Stand);
@@ -704,12 +707,22 @@ TEST_CASE("live 8080 actor contact uses combat state, magic resistance and saved
         REQUIRE(battle.slot_up(0, 0));
         REQUIRE_FALSE(battle.can_move(0));
         REQUIRE(live.sprites(f.session.sprite_frames).front().animation == "c");
-        REQUIRE(live.advance(95.0 / 128, f.session, battle, monsters, loot).expired == 0);
+        const auto trail = live.advance(95.0 / 128, f.session, battle, monsters, loot);
+        REQUIRE(trail.expired == 0);
+        REQUIRE(trail.trail_emitted == 24);
         REQUIRE(live.advance(1.0 / 128, f.session, battle, monsters, loot).expired == 1);
         REQUIRE(loot.random == expected.state());
+        const auto first = live.trail_particles().front();
+        REQUIRE(first.remaining > 0);
+        REQUIRE(live.advance(0, f.session, battle, monsters, loot).trail_emitted == 0);
+        REQUIRE(live.trail_particles().front().remaining == first.remaining);
+        REQUIRE(live.advance(1.0 / 128, f.session, battle, monsters, loot).trail_emitted == 0);
+        REQUIRE(live.trail_particles().front().remaining == first.remaining - 1);
     }
     live.clear();
     REQUIRE(live.active_count() == 0);
+    REQUIRE(
+        std::ranges::none_of(live.trail_particles(), [](const auto& p) { return p.remaining; }));
 }
 
 TEST_CASE("live 1050 and 4070 touch actors and the party without damage or resistance draws",

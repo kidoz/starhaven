@@ -3,7 +3,7 @@ title: "Software rasterizer"
 summary: "Architecture, depth convention, scene pipeline, and SDL3 presentation path of the StarHaven software renderer."
 doc_type: explanation
 status: verified
-last_updated: 2026-09-19
+last_updated: 2026-09-20
 source_files:
   - src/core/render/math3d.hpp
   - src/core/render/rasterizer.cpp
@@ -90,7 +90,7 @@ testable without proprietary fixtures. The fallback boundary is described in
 framebuffer pixel after projection and frustum checks. It tests the scene depth
 without writing depth, so opaque geometry and billboards occlude the point.
 It performs no lighting, texture lookup or fading. Event-created IDs 1000,
-1050/1051, 2081 and 2100/2101 use this path for colored trails and the
+1050/1051, 2081, 2100/2101 and 8080/8081 use this path for colored trails and the
 1050/2100 impact bursts.
 ID 1000 retains its zero-scale billboard.
 Particle simulation follows the
