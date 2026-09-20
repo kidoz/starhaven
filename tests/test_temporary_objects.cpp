@@ -2132,10 +2132,10 @@ TEST_CASE("1000 and 2081 decoration candidates use swept height and positive dim
     REQUIRE(live.slots().front().velocity.x > 0);
 }
 
-TEST_CASE("decoration contact remains scoped to 1000 and 2081", "[temporary-objects]") {
+TEST_CASE("decoration contact remains scoped to researched families", "[temporary-objects]") {
     const Resources resources;
     TemporaryObjects live;
-    spawn(live, resources, request(GENERATE(1050U, 2100U, 4070U, 8080U)));
+    spawn(live, resources, request(GENERATE(2100U, 4070U, 8080U)));
     const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 20, 200}};
     ObjectContacts contacts{};
     contacts.decorations = decorations;
@@ -2145,11 +2145,12 @@ TEST_CASE("decoration contact remains scoped to 1000 and 2081", "[temporary-obje
     REQUIRE(step.detonations.empty());
 }
 
-TEST_CASE("1000 and 2081 choose decoration contacts against characters and geometry",
+TEST_CASE("researched families choose decoration contacts against characters and geometry",
           "[temporary-objects]") {
     const Resources resources;
     TemporaryObjects live;
-    auto req = request(GENERATE(1000U, 2081U));
+    auto req = request(GENERATE(1000U, 1050U, 2081U));
+    const bool impact = req.object_id == 1050;
     req.scatter = true;
     req.speed = 32767;
     spawn(live, resources, req);
@@ -2188,9 +2189,10 @@ TEST_CASE("1000 and 2081 choose decoration contacts against characters and geome
     };
     const auto step = live.advance(1, collision, nullptr, &contacts);
     REQUIRE(step.actor_contacts == (actor_first ? 1U : 0U));
-    REQUIRE(step.decoration_contacts == (wall_first || (actor_first && !tied) ? 0U : 1U));
-    REQUIRE(step.bounces == (wall_first ? 1U : 0U));
-    REQUIRE(step.detonations.empty());
+    REQUIRE(step.decoration_contacts ==
+            (wall_first || (actor_first && (!tied || impact)) ? 0U : 1U));
+    REQUIRE(step.bounces == (wall_first && !impact ? 1U : 0U));
+    REQUIRE(step.detonations.size() == (impact ? 1U : 0U));
 }
 
 TEST_CASE("settled no-gravity 2081 still checks decorations without extra particles",
@@ -2223,4 +2225,83 @@ TEST_CASE("settled no-gravity 2081 still checks decorations without extra partic
     REQUIRE(end.decoration_contacts == 0);
     REQUIRE(end.trail_emitted == 0);
     REQUIRE_FALSE(live.slots().front().touching_decoration);
+}
+
+TEST_CASE("1050 decoration impacts replace once and preserve both particle lifecycles",
+          "[temporary-objects]") {
+    Resources resources;
+    resources.objects[2].trail_red = 17;
+    resources.objects[3].trail_blue = 231;
+    TemporaryObjects live;
+    spawn(live, resources, request(1050));
+    REQUIRE(live.advance(7, {}).trail_emitted == 1);
+    const auto old = live.trail_particles().front();
+    const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 20, 200}};
+    ObjectContacts contacts;
+    contacts.decorations = decorations;
+    contacts.apply = [](std::size_t) {
+        FAIL("decoration must not draw actor resistance");
+        return false;
+    };
+    contacts.react_to_actor = [](std::size_t) { FAIL("decoration must not change actor state"); };
+    const auto hit = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(hit.decoration_contacts == 1);
+    REQUIRE(hit.actor_contacts == 0);
+    REQUIRE(hit.party_contacts == 0);
+    REQUIRE(hit.detonations.size() == 1);
+    REQUIRE(hit.detonations.front().radius == 512);
+    REQUIRE(hit.trail_emitted >= 5);
+    REQUIRE(hit.trail_emitted <= 10);
+    REQUIRE(live.trail_particles().front().remaining == old.remaining - 1);
+    const auto center = live.slots().front().position;
+    REQUIRE(live.slots().front().definition.id == 1051);
+    REQUIRE(live.slots().front().age == 0);
+    REQUIRE(render::length(live.slots().front().velocity) == 0);
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
+    for (std::size_t i = 1; i <= hit.trail_emitted; ++i) {
+        REQUIRE(live.trail_particles()[i].color.r == 17);
+        REQUIRE(live.trail_particles()[i].color.b == 0);
+    }
+    REQUIRE(live.trail_particles()[hit.trail_emitted + 1].remaining == 0);
+    const auto rest = live.advance(47, {}, nullptr, &contacts);
+    REQUIRE(rest.decoration_contacts == 0);
+    REQUIRE(rest.detonations.empty());
+    REQUIRE(rest.trail_emitted == 11);
+    REQUIRE(live.slots().front().age == 47);
+    REQUIRE(render::length(live.slots().front().position - center) == 0);
+    REQUIRE(live.trail_particles()[hit.trail_emitted + 1].color.b == 231);
+    const auto end = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(end.expired == 1);
+    REQUIRE(end.trail_emitted == 0);
+    REQUIRE(live.trail_particles().front().remaining > 0);
+    REQUIRE(live.advance(319, {}, nullptr, &contacts).trail_emitted == 0);
+    for (const auto& particle : live.trail_particles())
+        REQUIRE(particle.remaining == 0);
+}
+
+TEST_CASE("1050 decoration impact requires its flag and applies the displacement cutoff",
+          "[temporary-objects]") {
+    Resources resources;
+    auto req = request(1050);
+    bool far = false;
+    SECTION("no impact flag") {
+        resources.objects[2].flags &= ~0x40U;
+    }
+    SECTION("far impact") {
+        req.speed = 32767;
+        far = true;
+    }
+    TemporaryObjects live;
+    spawn(live, resources, req);
+    (void)live.advance(24, {});
+    const auto position = live.slots().front().position;
+    const std::array decorations{ObjectDecoration{0, position, 20, 200}};
+    ObjectContacts contacts;
+    contacts.decorations = decorations;
+    const auto hit = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(hit.decoration_contacts == (far ? 1U : 0U));
+    REQUIRE(hit.expired == (far ? 1U : 0U));
+    REQUIRE(hit.detonations.empty());
+    REQUIRE(hit.trail_emitted == 0);
+    REQUIRE(live.slots().front().definition.id == 1050);
 }

@@ -105,6 +105,32 @@ struct Fixture {
         session.collision.add_polygon(floor, {0, 1, 0});
     }
 };
+void add_decoration_bodies(world::MapSession& session) {
+    constexpr std::array<std::array<std::uint16_t, 3>, 8> kBodies{
+        {
+            {160, 32, 0},
+            {160, 32, 1},
+            {160, 32, 2},
+            {160, 32, 0},
+            {160, 0, 0},
+            {0, 32, 0},
+            {160, 65535, 0},
+            {65535, 32, 0},
+        },
+    };
+    Bytes raw(4 + kBodies.size() * world::kDecorationTableRecordSize);
+    put(raw, 0, kBodies.size());
+    for (std::size_t i = 0; i < kBodies.size(); ++i) {
+        const auto at = 4 + i * world::kDecorationTableRecordSize;
+        raw[at] = static_cast<std::byte>('A' + i);
+        put(raw, at + 0x42, kBodies[i][0], 2);
+        put(raw, at + 0x44, kBodies[i][1], 2);
+        put(raw, at + 0x4a, kBodies[i][2], 2);
+    }
+    REQUIRE(world::DecorationTable::parse(compressed(raw), session.decoration_types) ==
+            world::DecorationTableError::None);
+    session.decorations.push_back({"A", {10, 20000, 20}});
+}
 world::ObjectSpawnRequest request() {
     world::ObjectSpawnRequest spawn;
     spawn.object_id = 1;
@@ -1155,30 +1181,7 @@ TEST_CASE("live 1000 and 2081 decoration collision follows current visibility an
     Fixture f;
     f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
     const bool combat_adapter = GENERATE(false, true);
-    constexpr std::array<std::array<std::uint16_t, 3>, 8> kBodies{
-        {
-            {160, 32, 0},
-            {160, 32, 1},
-            {160, 32, 2},
-            {160, 32, 0},
-            {160, 0, 0},
-            {0, 32, 0},
-            {160, 65535, 0},
-            {65535, 32, 0},
-        },
-    };
-    Bytes raw(4 + kBodies.size() * world::kDecorationTableRecordSize);
-    put(raw, 0, kBodies.size());
-    for (std::size_t i = 0; i < kBodies.size(); ++i) {
-        const auto at = 4 + i * world::kDecorationTableRecordSize;
-        raw[at] = static_cast<std::byte>('A' + i);
-        put(raw, at + 0x42, kBodies[i][0], 2);
-        put(raw, at + 0x44, kBodies[i][1], 2);
-        put(raw, at + 0x4a, kBodies[i][2], 2);
-    }
-    REQUIRE(world::DecorationTable::parse(compressed(raw), f.session.decoration_types) ==
-            world::DecorationTableError::None);
-    f.session.decorations.push_back({"A", {10, 20000, 20}});
+    add_decoration_bodies(f.session);
     auto& decoration = f.session.decorations.front();
     bool collides = false;
     SECTION("ordinary") {
@@ -1240,6 +1243,96 @@ TEST_CASE("live 1000 and 2081 decoration collision follows current visibility an
     REQUIRE(hit.detonations.empty());
     REQUIRE(hit.actor_contacts == 0);
     REQUIRE(loot.random == 123);
+    const std::array passable{world::DecorationChange{0, true, "B"}};
+    REQUIRE(apply_script_decorations(f.session, passable, memory) == 1);
+    REQUIRE(advance(1.0 / 128).decoration_contacts == 0);
+    REQUIRE(apply_script_decorations(f.session, shown, memory) == 1);
+    REQUIRE(advance(1.0 / 128).decoration_contacts == 1);
+    live.clear();
+    REQUIRE(live.active_count() == 0);
+    REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
+    REQUIRE(advance(1.0 / 128).decoration_contacts == 1);
+}
+
+TEST_CASE("live 1050 decoration impacts follow opcode 13 visibility and descriptor changes",
+          "[script-loot]") {
+    Fixture f;
+    f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
+    const bool combat_adapter = GENERATE(false, true);
+    add_decoration_bodies(f.session);
+    auto& decoration = f.session.decorations.front();
+    bool collides = false;
+    SECTION("ordinary") {
+        collides = true;
+    }
+    SECTION("no draw still blocks") {
+        decoration.descriptor_id = 2;
+        collides = true;
+    }
+    SECTION("no block") {
+        decoration.descriptor_id = 1;
+    }
+    SECTION("hidden placement") {
+        decoration.flags = 0x20;
+    }
+    SECTION("missing descriptor") {
+        decoration.descriptor_id = 99;
+    }
+    SECTION("zero radius") {
+        decoration.descriptor_id = 4;
+    }
+    SECTION("zero height") {
+        decoration.descriptor_id = 5;
+    }
+    SECTION("negative radius") {
+        decoration.descriptor_id = 6;
+    }
+    SECTION("negative height") {
+        decoration.descriptor_id = 7;
+    }
+    Battle battle;
+    data::MonsterStatsTable monsters;
+    battle.reset(f.session, monsters, 1);
+    ScriptLootState loot;
+    loot.random = 123;
+    ScriptObjectEffects live;
+    auto req = request();
+    req.object_id = 1050;
+    req.z = 20000;
+    req.speed = 128;
+    REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
+    const auto advance = [&](double seconds) {
+        return combat_adapter ? live.advance(seconds, f.session, battle, monsters, loot)
+                              : live.advance(seconds, f.session);
+    };
+    REQUIRE(advance(0).decoration_contacts == 0);
+    const auto first = advance(1.0 / 128);
+    REQUIRE(first.decoration_contacts == (collides ? 1U : 0U));
+    REQUIRE(first.detonations.size() == (collides ? 1U : 0U));
+    REQUIRE(advance(1.0 / 128).decoration_contacts == 0);
+    REQUIRE(loot.random == 123);
+    live.clear();
+    REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
+    DecorationChanges memory;
+    const std::array hidden{world::DecorationChange{0, false, "A"}};
+    REQUIRE(apply_script_decorations(f.session, hidden, memory) == 1);
+    REQUIRE(advance(1.0 / 128).decoration_contacts == 0);
+    const std::array shown{world::DecorationChange{0, true, "C"}};
+    REQUIRE(apply_script_decorations(f.session, shown, memory) == 1);
+    const auto hit = advance(1.0 / 128);
+    REQUIRE(hit.decoration_contacts == 1);
+    REQUIRE(hit.trail_emitted >= 5);
+    REQUIRE(hit.trail_emitted <= 10);
+    REQUIRE(hit.detonations.size() == 1);
+    REQUIRE(hit.actor_contacts == 0);
+    REQUIRE(loot.random == 123);
+    const auto rest = advance(47.0 / 128);
+    REQUIRE(rest.decoration_contacts == 0);
+    REQUIRE(rest.detonations.empty());
+    REQUIRE(live.active_count() == 1);
+    REQUIRE(advance(1.0 / 128).expired == 1);
+    live.clear();
+    REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
     const std::array passable{world::DecorationChange{0, true, "B"}};
     REQUIRE(apply_script_decorations(f.session, passable, memory) == 1);
     REQUIRE(advance(1.0 / 128).decoration_contacts == 0);

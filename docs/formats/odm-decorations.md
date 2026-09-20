@@ -161,9 +161,11 @@ chest placement consumers use them directly. `observed`
 
 Event-object collision searches read both fields as signed words. They skip
 hidden placements (`0x20`) and no-block descriptors (`1`); no-draw (`2`) alone
-does not suppress collision. StarHaven's ID-1000/2081 paths resolve current
+does not suppress collision. StarHaven's ID-1000/1050/2081 paths resolve current
 descriptors, reject missing rows/nonpositive signed dimensions and respond through the
 [temporary-object lifecycle](map-events.md#temporary-object-lifecycle).
+ID 1050 invokes its impact action and becomes stationary ID 1051 with an
+incoming-color particle burst; IDs 1000/2081 redirect and damp without replacement.
 Other object families' decoration responses remain unimplemented.
 
 ## `+0x46` is light radius
