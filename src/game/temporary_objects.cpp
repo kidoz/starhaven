@@ -221,7 +221,7 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
             party_hit = true;
         }
     }
-    if (ordinary_contacts || object.definition.id == 1050) {
+    if (ordinary_contacts || object.definition.id == 1050 || object.definition.id == 2100) {
         for (const auto& decoration : contacts->decorations) {
             if (object.touching_decoration == decoration.index)
                 continue;
@@ -246,7 +246,7 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
             redirect_from(object, decoration_hit->position);
             object.touching_decoration = decoration_hit->index;
         } else {
-            // ID 1050 consumes type-5 contact in its shared impact action.
+            // IDs 1050/2100 consume type-5 contact in their shared impact action.
             finish(object, result);
         }
     } else if (party_hit) {

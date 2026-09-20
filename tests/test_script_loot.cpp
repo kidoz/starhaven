@@ -1254,8 +1254,11 @@ TEST_CASE("live 1000 and 2081 decoration collision follows current visibility an
     REQUIRE(advance(1.0 / 128).decoration_contacts == 1);
 }
 
-TEST_CASE("live 1050 decoration impacts follow opcode 13 visibility and descriptor changes",
-          "[script-loot]") {
+TEST_CASE(
+    "live 1050 and 2100 decoration impacts follow opcode 13 visibility and descriptor changes",
+    "[script-loot]") {
+    const auto id = GENERATE(1050U, 2100U);
+    CAPTURE(id);
     Fixture f;
     f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
     const bool combat_adapter = GENERATE(false, true);
@@ -1297,7 +1300,7 @@ TEST_CASE("live 1050 decoration impacts follow opcode 13 visibility and descript
     loot.random = 123;
     ScriptObjectEffects live;
     auto req = request();
-    req.object_id = 1050;
+    req.object_id = id;
     req.z = 20000;
     req.speed = 128;
     REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);
@@ -1326,7 +1329,7 @@ TEST_CASE("live 1050 decoration impacts follow opcode 13 visibility and descript
     REQUIRE(hit.detonations.size() == 1);
     REQUIRE(hit.actor_contacts == 0);
     REQUIRE(loot.random == 123);
-    const auto rest = advance(47.0 / 128);
+    const auto rest = advance((id == 1050 ? 47.0 : 79.0) / 128);
     REQUIRE(rest.decoration_contacts == 0);
     REQUIRE(rest.detonations.empty());
     REQUIRE(live.active_count() == 1);
