@@ -3,7 +3,7 @@ title: "Map event scripts"
 summary: "Container framing, opcode semantics, and runtime joins for Might and Magic VI map scripts."
 doc_type: reference
 status: partial
-last_updated: 2026-09-20
+last_updated: 2026-09-21
 source_files:
   - src/core/world/collision.cpp
   - tests/test_collision.cpp
@@ -1150,6 +1150,35 @@ checks cover both live adapters, indoor/outdoor maps, visibility/descriptor chan
 flag gating and far removal. Original sector/tile selection and collision rounding
 remain unverified.
 
+**ID 1050 impact sound routing is implemented; shipped opcode-34 impacts are silent.**
+The event constructor initializes instance `+0x40` (spell ID) to zero at
+`0x42aa80`; its local record starts at stack offset `0x10`. Allocation copies
+that field unchanged (`0x42a797..0x42a79e`). After the 1051 transition and
+optional burst, `0x45d5e3..0x45d608` reaches the shared sound call at
+`0x45d995..0x45d9ab`. It indexes the signed-word spell-sound base table at
+`0x4c28e0` using instance `+0x40`, then adds one. Entry zero is zero, so this
+requests **sound ID 1**, irrespective of the object's Fireball appearance.
+These are `observed` branches and table values.
+
+The sound routine searches the 112-byte `DSOUNDS.BIN` rows by ID and returns
+when absent (`0x48eb79..0x48ebad`). The inspected installation has no ID 1;
+there is no fallback to a spell, object ID or archive-name prefix. These branch
+and resource observations imply silent impacts in this installation; original
+audio output was not recorded. The engine emits
+one ID-1 request per valid 1050-to-1051 transition and resolves it through the
+loaded sound table. Missing rows stay silent. Requests are independent of
+particle flags and do not consume gameplay RNG. Pause, far removal, final
+1051 expiry and clearing produce no extra request. The same rule covers
+geometry, actor, party, decoration and timed-expiry transitions.
+
+`evt_info --object-1050-sound` checks every D18 1050 request in a controlled
+decoration-contact scene, including the absent sound join and complete particle
+and replacement lifetimes. Synthetic tests cover all transition causes, flag
+gating, batching and both live adapters. A modified table that supplies ID 1
+uses the existing single-voice one-shot player; original positional attenuation,
+channel allocation and simultaneous audible impacts are not implemented by
+this slice. Other object families' sound paths remain unverified.
+
 **ID 1050/1051 particle trails are implemented.** During flight, 1050 emits
 ordinary points using its descriptor RGB, including at zero launch speed.
 A successful geometry, actor, party, decoration or timed-expiry transition emits an
@@ -1521,7 +1550,7 @@ remaining movement at that bound. Floor response halves downward speed when
 flag `0x80` is set, otherwise clears it, and damps horizontal motion; walls
 reflect it. These are **StarHaven simulation policies**, not a reproduction of
 original sector, actor, slope or integer collision arithmetic. Exact trigonometric rounding, shared process RNG order,
-remaining trails, sound and original-runtime visual agreement remain unverified.
+remaining trails, other sound paths and original-runtime visual agreement remain unverified.
 
 Outdoor motion also sweeps against the heightmap using the renderer's default
 scale and triangle split. Only cells intersected by the sphere's swept bounds

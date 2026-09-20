@@ -3,7 +3,7 @@ title: "Open-question register"
 summary: "Authoritative evidence-backed answers and unresolved questions gathered from public StarHaven documentation."
 doc_type: index
 status: verified
-last_updated: 2026-09-20
+last_updated: 2026-09-21
 tags:
   - open-questions
   - research
@@ -268,7 +268,10 @@ The audit reduces the old sections to these bounded unknowns:
   contact now removes 8080 without actor resistance, replacement or new particles.
   All three OUTD3 requests pass blocking/hidden controls and final particle expiry;
   both adapters follow current descriptors and opcode-13 changes. All six supported
-  temporary families now have scoped decoration responses. ID 4070/4071
+  temporary families now have scoped decoration responses. ID 1050 impact sound
+  routing is resolved: opcode 34's zero spell field selects missing sound ID 1,
+  so shipped impacts are silent. The engine resolves this ID without a spell
+  fallback; other sound paths and original audible mixing remain open. ID 4070/4071
   descriptors lack the ordinary trail flag. Natural timer activation and original
   collision selection remain unverified.
   Temporary effects clear

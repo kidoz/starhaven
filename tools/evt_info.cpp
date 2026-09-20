@@ -70,6 +70,7 @@ void print_usage(const char* argv0) {
               << "  --object-1000-party verify D18 party slowing and ordinary expiry\n"
               << "  --object-2100-decorations verify D01 decoration impacts and trails\n"
               << "  --object-1050-decorations verify D18 decoration impacts and trails\n"
+              << "  --object-1050-sound verify event impact sound lookup and installed silence\n"
               << "  --object-1050-trail [PPM] verify D18 flight, burst and replacement trails\n"
               << "  --object-1000-trail [PPM] verify D18 colored points and trail expiry\n"
               << "  --object-2081-party verify CD2 party damping and effect expiry\n"
@@ -941,6 +942,9 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
     const auto& group = session.sprite_frames.frames()[impact->sprite_frame_index].group_name;
     bool ok = flight->flags == (fireball ? 0x174 : 0x154) && impact->flags == 0x13c &&
               impact->lifetime == 48;
+    // A known spell sound proves the table loaded; event ID 1 must still be absent.
+    if (fireball)
+        ok = session.sounds.find(10051) != nullptr && session.sounds.find(1) == nullptr && ok;
     const std::string tag =
         "OBJECT_" + std::to_string(id) + (decoration_contact ? "_DECORATIONS" : "_TRAIL");
     if (decoration_contact) {
@@ -962,6 +966,7 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
     }
     session.actors.clear();
     std::size_t records = 0;
+    std::size_t sound_requests = 0;
     session.collision = {};
     for (const auto& step : session.script.steps()) {
         const auto parsed = world::parse_object_spawn(step);
@@ -1014,6 +1019,13 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
                          particle.color.g == flight->trail_green &&
                          particle.color.b == flight->trail_blue && passed;
         }
+        passed =
+            warmup.sound_ids.empty() && hit.sound_ids.size() == (fireball ? count : 0U) && passed;
+        for (const auto sound_id : hit.sound_ids) {
+            ++sound_requests;
+            // The installed opcode-34 spell field is zero, requesting absent ID 1.
+            passed = sound_id == 1 && session.sounds.find(sound_id) == nullptr && passed;
+        }
         const auto initial = live.sprites(session.sprite_frames);
         passed = initial.size() == count && passed;
         for (const auto& sprite : initial)
@@ -1027,7 +1039,7 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
             const auto result = live.advance(1.0 / 128, session);
             emitted += result.trail_emitted;
             passed = result.detonations.empty() && result.decoration_contacts == 0 &&
-                     loot.random == random &&
+                     result.sound_ids.empty() && loot.random == random &&
                      result.expired == (age == impact->lifetime ? count : 0U) && passed;
             const auto sprites = live.sprites(session.sprite_frames);
             passed = sprites.size() == (age < impact->lifetime ? count : 0U) && passed;
@@ -1059,8 +1071,8 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
               << static_cast<int>(flight->trail_blue)
               << " impact_rgb=" << static_cast<int>(impact->trail_red) << ','
               << static_cast<int>(impact->trail_green) << ','
-              << static_cast<int>(impact->trail_blue)
-              << " original_cadence_and_visual_parity=unverified\n";
+              << static_cast<int>(impact->trail_blue) << " sound_requests=" << sound_requests
+              << " resolved_sounds=0 original_cadence_and_visual_parity=unverified\n";
     return ok ? 0 : 1;
 }
 
@@ -4588,6 +4600,13 @@ int main(int argc, char** argv) {
     const std::string stem = argv[1];
     if (stem == "--object-2100-decorations")
         return do_object_impact_trail(*install / "data", "", true, 2100);
+    if (stem == "--object-1050-sound") {
+        if (argc != 2) {
+            print_usage(argv[0]);
+            return 2;
+        }
+        return do_object_impact_trail(*install / "data", "", true);
+    }
     if (stem == "--object-1050-decorations")
         return do_object_impact_trail(*install / "data", "", true);
     if (stem == "--object-1050-trail")

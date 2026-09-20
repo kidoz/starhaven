@@ -3,7 +3,7 @@ title: Event-script coverage audit
 summary: Reproducible coverage of every shipped MM6 event script against the current walker, with missing-handler locations and a prioritized backlog.
 doc_type: explanation
 status: partial
-last_updated: 2026-09-20
+last_updated: 2026-09-21
 source_files:
   - src/game/script_object_effects.cpp
   - tools/evt_info.cpp
@@ -184,7 +184,9 @@ behavior check. A handler that merely consumes a record is not completion.
    IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 now have colored point trails,
    including the 1050/2100 impact bursts and the 8080 no-burst transition.
    Decoration responses now cover all six supported temporary families. Next
-   resolve sound, other trails and other types. Keep
+   resolve the remaining sound paths, other trails and other types. ID 1050 now
+   requests sound ID 1 through the original zero-spell lookup; its absence from
+   the shipped sound table makes these event impacts silent. Keep
    the absent descriptor ID 36 in ZNWC visible. Opcode 23 already changes passage collision.
    Opcode 43 has one seven-byte use, `T7 / 1 / 1`, in a door event. The two
    two-byte uses of opcode 10 are `OUTC1 / 211 / 2` (quest) and
@@ -414,6 +416,12 @@ visible rendering; all three cases retain flight points until their expiry.
 The optional PPM captures the point renderer. This does not prove natural
 activation or original collision/visual parity; see the
 [temporary-object specification](../formats/map-events.md#temporary-object-lifecycle).
+
+`evt_info --object-1050-sound` checks ID 1050's sound requests alongside the
+D18 decoration-impact and particle lifecycle. Each transition requests ID 1;
+the installed table has no matching row, so it remains silent without a
+Fireball-spell fallback. Synthetic cases cover all transition causes, batching,
+flag gating and both adapters. Original audible mixing remains unverified.
 
 `evt_info --object-8080-decorations` checks the three OUTD3 requests against a
 blocking decoration with controlled placement and hidden controls. Two flight
