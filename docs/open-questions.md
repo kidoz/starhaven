@@ -241,9 +241,12 @@ The audit reduces the old sections to these bounded unknowns:
   unchanged health/buffs and later geometry impact; original state-8 AI choices
   and sector/overlap parity remain open. Party contact now triggers the ordinary
   2101 transition without source-zero damage; controlled acceptance covers all
-  three objects and their stationary replacement lifetime. Natural party
-  placement and original collision dimensions remain unverified. OUTE3 event 220's
-  seeded ID-4070 requests now pass 45 timed transitions into ID 4071 and removal
+  three objects and their stationary replacement lifetime. Decoration contact now
+  takes that same transition and burst, with D01 blocking/hidden controls through
+  replacement and particle expiry. Both live adapters follow opcode-13 changes;
+  synthetic tests cover actor deflection then decoration impact within one tick.
+  Natural party placement and original collision dimensions remain unverified.
+  OUTE3 event 220's seeded ID-4070 requests now pass 45 timed transitions into ID 4071 and removal
   at tick 336; ordinary geometry contacts preserve ID 4070. Controlled actor and
   party contact probes now verify immediate 4071 transitions without damage or
   resistance draws, including its full replacement animation. Outdoor terrain

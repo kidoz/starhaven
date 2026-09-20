@@ -61,8 +61,8 @@ ID 8080 has its resisted actor response and 8081 replacement, and removes
 immediately on party contact. ID 4070 transitions to 4071 on actor or
 party contact. IDs 1000, 2081 and 2100 deflect from actors with a resource-timed hurt
 animation; IDs 1000/2081 also slow on party contact while keeping their original
-expiry, and ID 2100 transitions to 2101 on party contact. IDs 1000/2081 now redirect
-from blocking decorations while preserving their clocks and trails. Remaining work
+expiry, and ID 2100 transitions to 2101 on party or decoration contact.
+IDs 1000/2081 now redirect from blocking decorations while preserving their clocks and trails. Remaining work
 includes other families' decoration contacts and trails, exact character-contact/AI
 parity, terrain material responses, sound and other original object behavior.
 
@@ -374,6 +374,15 @@ The `--object-party` probe exercises the distinct party path: three immediate
 48-tick resource lifetime. It also verifies the immediate particle burst and
 subsequent stationary emission. It uses controlled party overlap, excludes map
 geometry and companion outcomes, and preserves the object RNG.
+
+The `--object-2100-decorations` probe verifies D01 event 47's three objects
+against a blocking D01 decoration descriptor with controlled placement and
+hidden-placement controls. It checks one replacement/burst per object, stationary
+trails, tick-48 expiry and independent particle expiry. Both live adapters follow
+opcode-13 changes. Synthetic tests cover actor deflection followed by decoration
+impact in the same tick, collision ordering, flag gating and the distance cutoff.
+This preserves the distinct actor exception; original collision/visual parity
+and natural encounter placement remain unverified.
 
 `evt_info --object-expiry` seeds OUTE3 event 220 at sequence 4: 45 ID-4070
 objects change into ID 4071 at tick 256 and disappear at tick 336, with 3,600

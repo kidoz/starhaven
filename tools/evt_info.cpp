@@ -66,6 +66,7 @@ void print_usage(const char* argv0) {
               << "  --object-2081-decorations verify CD2 decoration deflection, trail and expiry\n"
               << "  --object-1000-decorations verify D18 decoration deflection and expiry\n"
               << "  --object-1000-party verify D18 party slowing and ordinary expiry\n"
+              << "  --object-2100-decorations verify D01 decoration impacts and trails\n"
               << "  --object-1050-decorations verify D18 decoration impacts and trails\n"
               << "  --object-1050-trail [PPM] verify D18 flight, burst and replacement trails\n"
               << "  --object-1000-trail [PPM] verify D18 colored points and trail expiry\n"
@@ -912,28 +913,34 @@ int do_object_1000_trail(const std::filesystem::path& data_dir, const std::strin
     return ok ? 0 : 1;
 }
 
-int do_object_1050_trail(const std::filesystem::path& data_dir, const std::string& screenshot,
-                         bool decoration_contact = false) {
+int do_object_impact_trail(const std::filesystem::path& data_dir, const std::string& screenshot,
+                           bool decoration_contact = false, std::uint16_t id = 1050) {
     using namespace starhaven;
+    const bool fireball = id == 1050;
+    const char* map = fireball ? "D18.blv" : "D01.blv";
+    const std::size_t count = fireball ? 2U : 3U;
+    const std::size_t expected_records = fireball ? 20U : 1U;
     assets::AssetCache cache;
     cache.open(data_dir);
     world::MapSession session;
     data::ItemStatsTable items;
-    if (world::load_map_session(data_dir / "Games.lod", data_dir, "D18.blv", cache, session) !=
+    if (world::load_map_session(data_dir / "Games.lod", data_dir, map, cache, session) !=
             world::MapSessionError::None ||
         data::load_item_stats(data_dir, items) != data::GameDataError::None) {
-        std::cerr << "error: incomplete ID-1050 trail resources\n";
+        std::cerr << "error: incomplete impact trail resources\n";
         return 1;
     }
     const auto& descriptors = session.object_descriptors.entries();
-    const auto flight = std::ranges::find(descriptors, 1050, &world::ObjectDescriptor::object_id);
-    const auto impact = std::ranges::find(descriptors, 1051, &world::ObjectDescriptor::object_id);
+    const auto flight = std::ranges::find(descriptors, id, &world::ObjectDescriptor::object_id);
+    const auto impact = std::ranges::find(descriptors, id + 1, &world::ObjectDescriptor::object_id);
     if (flight == descriptors.end() || impact == descriptors.end() ||
         impact->sprite_frame_index >= session.sprite_frames.size())
         return 1;
     const auto& group = session.sprite_frames.frames()[impact->sprite_frame_index].group_name;
-    bool ok = flight->flags == 0x174 && impact->flags == 0x13c && impact->lifetime == 48;
-    const auto* tag = decoration_contact ? "OBJECT_1050_DECORATIONS" : "OBJECT_1050_TRAIL";
+    bool ok = flight->flags == (fireball ? 0x174 : 0x154) && impact->flags == 0x13c &&
+              impact->lifetime == 48;
+    const std::string tag =
+        "OBJECT_" + std::to_string(id) + (decoration_contact ? "_DECORATIONS" : "_TRAIL");
     if (decoration_contact) {
         const auto found = std::ranges::find_if(session.decorations, [&](const auto& decoration) {
             const auto* type = session.decoration_types.at(decoration.descriptor_id);
@@ -943,7 +950,7 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
         });
         if (found == session.decorations.end())
             return 1;
-        session.decorations = {*found, *found};
+        session.decorations = std::vector(count, *found);
         const auto& placement = session.decorations.front();
         const auto* type = session.decoration_types.at(placement.descriptor_id);
         std::cout << tag << " descriptor=" << placement.descriptor_id << " radius=" << type->radius
@@ -956,7 +963,7 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
     session.collision = {};
     for (const auto& step : session.script.steps()) {
         const auto parsed = world::parse_object_spawn(step);
-        if (!parsed || parsed->object_id != 1050)
+        if (!parsed || parsed->object_id != id)
             continue;
         ++records;
         game::WalkState state;
@@ -976,13 +983,13 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
         const data::MonsterStatsTable monsters;
         const auto created = live.spawn(request, session, items, loot);
         const auto random = loot.random;
-        bool passed = created.created == 2 && created.error == game::LootSpawnError::None;
+        bool passed = created.created == count && created.error == game::LootSpawnError::None;
         for (auto& decoration : session.decorations) {
             decoration.position = origin;
             decoration.flags |= 0x20U;
         }
         const auto warmup = live.advance(8.0 / 128, session);
-        passed = warmup.trail_emitted == 4 && warmup.decoration_contacts == 0 &&
+        passed = warmup.trail_emitted == 2 * count && warmup.decoration_contacts == 0 &&
                  warmup.detonations.empty() && passed;
         const auto moving = live.sprites(session.sprite_frames);
         for (std::size_t i = 0; i < session.decorations.size() && i < moving.size(); ++i) {
@@ -994,10 +1001,10 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
                              ? live.advance(1.0 / 128, session)
                              : live.advance(1.0 / 128, session, battle, monsters, loot,
                                             origin + render::Vec3{0, game::kEyeHeight, 0});
-        passed = hit.party_contacts == (decoration_contact ? 0U : 2U) &&
-                 hit.decoration_contacts == (decoration_contact ? 2U : 0U) &&
-                 hit.detonations.size() == 2 && hit.trail_emitted >= 10 &&
-                 hit.trail_emitted <= 20 &&
+        passed = hit.party_contacts == (decoration_contact ? 0U : count) &&
+                 hit.decoration_contacts == (decoration_contact ? count : 0U) &&
+                 hit.detonations.size() == count && hit.trail_emitted >= 5 * count &&
+                 hit.trail_emitted <= 10 * count &&
                  live.trail_particles().front().remaining == first.remaining - 1 && passed;
         for (const auto& particle : live.trail_particles()) {
             if (particle.remaining != 0)
@@ -1006,10 +1013,10 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
                          particle.color.b == flight->trail_blue && passed;
         }
         const auto initial = live.sprites(session.sprite_frames);
-        passed = initial.size() == 2 && passed;
+        passed = initial.size() == count && passed;
         for (const auto& sprite : initial)
             passed = sprite.animation == group && sprite.animation_ticks == 0 && passed;
-        std::size_t emitted = 4 + hit.trail_emitted;
+        std::size_t emitted = 2 * count + hit.trail_emitted;
         std::size_t visible = 0;
         render::SceneRenderer scene(640, 480);
         render::Camera camera;
@@ -1019,9 +1026,9 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
             emitted += result.trail_emitted;
             passed = result.detonations.empty() && result.decoration_contacts == 0 &&
                      loot.random == random &&
-                     result.expired == (age == impact->lifetime ? 2U : 0U) && passed;
+                     result.expired == (age == impact->lifetime ? count : 0U) && passed;
             const auto sprites = live.sprites(session.sprite_frames);
-            passed = sprites.size() == (age < impact->lifetime ? 2U : 0U) && passed;
+            passed = sprites.size() == (age < impact->lifetime ? count : 0U) && passed;
             for (std::size_t i = 0; i < sprites.size() && i < initial.size(); ++i)
                 passed = sprites[i].animation == group && sprites[i].animation_ticks == age / 8 &&
                          render::length(sprites[i].position - initial[i].position) == 0 && passed;
@@ -1033,7 +1040,7 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
             if (records == 1 && age == 7 && !screenshot.empty())
                 passed = render::write_ppm(screenshot, scene.framebuffer()) && passed;
         }
-        passed = emitted == 4 + hit.trail_emitted + 24 && visible > 0 &&
+        passed = emitted == 2 * count + hit.trail_emitted + 12 * count && visible > 0 &&
                  std::ranges::none_of(live.trail_particles(),
                                       [](const auto& particle) { return particle.remaining; }) &&
                  passed;
@@ -1043,7 +1050,7 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
                   << " controlled_scene=1\n";
         ok = passed && ok;
     }
-    ok = records == 20 && ok;
+    ok = records == expected_records && ok;
     std::cout << tag << "_SUMMARY " << (ok ? "PASS" : "FAIL") << " records=" << records
               << " flight_rgb=" << static_cast<int>(flight->trail_red) << ','
               << static_cast<int>(flight->trail_green) << ','
@@ -4464,10 +4471,12 @@ int main(int argc, char** argv) {
     }
 
     const std::string stem = argv[1];
+    if (stem == "--object-2100-decorations")
+        return do_object_impact_trail(*install / "data", "", true, 2100);
     if (stem == "--object-1050-decorations")
-        return do_object_1050_trail(*install / "data", "", true);
+        return do_object_impact_trail(*install / "data", "", true);
     if (stem == "--object-1050-trail")
-        return do_object_1050_trail(*install / "data", argc == 3 ? argv[2] : "");
+        return do_object_impact_trail(*install / "data", argc == 3 ? argv[2] : "");
     if (stem == "--object-1000-decorations" || stem == "--object-2081-decorations") {
         if (argc != 2) {
             print_usage(argv[0]);

@@ -1278,8 +1278,7 @@ not original sector/integer-trajectory parity. A zero horizontal speed remains
 zero. Missing, zero-length or signed-word-overflowing hurt animation data uses
 the battle's existing 0.4-second wince fallback and increments the exposed
 fallback count. Valid durations come from DMONLIST's hurt animation joined to
-DSFT, never from a hard-coded monster duration. Decorative contacts for 2100
-remain unimplemented.
+DSFT, never from a hard-coded monster duration.
 
 Party contact (target type 4) is implemented and takes the ordinary **2101
 transition**, with zero velocity and age and a radius-512 source-zero area
@@ -1300,15 +1299,35 @@ Stationary 2101 effects have no character contacts and expire at their resource
 lifetime without another notification. This does not establish original party
 collision dimensions, integer trajectories or sector-selection parity.
 
+Decoration contact (target type 5) is also implemented. The actor-only check
+at `0x45c984..0x45c995` lets it reach the same **2101 transition**, radius-512
+notification and incoming-color burst. Both motion callers dispatch the
+impact flag before ordinary decoration response (`0x4628df..0x4628f7`,
+`0x4633c3..0x4633ea`); the zero return skips radial deflection. These are
+`observed` branches. There is no decoration-event activation, resistance roll,
+actor reaction or source-zero damage from the decoration hit. The common
+5,020-unit guard still removes before replacement and burst.
+
+Both live adapters use the current descriptor/visibility and cylinder rules
+in [decoration collision](odm-decorations.md#collision-size-0x42-and-0x44),
+including opcode-13 changes. Under the existing sweep/remaining-movement policy,
+an earlier actor deflection can reach a decoration in the same tick; one 2101
+transition clears the actor latch and emits one burst. Synthetic cases verify
+this ordering, geometry occlusion, invalid/hidden/passable descriptors, differing
+replacement deadlines and particle expiry. `evt_info --object-2100-decorations`
+checks D01 event 47's three objects against a controlled blocking decoration,
+with hidden-placement controls and the complete 48-tick replacement lifetime.
+Original sector/tile selection, integer rounding and visual parity remain open.
+
 ID 2100/2101's colored trails and impact burst are implemented. Both
 installed descriptors provide **RGB 255, 255, 0**. Moving 2100 uses the ordinary
 point emitter and retains it after actor deflection. Actor target type 3
 returns before burst presentation (`0x45c984..0x45c995`); it adds no extra
-particle or lifetime reset. A later party or geometry contact in the same tick
-can still trigger the ordinary transition.
+particle or lifetime reset. A later party, decoration or geometry contact in
+the same tick can still trigger the ordinary transition.
 
-Geometry, party and timed transitions gate the common burst on the incoming
-2100 descriptor's `0x100` bit (`0x45ca6d..0x45ca84`) and pass its color to the
+Geometry, party, decoration and timed transitions gate the common burst on
+the incoming 2100 descriptor's `0x100` bit (`0x45ca6d..0x45ca84`) and pass its color to the
 shared emitter (`0x45d5c7..0x45d5de`). This is the same **5–10-point burst**
 specified for 1050 above, including its resampled continuation threshold.
 A transition skips ordinary emission on that update. Later stationary 2101
