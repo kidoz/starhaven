@@ -7,6 +7,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "core/random.hpp"
@@ -53,6 +54,7 @@ struct TemporaryObject {
     // Engine overlap policy: each 1000/2081/2100 reacts once until it leaves this body.
     std::optional<std::size_t> touching_actor = std::nullopt;
     bool touching_party = false;  // IDs 1000/2081 use the same separation policy
+    std::optional<std::size_t> touching_decoration = std::nullopt;  // ID 1000
 };
 
 enum class TemporarySpawnError : std::uint8_t { None, UnsupportedId, MissingDescriptor, BadFrame };
@@ -68,7 +70,7 @@ struct ObjectDetonation {
     // Opcode 34 supplies source zero. These unowned effects do not deliver
     // party or actor damage through the original area-effect consumers.
 };
-// Candidate bodies are supplied by the live combat adapter. Expanded cylinders
+// Candidate bodies are supplied by the live session adapter. Expanded cylinders
 // are a StarHaven collision policy, not a recreation of MM6's sector solver.
 struct ObjectActor {
     std::size_t index = 0;
@@ -81,12 +83,23 @@ struct ObjectParty {
     float radius = 0;
     float height = 0;
 };
+struct ObjectDecoration {
+    std::size_t index = 0;
+    render::Vec3 position;
+    float radius = 0;
+    float height = 0;
+};
 struct ObjectContacts {
+    explicit ObjectContacts(std::span<const ObjectActor> actors = {},
+                            std::function<bool(std::size_t)> gate = {})
+        : bodies(actors), apply(std::move(gate)) {}
+
     std::span<const ObjectActor> bodies;
     std::function<bool(std::size_t)> apply;  // ID 8080 resistance gate and state response
     std::optional<ObjectParty> party = std::nullopt;
     // Ordinary collision response for IDs 1000, 2081 and 2100.
     std::function<void(std::size_t)> react_to_actor = nullptr;
+    std::span<const ObjectDecoration> decorations;
 };
 struct TemporaryObjectStep {
     std::size_t expired = 0;
@@ -94,6 +107,7 @@ struct TemporaryObjectStep {
     std::size_t terrain_contacts = 0;
     std::size_t actor_contacts = 0;
     std::size_t party_contacts = 0;
+    std::size_t decoration_contacts = 0;
     std::size_t actor_accepted = 0;  // accepted ID 8080 resistance gates
     std::size_t missing_actor_replacements = 0;
     std::size_t actor_redirects = 0;

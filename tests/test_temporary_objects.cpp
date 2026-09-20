@@ -1039,11 +1039,18 @@ TEST_CASE("1000 character contact beyond the impact cutoff preserves gravity and
     int reactions = 0;
     contacts.react_to_actor = [&](std::size_t) { ++reactions; };
     bool party = false;
+    bool decoration = false;
+    const std::array decorations{ObjectDecoration{0, {0, 5500, 0}, 2, 10}};
     SECTION("actor") {}
     SECTION("party") {
         contacts.bodies = {};
         contacts.party = ObjectParty{{0, 5500, 0}, 2, 10};
         party = true;
+    }
+    SECTION("decoration") {
+        contacts.bodies = {};
+        contacts.decorations = decorations;
+        decoration = true;
     }
     std::size_t hits = 0;
     const auto& object = live.slots().front();
@@ -1053,16 +1060,16 @@ TEST_CASE("1000 character contact beyond the impact cutoff preserves gravity and
         REQUIRE(step.expired == 0);
         REQUIRE(step.detonations.empty());
         REQUIRE(object.age == tick);
-        hits += step.actor_contacts + step.party_contacts;
+        hits += step.actor_contacts + step.party_contacts + step.decoration_contacts;
         if (hits != 0) {
-            REQUIRE(step.actor_redirects == (party ? 0U : 1U));
+            REQUIRE(step.actor_redirects == (party || decoration ? 0U : 1U));
             REQUIRE(step.party_contacts == (party ? 1U : 0U));
             REQUIRE(object.position.y - object.origin.y > 5020);
             REQUIRE(object.velocity.y == Approx(velocity * 58500 / 65536));
         }
     }
     REQUIRE(hits == 1);
-    REQUIRE(reactions == (party ? 0 : 1));
+    REQUIRE(reactions == (party || decoration ? 0 : 1));
     REQUIRE(object.definition.id == 1000);
     REQUIRE(object.definition.lifetime == 768);
     const auto velocity = object.velocity.y;
@@ -1095,16 +1102,23 @@ TEST_CASE("a settled 1000 skips character searches and expires without replaceme
         contacts.bodies = {};
         contacts.party = ObjectParty{{0, 0, 0}, 20, 160};
     }
+    const std::array decorations{ObjectDecoration{0, {0, 0, 0}, 20, 160}};
+    SECTION("decoration") {
+        contacts.bodies = {};
+        contacts.decorations = decorations;
+    }
     contacts.react_to_actor = [](std::size_t) { FAIL("settled object must not react an actor"); };
     const auto touch = live.advance(1, collision, nullptr, &contacts);
     REQUIRE(touch.actor_contacts == 0);
     REQUIRE(touch.party_contacts == 0);
+    REQUIRE(touch.decoration_contacts == 0);
     REQUIRE(object.definition.id == 1000);
     REQUIRE(object.age == 21);
     REQUIRE(render::length(object.velocity) == 0);
     const auto rest = live.advance(746, collision, nullptr, &contacts);
     REQUIRE(rest.actor_contacts == 0);
     REQUIRE(rest.party_contacts == 0);
+    REQUIRE(rest.decoration_contacts == 0);
     REQUIRE(rest.expired == 0);
     const auto expiry = live.advance(1, collision, nullptr, &contacts);
     REQUIRE(expiry.expired == 1);
@@ -1975,4 +1989,190 @@ TEST_CASE("8080 removal paths retain existing particles without adding a burst o
     REQUIRE(live.advance(319, {}).trail_emitted == 0);
     REQUIRE(
         std::ranges::none_of(live.trail_particles(), [](const auto& p) { return p.remaining; }));
+}
+
+TEST_CASE("1000 redirects away from decorations without transforming or resetting age",
+          "[temporary-objects]") {
+    const auto id = 1000U;
+    CAPTURE(id);
+    const Resources resources;
+    TemporaryObjects live;
+    auto req = request(id);
+    req.scatter = true;
+    req.speed = 32767;
+    spawn(live, resources, req);
+    const auto before = live.slots().front();
+    const auto delta = before.velocity * (1.0f / 128);
+    const std::array decorations{
+        ObjectDecoration{0, {delta.x * 0.25f, 0, delta.z * 0.25f}, 4, 1000},
+    };
+    int gates = 0;
+    int reactions = 0;
+    ObjectContacts contacts{
+        {},
+        [&](std::size_t) {
+            ++gates;
+            return false;
+        },
+    };
+    contacts.react_to_actor = [&](std::size_t actor) {
+        REQUIRE(actor == 0);
+        ++reactions;
+    };
+    contacts.decorations = decorations;
+    world::CollisionWorld collision;
+    bool wall = false;
+    SECTION("radial redirection and damping preserve flight") {}
+    SECTION("remaining movement can reach a wall in the same tick") {
+        const std::array vertices{
+            render::Vec3{-20, -1000, -1000},
+            render::Vec3{-20, 1000, -1000},
+            render::Vec3{-20, 1000, 1000},
+            render::Vec3{-20, -1000, 1000},
+        };
+        collision.add_polygon(vertices, {1, 0, 0});
+        wall = true;
+    }
+    const auto step = live.advance(1, collision, nullptr, &contacts);
+    REQUIRE(step.decoration_contacts == 1);
+    REQUIRE(step.actor_contacts == 0);
+    REQUIRE(step.actor_redirects == 0);
+    REQUIRE(step.actor_accepted == 0);
+    REQUIRE(gates == 0);
+    REQUIRE(reactions == 0);
+    const auto& after = live.slots().front();
+    REQUIRE(step.detonations.empty());
+    REQUIRE(after.definition.id == id);
+    REQUIRE(after.age == 1);
+    REQUIRE((wall ? after.velocity.x > 0 : after.velocity.x < 0));
+    REQUIRE(step.bounces == (wall ? 1U : 0U));
+    REQUIRE(after.velocity.z < 0);
+    constexpr float kDamping = 58500.0f / 65536.0f;
+    REQUIRE(std::hypot(after.velocity.x, after.velocity.z) ==
+            Approx(std::hypot(before.velocity.x, before.velocity.z) * kDamping));
+    constexpr float kGravity = 5.0f;
+    REQUIRE(after.velocity.y == Approx((before.velocity.y - kGravity) * kDamping));
+    REQUIRE(after.definition.lifetime == before.definition.lifetime);
+    REQUIRE(after.active);
+}
+
+TEST_CASE("1000 decoration overlap separates, resumes and preserves trail and expiry",
+          "[temporary-objects]") {
+    Resources resources;
+    resources.objects[1].lifetime = 24;
+    TemporaryObjects live;
+    spawn(live, resources, request());
+    std::array decorations{ObjectDecoration{7, {0, 100, 0}, 20, 200}};
+    ObjectContacts contacts{};
+    contacts.decorations = decorations;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 1);
+    const auto first = live.advance(10, {}, nullptr, &contacts);
+    REQUIRE(first.decoration_contacts == 0);
+    REQUIRE(first.trail_emitted == 2);
+    REQUIRE(live.slots().front().touching_decoration == 7);
+    decorations.front().position.x = 1000;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 0);
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
+    decorations.front().position.x = 0;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 1);
+    REQUIRE(live.slots().front().age == 13);
+    REQUIRE(live.advance(10, {}, nullptr, &contacts).expired == 0);
+    const auto end = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(end.expired == 1);
+    REQUIRE(end.trail_emitted == 0);
+    REQUIRE(end.detonations.empty());
+    REQUIRE_FALSE(live.slots().front().touching_decoration);
+    REQUIRE(live.trail_particles().front().remaining > 0);
+    live.clear();
+    spawn(live, resources, request());
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 1);
+}
+
+TEST_CASE("1000 decoration candidates use swept height and positive dimensions",
+          "[temporary-objects]") {
+    const Resources resources;
+    TemporaryObjects live;
+    auto req = request();
+    req.scatter = true;
+    req.speed = 32767;
+    spawn(live, resources, req);
+    const auto delta = live.slots().front().velocity * (1.0f / 128);
+    std::array decorations{ObjectDecoration{0, {delta.x / 4, 0, delta.z / 4}, 4, 1000}};
+    SECTION("too low") {
+        decorations.front().height = 1;
+    }
+    SECTION("too high") {
+        decorations.front().position.y = 1000;
+    }
+    SECTION("zero radius") {
+        decorations.front().radius = 0;
+    }
+    SECTION("negative height") {
+        decorations.front().height = -1;
+    }
+    ObjectContacts contacts{};
+    contacts.decorations = decorations;
+    REQUIRE(live.advance(1, {}, nullptr, &contacts).decoration_contacts == 0);
+    REQUIRE(live.slots().front().velocity.x > 0);
+}
+
+TEST_CASE("decoration contact remains scoped to 1000", "[temporary-objects]") {
+    const Resources resources;
+    TemporaryObjects live;
+    spawn(live, resources, request(GENERATE(1050U, 2081U, 2100U, 4070U, 8080U)));
+    const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 20, 200}};
+    ObjectContacts contacts{};
+    contacts.decorations = decorations;
+    const auto step = live.advance(1, {}, nullptr, &contacts);
+    REQUIRE(step.decoration_contacts == 0);
+    REQUIRE(step.expired == 0);
+    REQUIRE(step.detonations.empty());
+}
+
+TEST_CASE("1000 chooses decoration contacts against characters and geometry",
+          "[temporary-objects]") {
+    const Resources resources;
+    TemporaryObjects live;
+    auto req = request();
+    req.scatter = true;
+    req.speed = 32767;
+    spawn(live, resources, req);
+    const auto delta = live.slots().front().velocity * (1.0f / 128);
+    std::array decorations{ObjectDecoration{0, {delta.x / 4, 0, delta.z / 4}, 4, 1000}};
+    std::array actors{ObjectActor{0, {delta.x * 0.75f, 0, delta.z * 0.75f}, 4, 1000}};
+    ObjectContacts contacts{actors, {}};
+    contacts.decorations = decorations;
+    bool actor_first = false;
+    bool wall_first = false;
+    bool tied = false;
+    SECTION("decoration before actor") {}
+    SECTION("actor before decoration") {
+        std::swap(decorations.front().position, actors.front().position);
+        actor_first = true;
+    }
+    SECTION("actor wins equal fraction") {
+        actors.front().position = decorations.front().position;
+        actor_first = true;
+        tied = true;
+    }
+    world::CollisionWorld collision;
+    SECTION("nearer wall occludes decoration") {
+        const float x = delta.x / 8;
+        const std::array wall{
+            render::Vec3{x, -1000, -1000},
+            render::Vec3{x, 1000, -1000},
+            render::Vec3{x, 1000, 1000},
+            render::Vec3{x, -1000, 1000},
+        };
+        collision.add_polygon(wall, {-1, 0, 0});
+        wall_first = true;
+    }
+    contacts.react_to_actor = [&](std::size_t) {
+        REQUIRE_FALSE(live.slots().front().touching_decoration);
+    };
+    const auto step = live.advance(1, collision, nullptr, &contacts);
+    REQUIRE(step.actor_contacts == (actor_first ? 1U : 0U));
+    REQUIRE(step.decoration_contacts == (wall_first || (actor_first && !tied) ? 0U : 1U));
+    REQUIRE(step.bounces == (wall_first ? 1U : 0U));
+    REQUIRE(step.detonations.empty());
 }

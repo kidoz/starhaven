@@ -74,6 +74,7 @@ render::Vec3 launch_velocity(std::int32_t speed, std::uint16_t yaw, std::uint16_
 void finish(TemporaryObject& object, TemporaryObjectStep& result) {
     object.touching_actor.reset();
     object.touching_party = false;
+    object.touching_decoration.reset();
     // ID 8080's non-actor contact/expiry path only removes the object.
     // The original impact path discards objects 5020 units from their origin.
     if ((object.definition.id == 1050 || object.definition.id == 2100 ||
@@ -131,6 +132,19 @@ std::optional<float> body_fraction(render::Vec3 from, render::Vec3 to, float rad
     return enter <= leave ? std::optional{enter} : std::nullopt;
 }
 
+// Ordinary actor/decoration response. Integer angle-table rounding remains
+// outside the float solver; coincident centers use the existing +X policy.
+void redirect_from(TemporaryObject& object, render::Vec3 position) {
+    const float speed = std::hypot(object.velocity.x, object.velocity.z);
+    const render::Vec3 outward{object.position.x - position.x, 0, object.position.z - position.z};
+    const float distance = render::length(outward);
+    const auto direction = distance > 0 ? outward * (1.0f / distance) : render::Vec3{1, 0, 0};
+    object.velocity.x = direction.x * speed;
+    object.velocity.z = direction.z * speed;
+    object.velocity = object.velocity * (58500.0f / 65536.0f);
+    object.resting = false;
+}
+
 void contact_actor(TemporaryObject& object, TemporaryObjectStep& result,
                    const ObjectContacts& actors, const ObjectActor& actor) {
     ++result.actor_contacts;
@@ -147,21 +161,8 @@ void contact_actor(TemporaryObject& object, TemporaryObjectStep& result,
             finish(object, result);
             return;
         }
-        // Redirect away from the actor, preserving horizontal speed before
-        // the original common 58500/65536 damping of all three components.
-        const float speed = std::hypot(object.velocity.x, object.velocity.z);
-        const render::Vec3 outward{
-            object.position.x - actor.position.x,
-            0,
-            object.position.z - actor.position.z,
-        };
-        const float distance = render::length(outward);
-        const auto direction = distance > 0 ? outward * (1.0f / distance) : render::Vec3{1, 0, 0};
-        object.velocity.x = direction.x * speed;
-        object.velocity.z = direction.z * speed;
-        object.velocity = object.velocity * (58500.0f / 65536.0f);
+        redirect_from(object, actor.position);
         object.touching_actor = actor.index;
-        object.resting = false;
         ++result.actor_redirects;
         if (actors.react_to_actor)
             actors.react_to_actor(actor.index);
@@ -185,11 +186,11 @@ void contact_actor(TemporaryObject& object, TemporaryObjectStep& result,
     object.resting = true;
 }
 
-// Geometry wins ties, then actor order, then party. Bodies are fixed for the
-// caller's simulation step; original moving-target/sector parity is not claimed.
-std::optional<float> contact_characters(TemporaryObject& object, render::Vec3 from, render::Vec3 to,
-                                        float nearest, TemporaryObjectStep& result,
-                                        const ObjectContacts* contacts) {
+// Geometry wins ties, then actors, party and decorations in stable order.
+// Bodies are fixed for the call; original moving-target/sector parity is not claimed.
+std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, render::Vec3 to,
+                                    float nearest, TemporaryObjectStep& result,
+                                    const ObjectContacts* contacts) {
     const bool ordinary_contacts = object.definition.id == 1000 || object.definition.id == 2081;
     const bool impact_contacts = (object.definition.flags & 0x40U) != 0 &&
                                  (object.definition.id == 1050 || object.definition.id == 2100 ||
@@ -198,6 +199,7 @@ std::optional<float> contact_characters(TemporaryObject& object, render::Vec3 fr
         return std::nullopt;
     const ObjectActor* selected = nullptr;
     bool party_hit = false;
+    const ObjectDecoration* decoration_hit = nullptr;
     if (object.definition.id != 8080 || contacts->apply) {
         for (const auto& actor : contacts->bodies) {
             if (object.touching_actor == actor.index)
@@ -219,11 +221,30 @@ std::optional<float> contact_characters(TemporaryObject& object, render::Vec3 fr
             party_hit = true;
         }
     }
-    if (!party_hit && selected == nullptr)
+    if (object.definition.id == 1000) {
+        for (const auto& decoration : contacts->decorations) {
+            if (object.touching_decoration == decoration.index)
+                continue;
+            if (const auto fraction =
+                    body_fraction(from, to, object.definition.radius, decoration.position,
+                                  decoration.radius, decoration.height);
+                fraction && *fraction < nearest) {
+                nearest = *fraction;
+                decoration_hit = &decoration;
+                selected = nullptr;
+                party_hit = false;
+            }
+        }
+    }
+    if (!party_hit && selected == nullptr && decoration_hit == nullptr)
         return std::nullopt;
     const render::Vec3 offset{0, object.definition.radius + 1, 0};
     object.position = from + (to - from) * nearest - offset;
-    if (party_hit) {
+    if (decoration_hit != nullptr) {
+        ++result.decoration_contacts;
+        redirect_from(object, decoration_hit->position);
+        object.touching_decoration = decoration_hit->index;
+    } else if (party_hit) {
         ++result.party_contacts;
         if (ordinary_contacts) {
             // Party target type 4 reaches common damping without actor redirection
@@ -262,6 +283,18 @@ void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collisi
                            contacts->party->radius, contacts->party->height))
             object.touching_party = false;
     }
+    if (object.touching_decoration) {
+        const ObjectDecoration* body = nullptr;
+        if (contacts != nullptr) {
+            for (const auto& decoration : contacts->decorations)
+                if (decoration.index == *object.touching_decoration)
+                    body = &decoration;
+        }
+        const auto center = object.position + offset;
+        if (body == nullptr || !body_fraction(center, center, object.definition.radius,
+                                              body->position, body->radius, body->height))
+            object.touching_decoration.reset();
+    }
     if (object.resting) {
         const auto center = object.position + offset;
         if (const auto support = collision.sweep_sphere(center, center - render::Vec3{0, 0.1f, 0},
@@ -270,7 +303,7 @@ void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collisi
             // Settled ID 1000 returns before body searches in the original motion path.
             // Other supported families retain their existing overlap policy.
             if (object.definition.id != 1000)
-                (void)contact_characters(object, center, center, 2.0f, result, contacts);
+                (void)contact_bodies(object, center, center, 2.0f, result, contacts);
             return;
         }
         object.resting = false;
@@ -285,8 +318,8 @@ void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collisi
         const auto center = object.position + offset;
         const auto target = center + object.velocity * remaining;
         const auto hit = collision.sweep_sphere(center, target, object.definition.radius, terrain);
-        if (const auto fraction = contact_characters(
-                object, center, target, hit ? hit->fraction : 2.0f, result, contacts)) {
+        if (const auto fraction = contact_bodies(object, center, target, hit ? hit->fraction : 2.0f,
+                                                 result, contacts)) {
             if (!object.active || (object.definition.id != 1000 && object.definition.id != 2081 &&
                                    object.definition.id != 2100))
                 return;
