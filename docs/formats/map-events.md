@@ -1072,12 +1072,40 @@ independent overlap latch as ID 2081: continued overlap does not slow it again,
 but separation and re-entry permit another contact. Actor/party order and
 same-tick movement use the existing geometry-first bounded solver.
 
-A fully settled ID 1000 does **not** search for actor or party contacts: the
-original grounded path zeros velocity and returns before body searches when
+ID 1000 decoration contact is implemented for indoor and outdoor maps.
+Target type 5 selects horizontal redirection away from the decoration, preserving
+horizontal speed before the common **58500/65536** damping of all components
+(`0x462a70..0x462b53`, `0x462c8c..0x462cbe`; outdoor
+`0x463541..0x463624`, `0x46375d..0x46378f`). These are `observed` branches.
+There is no actor reaction, resistance draw, event activation, replacement,
+detonation or impact burst. Object ID, age, launch-relative deadline, gravity,
+bounce response and ordinary trail remain intact; the impact-only displacement
+cutoff is bypassed.
+
+The original decoration searches skip placement flag `0x20` and descriptor
+no-block flag `1`, but not descriptor no-draw flag `2` alone
+(`0x45efe4..0x45f016`, outdoor `0x45f1eb..0x45f21d`). They read descriptor
+radius `+0x44` and height `+0x42` as signed words. StarHaven resolves the current
+descriptor each advance, skips missing rows and nonpositive signed dimensions,
+and supplies expanded cylinders to the shared object sweep. Opcode-13 hiding,
+showing or descriptor changes therefore update the next collision search.
+
+The engine selects the earliest contact, with geometry, actors, party and
+stable decoration order breaking ties. Decoration overlap is tracked separately
+until separation, so continued overlap does not repeatedly damp the object.
+Remaining movement can still reach a wall or another body in the same tick,
+subject to the existing four-contact bound. Scanning all session decorations,
+expanded flat caps, float radial direction, the coincident-center +X fallback,
+overlap tracking and tie order are **StarHaven policies**. Original sector/tile
+selection, integer rounding and exact collision parity remain unverified.
+Other temporary-object families' decoration responses remain separate work.
+
+A fully settled ID 1000 does **not** search for actor, party or decoration
+contacts: the original grounded path zeros velocity and returns before body searches when
 horizontal speed squared falls below 400 (`0x46254c..0x4625b1`). The engine skips body
 searches while its settled object still has floor support, and resumes movement
 if that support disappears. Original near-floor/sector arithmetic, full actor
-state-8 AI, decorative contacts and exact particle presentation remain open.
+state-8 AI and exact particle presentation remain open.
 
 ID 1050 uses descriptor 139, frame 26, flags `0x174` and lifetime 768 ticks; it has no
 gravity. Its stationary replacement, ID 1051, uses descriptor 140, frame 32,
@@ -1594,6 +1622,20 @@ saves and does not establish natural event activation, moving-target selection,
 or original-runtime visual parity. Synthetic tests additionally cover different
 flight/replacement colors, trail flags, custom deadlines, missing/bad resources,
 far removal, emission-phase alignment, pause, clear and both live map adapters.
+
+`evt_info --object-1000-decorations` seeds all ten D18 ID-1000 spawn records
+and resolves a blocking decoration from that map (descriptor 174, radius 8,
+height 52, flags 8 in the inspected install). It places that decoration at each
+launch origin and compares the first movement against a hidden-placement
+control. Both effects contact, retain the zero-scale null billboard and apply
+the expected damping. A controlled floor then checks later bouncing, ordinary
+trails, unchanged gameplay RNG, removal at tick 768 and final particle expiry.
+The installed run records 44 contacts, 280 bounces and 3,496 trail points across
+the ten requests. Natural activation, original decoration placement and original
+sector/tile collision selection are excluded. Synthetic checks additionally
+cover swept radial redirection, nearer geometry/actor ordering, overlap/re-entry,
+far contacts, settled objects, missing/invalid descriptors, no-block/no-draw,
+opcode-13 mutation, pause, clear and both indoor/outdoor live adapters.
 
 ### Persistent event loot
 

@@ -189,14 +189,18 @@ The audit reduces the old sections to these bounded unknowns:
   with a D18 event-56 dispatch/application/resource probe. ID 1000 now deflects
   from actors and triggers resource-timed hurt animation, preserving gravity,
   bouncing and its original expiry without damage or detonation. Fully settled
-  objects skip actor and party searches. All ten D18 requests pass controlled
-  actor acceptance. Their separate party path now slows without turning or
+  objects skip actor, party and decoration searches. All ten D18 requests pass
+  controlled actor acceptance. Their separate party path now slows without turning or
   applying damage, preserving gravity/bouncing and the original deadline.
   Controlled party acceptance includes later re-entry contacts and unchanged
   RNG. ID 1000 now emits descriptor-colored points with bounded lifetime/pool,
   upward jitter, scene occlusion, pause and map clear. Fixed visual cadence
-  and independent RNG are engine policies; original presentation parity and
-  decorative contacts remain open.
+  and independent RNG are engine policies. Decoration contacts now redirect
+  and damp ID 1000 without actor response, replacement or deadline reset;
+  current placement/descriptor flags and dimensions control eligibility.
+  All ten D18 requests pass controlled decoration/hidden-control checks through
+  bouncing, trails and expiry. Original sector/tile selection and presentation
+  parity remain open; other families' decoration responses remain follow-up work.
   ID 1050 becomes the non-damaging, 48-tick ID-1051 effect for source zero.
   Flight trails, an immediate incoming-color impact burst, and stationary
   replacement trails are implemented, with all twenty D18 spawn records

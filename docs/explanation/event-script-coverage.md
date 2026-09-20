@@ -61,9 +61,10 @@ ID 8080 has its resisted actor response and 8081 replacement, and removes
 immediately on party contact. ID 4070 transitions to 4071 on actor or
 party contact. IDs 1000, 2081 and 2100 deflect from actors with a resource-timed hurt
 animation; IDs 1000/2081 also slow on party contact while keeping their original
-expiry, and ID 2100 transitions to 2101 on party contact. Decorative contacts,
-exact character-contact/AI parity, terrain material responses, other families'
-trails, sound and other original object behavior remain follow-up work.
+expiry, and ID 2100 transitions to 2101 on party contact. ID 1000 now redirects
+from blocking decorations while preserving its clock and trail. Remaining work
+includes other families' decoration contacts and trails, exact character-contact/AI
+parity, terrain material responses, sound and other original object behavior.
 
 ## Reproduce
 
@@ -304,7 +305,7 @@ regressions add wall occlusion, modal continuation, refill and malformed saves.
 actor deflection, timed hurt animation, unchanged health/buffs/RNG, later
 floor bounces and expiry at the original 768-tick deadline without detonation.
 The effect retains its zero-scale null billboard and now has a separate colored
-point trail. A settled ID 1000 skips actor and party searches, matching
+point trail. A settled ID 1000 skips actor, party and decoration searches, matching
 the original grounded early return. These are controlled branch/application
 checks, not natural event reachability or original collision parity. The separate
 `--object-1000-party` probe runs the same ten requests against the party body:
@@ -314,7 +315,12 @@ remain intact; post-launch RNG stays unchanged. The `--object-1000-trail [PPM]`
 probe separately checks visible descriptor-colored points and their eventual
 expiry for all ten requests. Trails use a bounded pool, fixed visual cadence
 and independent RNG; pause and map clear apply to the surviving particles too.
-Decorative contacts and original-runtime visual parity remain follow-up work.
+`--object-1000-decorations` checks all ten requests against a blocking D18
+resource with controlled placement and hidden-placement controls. It verifies
+damping, later floor bounces, ordinary trails, unchanged RNG and the original
+768-tick deadline through final particle expiry. The live adapter follows
+opcode-13 visibility and descriptor changes. Other families' decoration contacts
+and original-runtime collision/visual parity remain follow-up work.
 
 `evt_info --object-1050-trail [PPM]` checks all twenty D18 ID-1050 requests
 through flight, controlled party impact, the stationary replacement and final
