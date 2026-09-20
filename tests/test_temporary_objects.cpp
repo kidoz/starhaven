@@ -266,6 +266,7 @@ TEST_CASE("far impacts expire without detonation and tick batching preserves tra
     const auto result = batch.advance(768, {});
     REQUIRE(result.expired == 1);
     REQUIRE(result.detonations.empty());
+    REQUIRE(result.sound_ids.empty());
     REQUIRE(batch.active_count() == 0);
 }
 
@@ -2558,4 +2559,60 @@ TEST_CASE("8080 chooses decoration removal against actor resistance and geometry
     }
     REQUIRE(hit.detonations.empty());
     REQUIRE(hit.trail_emitted == 0);
+}
+
+TEST_CASE("1050 requests the event sound once per transition, independently of particles",
+          "[temporary-objects]") {
+    const bool impact_enabled = GENERATE(false, true);
+    const bool particles = GENERATE(false, true);
+    Resources resources;
+    resources.objects[2].lifetime = 3;
+    if (!impact_enabled)
+        resources.objects[2].flags &= ~0x40U;
+    if (!particles)
+        resources.objects[2].flags &= ~0x700U;
+    auto req = request(1050);
+    req.speed = 0;
+    req.count = 2;
+    ObjectContacts contacts;
+    const std::array actors{ObjectActor{0, {0, 100, 0}, 32, 160}};
+    const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 32, 160}};
+    contacts.apply = [](std::size_t) -> bool {
+        FAIL("1050 sound routing cannot draw actor resistance");
+        return false;
+    };
+    world::CollisionWorld collision;
+    SECTION("expiry") {}
+    SECTION("geometry") {
+        req.z = 10;
+        req.speed = -30000;
+        collision = floor();
+    }
+    SECTION("actor") {
+        contacts.bodies = actors;
+    }
+    SECTION("party") {
+        contacts.party = ObjectParty{{0, 100, 0}, 32, 160};
+    }
+    SECTION("decoration") {
+        contacts.decorations = decorations;
+    }
+    TemporaryObjects batch;
+    TemporaryObjects split;
+    spawn(batch, resources, req);
+    spawn(split, resources, req);
+    REQUIRE(batch.advance(0, collision, nullptr, &contacts).sound_ids.empty());
+    const auto result = batch.advance(3, collision, nullptr, &contacts);
+    const std::vector<std::uint32_t> expected(impact_enabled ? 2U : 0U, 1);
+    REQUIRE(result.sound_ids == expected);
+    std::vector<std::uint32_t> individual;
+    for (int tick = 0; tick < 3; ++tick) {
+        const auto step = split.advance(1, collision, nullptr, &contacts);
+        individual.insert(individual.end(), step.sound_ids.begin(), step.sound_ids.end());
+    }
+    REQUIRE(individual == expected);
+    REQUIRE(result.detonations.size() == expected.size());
+    REQUIRE(batch.advance(1000, collision, nullptr, &contacts).sound_ids.empty());
+    batch.clear();
+    REQUIRE(batch.advance(3, collision, nullptr, &contacts).sound_ids.empty());
 }

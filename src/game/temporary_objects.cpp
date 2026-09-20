@@ -81,6 +81,10 @@ void finish(TemporaryObject& object, TemporaryObjectStep& result) {
          object.definition.id == 4070) &&
         (object.definition.flags & 0x40U) != 0 && object.impact_definition &&
         render::length(object.position - object.origin) < 5020.0f) {
+        // Opcode 34 leaves the spell field zero. The 1050 impact asks for
+        // spell_sound_base[0] + 1, not the Fireball spell's sound.
+        if (object.definition.id == 1050)
+            result.sound_ids.push_back(1);
         object.definition = *object.impact_definition;
         object.impact_definition.reset();
         object.age = 0;

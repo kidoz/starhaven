@@ -6726,8 +6726,12 @@ int main(int argc, char** argv) {
             clock.advance_seconds(sim_dt);
             game::advance_launches(launches, sim_dt);
             game::advance_script_loot(script_loot, sim_dt, session);
-            (void)script_object_effects.advance(sim_dt, session, battle, monster_stats, script_loot,
-                                                camera.position);
+            const auto object_step = script_object_effects.advance(
+                sim_dt, session, battle, monster_stats, script_loot, camera.position);
+            for (const auto id : object_step.sound_ids) {
+                if (const auto* sound = session.sounds.find(id))
+                    ambient.play_once(sound->name);
+            }
             // Doors travel between their stations at the file's own
             // open and close speeds, read as world units a second;
             // collision follows the geometry while anything slides.

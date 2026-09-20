@@ -3,7 +3,7 @@ title: "Sound table (DSOUNDS.BIN)"
 summary: "Record layout and archive joins that map Might and Magic VI sound identifiers to audio payloads."
 doc_type: reference
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-09-21
 tags:
   - mm6
   - dsounds
@@ -150,6 +150,18 @@ The neighbouring `u16` at `+0x4A` is **not** a second sound id. Five records
 carry a nonzero value there and four of them do resolve as ids, but to
 nonsense — the three torches would play `fireBall`. It is something else.
 `observed`
+
+## Event-created ID 1050 impact lookup
+
+Opcode 34 leaves the spawned instance's spell ID zero. ID 1050's impact sound
+uses that spell field, not the object ID or its appearance: spell-sound base
+entry zero plus one requests ID **1**. The inspected `DSOUNDS.BIN` has no such
+row, and the original sound routine returns without playback. `observed`
+StarHaven now performs the same ID lookup, preserving installed silence without
+an archive-prefix fallback. See the evidence and implementation scope in the
+[temporary-object lifecycle](map-events.md#temporary-object-lifecycle).
+Reproduce the installed join and lifecycle check with
+`evt_info --object-1050-sound`.
 
 ## Invalid-input behavior
 

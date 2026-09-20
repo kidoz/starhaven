@@ -114,6 +114,8 @@ struct TemporaryObjectStep {
     std::size_t actor_animation_fallbacks = 0;
     std::size_t trail_emitted = 0;
     std::vector<ObjectDetonation> detonations;
+    // Table IDs, not object or spell IDs. Unresolved sounds remain silent.
+    std::vector<std::uint32_t> sound_ids;
 };
 
 // Shared trajectory and geometry response for persistent event loot. The
@@ -124,7 +126,7 @@ void advance_object_motion(TemporaryObject& object, const world::CollisionWorld&
                            const world::OdmTerrain* terrain = nullptr);
 
 // Bounded lifecycle for event-created IDs 1000/1050/2081/2100/4070/8080 only. Not a
-// general opcode-34 implementation: loot, other families' trails, sound and
+// general opcode-34 implementation: loot, other families' trails and sound, and
 // persistence remain outside this system. Every accepted definition must be
 // temporary. StarHaven uses one-tick integration and swept spheres; it does
 // not reproduce the original sector solver or integer trajectory rounding.
