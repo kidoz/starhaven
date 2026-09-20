@@ -66,6 +66,7 @@ void print_usage(const char* argv0) {
               << "  --object-2081-decorations verify CD2 decoration deflection, trail and expiry\n"
               << "  --object-1000-decorations verify D18 decoration deflection and expiry\n"
               << "  --object-1000-party verify D18 party slowing and ordinary expiry\n"
+              << "  --object-1050-decorations verify D18 decoration impacts and trails\n"
               << "  --object-1050-trail [PPM] verify D18 flight, burst and replacement trails\n"
               << "  --object-1000-trail [PPM] verify D18 colored points and trail expiry\n"
               << "  --object-2081-party verify CD2 party damping and effect expiry\n"
@@ -911,7 +912,8 @@ int do_object_1000_trail(const std::filesystem::path& data_dir, const std::strin
     return ok ? 0 : 1;
 }
 
-int do_object_1050_trail(const std::filesystem::path& data_dir, const std::string& screenshot) {
+int do_object_1050_trail(const std::filesystem::path& data_dir, const std::string& screenshot,
+                         bool decoration_contact = false) {
     using namespace starhaven;
     assets::AssetCache cache;
     cache.open(data_dir);
@@ -931,6 +933,25 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
         return 1;
     const auto& group = session.sprite_frames.frames()[impact->sprite_frame_index].group_name;
     bool ok = flight->flags == 0x174 && impact->flags == 0x13c && impact->lifetime == 48;
+    const auto* tag = decoration_contact ? "OBJECT_1050_DECORATIONS" : "OBJECT_1050_TRAIL";
+    if (decoration_contact) {
+        const auto found = std::ranges::find_if(session.decorations, [&](const auto& decoration) {
+            const auto* type = session.decoration_types.at(decoration.descriptor_id);
+            return decoration.active() && type != nullptr && (type->flags & 1U) == 0 &&
+                   type->radius > 0 && type->radius < 32768 && type->height > 0 &&
+                   type->height < 32768;
+        });
+        if (found == session.decorations.end())
+            return 1;
+        session.decorations = {*found, *found};
+        const auto& placement = session.decorations.front();
+        const auto* type = session.decoration_types.at(placement.descriptor_id);
+        std::cout << tag << " descriptor=" << placement.descriptor_id << " radius=" << type->radius
+                  << " height=" << type->height << " flags=" << type->flags << '\n';
+    } else {
+        session.decorations.clear();
+    }
+    session.actors.clear();
     std::size_t records = 0;
     session.collision = {};
     for (const auto& step : session.script.steps()) {
@@ -956,12 +977,27 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
         const auto created = live.spawn(request, session, items, loot);
         const auto random = loot.random;
         bool passed = created.created == 2 && created.error == game::LootSpawnError::None;
-        passed = live.advance(8.0 / 128, session).trail_emitted == 4 && passed;
+        for (auto& decoration : session.decorations) {
+            decoration.position = origin;
+            decoration.flags |= 0x20U;
+        }
+        const auto warmup = live.advance(8.0 / 128, session);
+        passed = warmup.trail_emitted == 4 && warmup.decoration_contacts == 0 &&
+                 warmup.detonations.empty() && passed;
+        const auto moving = live.sprites(session.sprite_frames);
+        for (std::size_t i = 0; i < session.decorations.size() && i < moving.size(); ++i) {
+            session.decorations[i].position = moving[i].position;
+            session.decorations[i].flags &= ~0x20U;
+        }
         const auto first = live.trail_particles().front();
-        const auto hit = live.advance(1.0 / 128, session, battle, monsters, loot,
-                                      origin + render::Vec3{0, game::kEyeHeight, 0});
-        passed = hit.party_contacts == 2 && hit.detonations.size() == 2 &&
-                 hit.trail_emitted >= 10 && hit.trail_emitted <= 20 &&
+        const auto hit = decoration_contact
+                             ? live.advance(1.0 / 128, session)
+                             : live.advance(1.0 / 128, session, battle, monsters, loot,
+                                            origin + render::Vec3{0, game::kEyeHeight, 0});
+        passed = hit.party_contacts == (decoration_contact ? 0U : 2U) &&
+                 hit.decoration_contacts == (decoration_contact ? 2U : 0U) &&
+                 hit.detonations.size() == 2 && hit.trail_emitted >= 10 &&
+                 hit.trail_emitted <= 20 &&
                  live.trail_particles().front().remaining == first.remaining - 1 && passed;
         for (const auto& particle : live.trail_particles()) {
             if (particle.remaining != 0)
@@ -981,7 +1017,8 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
         for (std::uint32_t age = 1; age <= impact->lifetime + 319U; ++age) {
             const auto result = live.advance(1.0 / 128, session);
             emitted += result.trail_emitted;
-            passed = result.detonations.empty() && loot.random == random &&
+            passed = result.detonations.empty() && result.decoration_contacts == 0 &&
+                     loot.random == random &&
                      result.expired == (age == impact->lifetime ? 2U : 0U) && passed;
             const auto sprites = live.sprites(session.sprite_frames);
             passed = sprites.size() == (age < impact->lifetime ? 2U : 0U) && passed;
@@ -1000,14 +1037,14 @@ int do_object_1050_trail(const std::filesystem::path& data_dir, const std::strin
                  std::ranges::none_of(live.trail_particles(),
                                       [](const auto& particle) { return particle.remaining; }) &&
                  passed;
-        std::cout << "OBJECT_1050_TRAIL " << (passed ? "PASS" : "FAIL")
-                  << " event=" << step.event_id << " entry=" << static_cast<int>(step.sequence)
-                  << " burst=" << hit.trail_emitted << " emitted=" << emitted
-                  << " visible_point_samples=" << visible << " controlled_scene=1\n";
+        std::cout << tag << " " << (passed ? "PASS" : "FAIL") << " event=" << step.event_id
+                  << " entry=" << static_cast<int>(step.sequence) << " burst=" << hit.trail_emitted
+                  << " emitted=" << emitted << " visible_point_samples=" << visible
+                  << " controlled_scene=1\n";
         ok = passed && ok;
     }
     ok = records == 20 && ok;
-    std::cout << "OBJECT_1050_TRAIL_SUMMARY " << (ok ? "PASS" : "FAIL") << " records=" << records
+    std::cout << tag << "_SUMMARY " << (ok ? "PASS" : "FAIL") << " records=" << records
               << " flight_rgb=" << static_cast<int>(flight->trail_red) << ','
               << static_cast<int>(flight->trail_green) << ','
               << static_cast<int>(flight->trail_blue)
@@ -4427,6 +4464,8 @@ int main(int argc, char** argv) {
     }
 
     const std::string stem = argv[1];
+    if (stem == "--object-1050-decorations")
+        return do_object_1050_trail(*install / "data", "", true);
     if (stem == "--object-1050-trail")
         return do_object_1050_trail(*install / "data", argc == 3 ? argv[2] : "");
     if (stem == "--object-1000-decorations" || stem == "--object-2081-decorations") {

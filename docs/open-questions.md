@@ -200,12 +200,15 @@ The audit reduces the old sections to these bounded unknowns:
   current placement/descriptor flags and dimensions control eligibility.
   All ten D18 requests pass controlled decoration/hidden-control checks through
   bouncing, trails and expiry. Original sector/tile selection and presentation
-  parity remain open; other families' decoration responses remain follow-up work.
+  parity remain open; remaining decoration families need follow-up work.
   ID 1050 becomes the non-damaging, 48-tick ID-1051 effect for source zero.
   Flight trails, an immediate incoming-color impact burst, and stationary
   replacement trails are implemented, with all twenty D18 spawn records
   checked through particle expiry. Original cadence and visual parity remain
-  open. Its actor/party contacts follow that transition, with controlled D18
+  open. Decoration contacts now follow the same replacement and burst, with
+  all twenty D18 records checked against controlled blocking/hidden placements.
+  Current descriptor/visibility changes apply in both live adapters.
+  Its actor/party contacts follow that transition, with controlled D18
   acceptance covering eight
   contacts of each type and the full replacement lifetime. Original selection
   and natural branch reachability remain unverified. CD2 events 35/36 now

@@ -1114,7 +1114,7 @@ flags `0x13c` and lifetime **48 ticks**. The replacement expires without
 another detonation. All three have radius and height 16 in the inspected
 installation. These are resource observations, not hard-coded simulator values.
 
-Actor and party contacts for event-created **ID 1050 are implemented**. Both
+Actor, party and decoration contacts for event-created **ID 1050 are implemented**. All
 follow the 1051 transition: zero velocity and age, one source-zero radius-512
 area notification, then stationary presentation for the replacement lifetime.
 There is no resistance gate, direct actor-state update or actor/party damage.
@@ -1128,16 +1128,31 @@ source-zero area consumers are identified in the table above.
 The common 5,020-unit displacement guard removes before replacement. The live
 adapter uses the same living-actor candidates, optional movement-body party
 cylinder and expanded sweeps as the other supported contact families. Geometry
-wins equal-time contacts, then stable actor order, then the party. These are
+wins equal-time contacts, then stable actor order, then the party and decorations. These are
 StarHaven policies rather than original sector/trajectory parity. Neither a
 magic-immune actor nor an absent resistance callback blocks this transition.
 Removed/replaced flight objects do not react to the same contact again, and
 1051's expiry emits no second notification. Existing launch validation rejects
 missing or invalid 1051 resources before mutating state or consuming RNG.
 
+Decoration target type 5 reaches the same ID-1050 impact branch, with no
+radial deflection. Indoor (`0x4628df..0x4628f7`) and outdoor
+(`0x4633c3..0x4633ea`) callers invoke the handler when descriptor flag `0x40`
+is set; its zero return bypasses ordinary decoration response. These are
+`observed` branches. Current placement visibility and descriptor flags/dimensions
+use the shared [decoration body rules](odm-decorations.md#collision-size-0x42-and-0x44),
+including opcode-13 changes. The transition preserves the incoming-color burst,
+replacement trails and separate particle expiry, without activating a decoration
+event. `evt_info --object-1050-decorations` checks all twenty D18 requests
+against a controlled blocking D18 decoration descriptor, including hidden-placement
+controls, forty transitions and the full replacement/particle lifetimes. Synthetic
+checks cover both live adapters, indoor/outdoor maps, visibility/descriptor changes,
+flag gating and far removal. Original sector/tile selection and collision rounding
+remain unverified.
+
 **ID 1050/1051 particle trails are implemented.** During flight, 1050 emits
 ordinary points using its descriptor RGB, including at zero launch speed.
-A successful geometry, actor, party or timed-expiry transition emits an
+A successful geometry, actor, party, decoration or timed-expiry transition emits an
 immediate **5–10-point burst**, using the incoming **1050** descriptor's color
 and flag `0x100`, before the stationary **1051** begins its own ordinary trail.
 The impact handler retains the incoming descriptor (`0x45c68c..0x45c6a7`) and

@@ -53,7 +53,7 @@ correcting its tentative party-coordinate label. Its
 [persistent loot](../formats/map-events.md#persistent-event-loot) now survives
 pickup, map memory and save/load. Temporary IDs 1000/1050/2081/2100/4070/8080 now move, collide
 with indoor/model geometry and outdoor terrain, animate and expire in the live
-adapter. ID 1050 transitions to 1051 on actor or party contact without damage.
+adapter. ID 1050 transitions to 1051 on actor, party or decoration contact without damage.
 IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 emit colored points; 1050 and 2100
 also burst on replacement. ID 8080 skips emission on accepted contact, then
 8081 emits stationary points; its other removal paths add no particles.
@@ -319,13 +319,18 @@ and independent RNG; pause and map clear apply to the surviving particles too.
 resource with controlled placement and hidden-placement controls. It verifies
 damping, later floor bounces, ordinary trails, unchanged RNG and the original
 768-tick deadline through final particle expiry. The live adapter follows
-opcode-13 visibility and descriptor changes. Other families' decoration contacts
+opcode-13 visibility and descriptor changes. Remaining decoration families
 and original-runtime collision/visual parity remain follow-up work.
 
 `evt_info --object-1050-trail [PPM]` checks all twenty D18 ID-1050 requests
 through flight, controlled party impact, the stationary replacement and final
 particle expiry. An impact bursts using the incoming descriptor color; later
-1051 points use the replacement descriptor. Geometry, actor and timed-expiry
+1051 points use the replacement descriptor. The `--object-1050-decorations`
+probe checks the same twenty records against a blocking D18 decoration with
+hidden-placement controls: forty replacements, incoming-color bursts, stationary
+trails and separate particle expiry. Decoration impact uses the same transition
+without radial deflection or decoration-event activation; both live adapters
+follow current opcode-13 visibility and descriptor changes. Geometry, actor and timed-expiry
 routes, differing colors, flag gating, far removal and cadence-aligned
 transitions also have synthetic coverage. The shared fixed visual cadence and
 independent RNG remain engine policies, without original visual parity claims.
