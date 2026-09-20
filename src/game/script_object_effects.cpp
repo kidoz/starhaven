@@ -8,6 +8,31 @@
 #include "game/player.hpp"
 
 namespace starhaven::game {
+namespace {
+std::vector<ObjectDecoration> decoration_bodies(const world::MapSession& session,
+                                                std::span<const TemporaryObject> objects) {
+    if (std::ranges::none_of(objects, [](const auto& object) {
+            return object.active && object.definition.id == 1000;
+        }))
+        return {};
+    std::vector<ObjectDecoration> bodies;
+    for (std::size_t i = 0; i < session.decorations.size(); ++i) {
+        const auto& decoration = session.decorations[i];
+        const auto* type = session.decoration_types.at(decoration.descriptor_id);
+        // Original collision reads signed words. Invalid dimensions have no body.
+        if (!decoration.active() || type == nullptr || (type->flags & 1U) != 0 ||
+            type->radius == 0 || type->radius > 32767 || type->height == 0 || type->height > 32767)
+            continue;
+        bodies.push_back({
+            i,
+            decoration.position,
+            static_cast<float>(type->radius),
+            static_cast<float>(type->height),
+        });
+    }
+    return bodies;
+}
+}  // namespace
 
 LootSpawnResult ScriptObjectEffects::spawn(const world::ObjectSpawnRequest& request,
                                            const world::MapSession& session,
@@ -43,8 +68,14 @@ std::uint32_t ScriptObjectEffects::elapsed_ticks(double seconds) {
 }
 
 TemporaryObjectStep ScriptObjectEffects::advance(double seconds, const world::MapSession& session) {
-    return temporary_.advance(elapsed_ticks(seconds), session.collision,
-                              session.outdoor() ? &session.terrain : nullptr);
+    const auto ticks = elapsed_ticks(seconds);
+    if (ticks == 0)
+        return {};
+    const auto decorations = decoration_bodies(session, temporary_.slots());
+    ObjectContacts contacts{};
+    contacts.decorations = decorations;
+    return temporary_.advance(ticks, session.collision,
+                              session.outdoor() ? &session.terrain : nullptr, &contacts);
 }
 
 TemporaryObjectStep ScriptObjectEffects::advance(double seconds, const world::MapSession& session,
@@ -80,6 +111,8 @@ TemporaryObjectStep ScriptObjectEffects::advance(double seconds, const world::Ma
             return battle.accept_event_object_8080(actor, monsters.entries()[id - 1], random);
         },
     };
+    const auto decorations = decoration_bodies(session, temporary_.slots());
+    contacts.decorations = decorations;
     std::size_t animation_fallbacks = 0;
     contacts.react_to_actor = [&](std::size_t actor) {
         const auto id = static_cast<std::size_t>(session.actors[actor].monster_id);

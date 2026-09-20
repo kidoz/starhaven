@@ -3,7 +3,7 @@ title: "ODM decorations"
 summary: "Placement records and descriptor joins for decorations in Might and Magic VI outdoor maps."
 doc_type: reference
 status: verified
-last_updated: 2026-09-10
+last_updated: 2026-09-20
 tags:
   - mm6
   - odm
@@ -158,6 +158,13 @@ first marked the field as an id — is now seen to be three consecutive
 
 `+0x42` is the collision-cylinder height and `+0x44` its radius. Collision and
 chest placement consumers use them directly. `observed`
+
+Event-object collision searches read both fields as signed words. They skip
+hidden placements (`0x20`) and no-block descriptors (`1`); no-draw (`2`) alone
+does not suppress collision. StarHaven's ID-1000 path resolves current descriptors,
+rejects missing rows/nonpositive signed dimensions and responds through the
+[temporary-object lifecycle](map-events.md#temporary-object-lifecycle).
+Other object families' decoration responses remain unimplemented.
 
 ## `+0x46` is light radius
 
