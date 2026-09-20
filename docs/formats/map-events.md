@@ -1098,7 +1098,8 @@ subject to the existing four-contact bound. Scanning all session decorations,
 expanded flat caps, float radial direction, the coincident-center +X fallback,
 overlap tracking and tie order are **StarHaven policies**. Original sector/tile
 selection, integer rounding and exact collision parity remain unverified.
-Other temporary-object families' decoration responses remain separate work.
+ID 2081 shares this response as described below; other families' decoration
+responses remain separate work.
 
 A fully settled ID 1000 does **not** search for actor, party or decoration
 contacts: the original grounded path zeros velocity and returns before body searches when
@@ -1191,6 +1192,24 @@ within the same tick. Geometry wins ties,
 then actors, then the party. These sweeps, overlap rules and float arithmetic
 are engine policies, not exact original collision/repeated-contact parity.
 
+ID 2081 decoration contact is also implemented. Its `0x13c` descriptor lacks
+impact-action flag `0x40`, so target type 5 reaches the same ordinary decoration
+branch as ID 1000: radial horizontal redirection followed by all-axis
+**58500/65536** damping, without an impact distance cutoff
+(`0x4628df..0x46291d`, `0x462a70..0x462b53`, `0x462c8c..0x462cbe`;
+outdoor `0x4633c3..0x463416`, `0x463541..0x463624`, `0x46375d..0x46378f`).
+These are `observed` branches. There is no actor reaction, resistance draw,
+damage, event activation, replacement, burst or age reset. No-gravity motion
+and the original 48-tick deadline remain intact.
+
+Both live adapters use the current decoration descriptor/placement gates and
+cylinders described for ID 1000, including opcode-13 changes. Decoration overlap
+is tracked independently until separation. Unlike grounded ID 1000, no-gravity
+2081 bypasses the grounded early return; stationary or settled effects can still
+contact decorations and emit ordinary points. The shared sweep, overlap, tie
+order and float arithmetic remain engine policies, not original sector/tile or
+repeated-contact parity.
+
 ID 2081's ordinary colored trail is implemented. Its descriptor supplies
 **RGB 255, 255, 0** in the inspected installation. The same indoor/outdoor
 particle selectors used above accept its `0x100` flag and absent `0x200/0x400`
@@ -1204,8 +1223,8 @@ branches; the fixed cadence and collision policies remain StarHaven choices.
 Points use the shared ring, descriptor color and independent 256–319-tick
 lifetimes described for ID 1000. They survive the 48-tick object, pause with
 simulation, and clear on successful map/load. Emission preserves animation age,
-contact responses and gameplay RNG. Decorative contacts, sound, original
-frame cadence and exact trajectory/visual agreement remain separate gaps.
+contact responses and gameplay RNG. Sound, original frame cadence and exact
+trajectory/visual agreement remain separate gaps.
 
 ID 2100 uses descriptor 159, frame 136, flags `0x154` and lifetime 768 ticks.
 Gravity applies. Geometry contact or expiry changes it into ID 2101, clears
@@ -1451,8 +1470,8 @@ persistent loot keeps its version-7 save contract. This is an explicit
 the walker and the same live application helper, checks drawable sprite
 resources, and advances against loaded geometry until all effects expire.
 It does not prove natural branch reachability or original-runtime visual parity.
-Decorative contacts, exact character-contact/AI parity, terrain-material responses,
-other families' trails, sound, the remaining IDs and original temporary-object
+Other families' decoration contacts and trails, exact character-contact/AI parity,
+terrain-material responses, sound, the remaining IDs and original temporary-object
 persistence remain unresolved before opcode 34 can be called complete. See the
 [event-script coverage audit](../explanation/event-script-coverage.md).
 
@@ -1636,6 +1655,19 @@ sector/tile collision selection are excluded. Synthetic checks additionally
 cover swept radial redirection, nearer geometry/actor ordering, overlap/re-entry,
 far contacts, settled objects, missing/invalid descriptors, no-block/no-draw,
 opcode-13 mutation, pause, clear and both indoor/outdoor live adapters.
+
+`evt_info --object-2081-decorations` checks the two CD2 effect requests against
+a blocking decoration resolved from that map (descriptor 169, radius 8, height
+52, flags 8 in the inspected install). Controlled overlap produces one contact
+per effect; hidden-placement controls remain unimpeded. It checks the initial
+damping, subsequent constant no-gravity motion, drawable animation with its
+original age, eleven yellow trail points per effect, expiry at tick 48 and
+independent particle survival followed by expiry. RNG remains unchanged.
+Companion ID-1 loot and natural placement/activation are excluded here; the
+separate `--object-loot` entry-path check still covers both effects and loot.
+Synthetic tests add angled deflection, walls/contact order, far contacts,
+overlap/re-entry, zero-speed/settled effects, custom deadlines, descriptor gates,
+opcode-13 changes, pause, clear and both live map adapters.
 
 ### Persistent event loot
 

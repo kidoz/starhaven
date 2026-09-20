@@ -63,6 +63,7 @@ void print_usage(const char* argv0) {
               << "  --object-reaction verify D01 actor deflection and hurt animation\n"
               << "  --object-2081-reaction verify CD2 actor deflection and effect expiry\n"
               << "  --object-1000-reaction verify D18 actor deflection and ordinary expiry\n"
+              << "  --object-2081-decorations verify CD2 decoration deflection, trail and expiry\n"
               << "  --object-1000-decorations verify D18 decoration deflection and expiry\n"
               << "  --object-1000-party verify D18 party slowing and ordinary expiry\n"
               << "  --object-1050-trail [PPM] verify D18 flight, burst and replacement trails\n"
@@ -661,16 +662,20 @@ int do_object_1000_reaction(const std::filesystem::path& data_dir, bool party_ta
     return ok ? 0 : 1;
 }
 
-int do_object_1000_decorations(const std::filesystem::path& data_dir) {
+int do_object_decorations(const std::filesystem::path& data_dir, std::uint16_t id) {
     using namespace starhaven;
     assets::AssetCache cache;
     cache.open(data_dir);
     world::MapSession session;
     data::ItemStatsTable items;
-    if (world::load_map_session(data_dir / "Games.lod", data_dir, "D18.blv", cache, session) !=
+    const bool short_effect = id == 2081;
+    const char* map = short_effect ? "CD2.blv" : "D18.blv";
+    const std::size_t count = short_effect ? 1U : 2U;
+    const std::size_t expected_records = short_effect ? 2U : 10U;
+    if (world::load_map_session(data_dir / "Games.lod", data_dir, map, cache, session) !=
             world::MapSessionError::None ||
         data::load_item_stats(data_dir, items) != data::GameDataError::None) {
-        std::cerr << "error: incomplete ID-1000 decoration resources\n";
+        std::cerr << "error: incomplete object decoration resources\n";
         return 1;
     }
     const auto found = std::ranges::find_if(session.decorations, [&](const auto& decoration) {
@@ -679,9 +684,14 @@ int do_object_1000_decorations(const std::filesystem::path& data_dir) {
                type->radius > 0 && type->radius < 32768 && type->height > 0 && type->height < 32768;
     });
     if (found == session.decorations.end()) {
-        std::cerr << "error: no blocking D18 decoration join\n";
+        std::cerr << "error: no blocking decoration join\n";
         return 1;
     }
+    const auto flight = std::ranges::find(session.object_descriptors.entries(), id,
+                                          &world::ObjectDescriptor::object_id);
+    if (flight == session.object_descriptors.entries().end())
+        return 1;
+    const auto lifetime = flight->lifetime;
     const auto descriptor = found->descriptor_id;
     const auto placement_flags = found->flags;
     const auto* type = session.decoration_types.at(descriptor);
@@ -691,18 +701,23 @@ int do_object_1000_decorations(const std::filesystem::path& data_dir) {
     std::size_t contacts = 0;
     std::size_t points = 0;
     std::size_t bounces = 0;
-    bool ok = true;
+    bool ok = lifetime == (short_effect ? 48U : 768U);
     for (const auto& step : session.script.steps()) {
         const auto parsed = world::parse_object_spawn(step);
-        if (!parsed || parsed->object_id != 1000)
+        if (!parsed || parsed->object_id != id)
             continue;
         ++records;
         game::WalkState state;
         const auto outcome = game::walk_event(session.script, step.event_id, state, step.sequence,
                                               session.file_name);
-        if (outcome.object_spawns.size() != 1 || !outcome.unsupported.empty())
+        const auto spawn = std::ranges::find_if(outcome.object_spawns, [id](const auto& effect) {
+            return effect.request.object_id == id;
+        });
+        if (outcome.object_spawns.size() != (short_effect ? 2U : 1U) ||
+            !outcome.unsupported.empty() || spawn == outcome.object_spawns.end())
             return 1;
-        const auto request = outcome.object_spawns.front().request;
+        // CD2's companion ID-1 loot is covered by --object-loot, not this contact witness.
+        const auto request = spawn->request;
         const render::Vec3 origin{
             static_cast<float>(request.x),
             static_cast<float>(request.z),
@@ -714,27 +729,30 @@ int do_object_1000_decorations(const std::filesystem::path& data_dir) {
         game::ScriptLootState control_loot;
         game::ScriptObjectEffects live;
         game::ScriptObjectEffects control;
-        ok = live.spawn(request, session, items, loot).created == 2 &&
-             control.spawn(request, session, items, control_loot).created == 2 && ok;
+        ok = live.spawn(request, session, items, loot).created == count &&
+             control.spawn(request, session, items, control_loot).created == count && ok;
         const auto random = loot.random;
         const auto hit = live.advance(1.0 / 128, session);
         session.decorations.front().flags |= 0x20U;
         const auto miss = control.advance(1.0 / 128, session);
         session.decorations.front().flags = placement_flags;
         contacts += hit.decoration_contacts;
-        ok = hit.decoration_contacts == 2 && hit.actor_contacts == 0 && hit.party_contacts == 0 &&
-             hit.expired == 0 && hit.detonations.empty() && hit.trail_emitted == 0 &&
-             miss.decoration_contacts == 0 && control_loot.random == random && ok;
+        ok = hit.decoration_contacts == count && hit.actor_contacts == 0 &&
+             hit.party_contacts == 0 && hit.expired == 0 && hit.detonations.empty() &&
+             hit.trail_emitted == 0 && miss.decoration_contacts == 0 &&
+             control_loot.random == random && ok;
         const auto sprites = live.sprites(session.sprite_frames);
         const auto controls = control.sprites(session.sprite_frames);
-        if (sprites.size() != 2 || controls.size() != 2)
+        if (sprites.size() != count || controls.size() != count)
             return 1;
         for (std::size_t i = 0; i < sprites.size(); ++i) {
             const float distance = render::length(sprites[i].position - origin);
             const float unimpeded = render::length(controls[i].position - origin);
             const auto pick = game::choose_sprite(session.sprite_frames, sprites[i].animation, 0);
             ok = std::abs(distance - unimpeded * (58500.0f / 65536.0f)) < 0.01f &&
-                 pick.scale == 0 && ok;
+                 (short_effect ? pick.scale > 0 && !cache.sprite(pick.entry, pick.palette).empty()
+                               : pick.scale == 0) &&
+                 ok;
         }
         // Controlled floor checks that ordinary response remains after decoration contact.
         const std::array floor{
@@ -744,27 +762,58 @@ int do_object_1000_decorations(const std::filesystem::path& data_dir) {
             origin + render::Vec3{-10000, -128, 10000},
         };
         session.collision.add_polygon(floor, {0, 1, 0});
-        for (std::uint32_t tick = 2; tick <= 768 + 319; ++tick) {
+        for (std::uint32_t tick = 2; tick <= lifetime + 319U; ++tick) {
             const auto result = live.advance(1.0 / 128, session);
             contacts += result.decoration_contacts;
             points += result.trail_emitted;
             bounces += result.bounces;
-            ok = result.expired == (tick == 768 ? 2U : 0U) && result.detonations.empty() &&
+            ok = result.expired == (tick == lifetime ? count : 0U) && result.detonations.empty() &&
                  result.actor_contacts == 0 && result.party_contacts == 0 &&
-                 loot.random == random && live.active_count() == (tick < 768 ? 2U : 0U) && ok;
-            if (tick >= 768)
+                 loot.random == random && live.active_count() == (tick < lifetime ? count : 0U) &&
+                 ok;
+            if (short_effect) {
+                ok = result.trail_emitted == (tick < lifetime && tick % 4 == 0 ? 1U : 0U) &&
+                     result.decoration_contacts == 0 && result.bounces == 0 && ok;
+                if (tick < lifetime) {
+                    const auto active = live.sprites(session.sprite_frames);
+                    if (active.size() != 1)
+                        return 1;
+                    const auto& sprite = active.front();
+                    const auto pick = game::choose_sprite(session.sprite_frames, sprite.animation,
+                                                          sprite.animation_ticks.value_or(0));
+                    const auto expected_y = origin.y + static_cast<float>(tick) *
+                                                           static_cast<float>(request.speed) *
+                                                           (58500.0f / 65536.0f) / 128.0f;
+                    ok = sprite.animation_ticks == tick / 8 && pick.scale > 0 &&
+                         !cache.sprite(pick.entry, pick.palette).empty() &&
+                         std::abs(sprite.position.y - expected_y) < 0.1f && ok;
+                }
+                for (const auto& particle : live.trail_particles())
+                    if (particle.remaining != 0)
+                        ok = particle.color.r == flight->trail_red &&
+                             particle.color.g == flight->trail_green &&
+                             particle.color.b == flight->trail_blue && ok;
+                if (tick == lifetime)
+                    ok = std::ranges::any_of(
+                             live.trail_particles(),
+                             [](const auto& particle) { return particle.remaining; }) &&
+                         ok;
+            }
+            if (tick >= lifetime)
                 ok = result.trail_emitted == 0 && ok;
         }
         ok = std::ranges::none_of(live.trail_particles(),
                                   [](const auto& particle) { return particle.remaining; }) &&
              ok;
     }
-    ok = records == 10 && contacts >= 20 && points > 0 && bounces > 0 && ok;
-    std::cout << "OBJECT_1000_DECORATIONS " << (ok ? "PASS" : "FAIL") << " records=" << records
-              << " contacts=" << contacts << " trail_points=" << points << " bounces=" << bounces
-              << " descriptor=" << descriptor << " radius=" << type->radius
-              << " height=" << type->height << " flags=" << type->flags
-              << " expiry_tick=768 controlled_overlap=1 natural_activation=excluded\n";
+    ok = records == expected_records && contacts >= count * records && points > 0 &&
+         (short_effect ? bounces == 0 && points == 11 * records : bounces > 0) && ok;
+    std::cout << "OBJECT_" << id << "_DECORATIONS " << (ok ? "PASS" : "FAIL")
+              << " records=" << records << " contacts=" << contacts << " trail_points=" << points
+              << " bounces=" << bounces << " descriptor=" << descriptor
+              << " radius=" << type->radius << " height=" << type->height
+              << " flags=" << type->flags << " expiry_tick=" << lifetime
+              << " controlled_overlap=1 companion_loot=excluded natural_activation=excluded\n";
     return ok ? 0 : 1;
 }
 
@@ -4380,12 +4429,13 @@ int main(int argc, char** argv) {
     const std::string stem = argv[1];
     if (stem == "--object-1050-trail")
         return do_object_1050_trail(*install / "data", argc == 3 ? argv[2] : "");
-    if (stem == "--object-1000-decorations") {
+    if (stem == "--object-1000-decorations" || stem == "--object-2081-decorations") {
         if (argc != 2) {
             print_usage(argv[0]);
             return 2;
         }
-        return do_object_1000_decorations(*install / "data");
+        return do_object_decorations(*install / "data",
+                                     stem == "--object-2081-decorations" ? 2081 : 1000);
     }
     if (stem == "--object-1000-trail")
         return do_object_1000_trail(*install / "data", argc == 3 ? argv[2] : "");

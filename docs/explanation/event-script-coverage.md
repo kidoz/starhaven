@@ -61,8 +61,8 @@ ID 8080 has its resisted actor response and 8081 replacement, and removes
 immediately on party contact. ID 4070 transitions to 4071 on actor or
 party contact. IDs 1000, 2081 and 2100 deflect from actors with a resource-timed hurt
 animation; IDs 1000/2081 also slow on party contact while keeping their original
-expiry, and ID 2100 transitions to 2101 on party contact. ID 1000 now redirects
-from blocking decorations while preserving its clock and trail. Remaining work
+expiry, and ID 2100 transitions to 2101 on party contact. IDs 1000/2081 now redirect
+from blocking decorations while preserving their clocks and trails. Remaining work
 includes other families' decoration contacts and trails, exact character-contact/AI
 parity, terrain material responses, sound and other original object behavior.
 
@@ -339,8 +339,12 @@ cutoff. The `--object-2081-party` probe covers the distinct party response for
 both CD2 requests: slowing without deflection or actor reaction, continued
 animation and the original expiry. It compares against no-party motion and
 preserves object RNG. Party/actor overlap latches and contact ordering are
-engine policies tested with synthetic fixtures. Decorative contacts, original
-collision and full AI-state parity remain open; see the
+engine policies tested with synthetic fixtures. The `--object-2081-decorations`
+probe compares both requests against blocking and hidden decoration placement.
+It checks damping, constant no-gravity motion, retained animation age, eleven
+trail points per effect, the tick-48 deadline and final particle expiry.
+Current descriptor/visibility changes, settled effects and contact ordering have
+synthetic coverage. Original collision and full AI-state parity remain open; see the
 [temporary-object specification](../formats/map-events.md#temporary-object-lifecycle).
 
 `evt_info --object-impact [PPM]` passes D01 event 47's object requests: three

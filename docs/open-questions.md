@@ -212,7 +212,7 @@ The audit reduces the old sections to these bounded unknowns:
   exercise moving ID 2081 and persistent loot together from entry, including
   expiration and save/pickup checks. ID 2081 now emits descriptor-colored
   particles while moving, stationary or grounded without gravity, including
-  after ordinary actor/party contacts. Particle lifetimes are independent of
+  after ordinary actor/party/decoration contacts. Particle lifetimes are independent of
   the 48-tick object; pause, clear, flag gating and batching are tested. Both
   CD2 events pass visible-point and final-expiry checks, with original visual
   cadence still unverified. ID 2081 actor contact now deflects and starts
@@ -221,8 +221,12 @@ The audit reduces the old sections to these bounded unknowns:
   acceptance covers both CD2 effects. Party contact now applies common slowing
   without deflection, actor reaction or replacement, preserving the original
   deadline and RNG. Both requests pass controlled party overlap and no-party
-  comparisons. Original collision/repeated-contact parity and decorative
-  contacts remain open.
+  comparisons. Decoration contact now redirects and damps without actor response,
+  replacement or burst, preserving the 48-tick deadline and ordinary trail.
+  Both CD2 requests pass blocking/hidden controls, constant no-gravity motion,
+  animation age, eleven particles each and final expiry. Stationary/settled
+  effects and current descriptor/visibility changes have synthetic coverage.
+  Original collision/repeated-contact parity remains open.
   D01 event 47's three ID-2100 objects now
   pass geometry impact, stationary ID-2101 animation and expiry checks.
   Flight trails, the incoming-color burst and stationary replacement particles
