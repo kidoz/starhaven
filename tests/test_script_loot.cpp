@@ -1148,8 +1148,10 @@ TEST_CASE("live 2081 trails survive expiry and clear while particles remain", "[
     REQUIRE(loot.random == random);
 }
 
-TEST_CASE("live 1000 decoration collision follows current visibility and descriptor",
+TEST_CASE("live 1000 and 2081 decoration collision follows current visibility and descriptor",
           "[script-loot]") {
+    const auto id = GENERATE(1000U, 2081U);
+    CAPTURE(id);
     Fixture f;
     f.session.kind = GENERATE(world::MapKind::Indoor, world::MapKind::Outdoor);
     const bool combat_adapter = GENERATE(false, true);
@@ -1214,7 +1216,7 @@ TEST_CASE("live 1000 decoration collision follows current visibility and descrip
     loot.random = 123;
     ScriptObjectEffects live;
     auto req = request();
-    req.object_id = 1000;
+    req.object_id = id;
     req.z = 20000;
     req.speed = 128;
     REQUIRE(live.spawn(req, f.session, f.items, loot).created == 1);

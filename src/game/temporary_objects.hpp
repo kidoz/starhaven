@@ -54,7 +54,7 @@ struct TemporaryObject {
     // Engine overlap policy: each 1000/2081/2100 reacts once until it leaves this body.
     std::optional<std::size_t> touching_actor = std::nullopt;
     bool touching_party = false;  // IDs 1000/2081 use the same separation policy
-    std::optional<std::size_t> touching_decoration = std::nullopt;  // ID 1000
+    std::optional<std::size_t> touching_decoration = std::nullopt;  // IDs 1000/2081
 };
 
 enum class TemporarySpawnError : std::uint8_t { None, UnsupportedId, MissingDescriptor, BadFrame };

@@ -221,7 +221,7 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
             party_hit = true;
         }
     }
-    if (object.definition.id == 1000) {
+    if (object.definition.id == 1000 || object.definition.id == 2081) {
         for (const auto& decoration : contacts->decorations) {
             if (object.touching_decoration == decoration.index)
                 continue;
