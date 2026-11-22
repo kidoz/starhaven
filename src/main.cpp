@@ -83,6 +83,7 @@
 #include "game/training.hpp"
 #include "game/traps.hpp"
 #include "game/travel.hpp"
+#include "game/weather.hpp"
 
 namespace {
 
@@ -2877,6 +2878,8 @@ int main(int argc, char** argv) {
     // The bound quick spell at character +0x157c. The cast key uses a readied
     // spell first, then this binding.
     std::array<int, 4> quick{};
+    // Shared stand-in for the weather particles' X. Rebuilt when a map opens.
+    int weather_drift = 0;
     int shown_pack = open_pack >= 1 && open_pack <= 4 ? open_pack - 1 : -1;
     std::string pick_up_message;
     std::uint64_t pick_up_shown = 0;
@@ -3980,6 +3983,7 @@ int main(int argc, char** argv) {
         shown_animation.assign(session.actors.size(), {});
         launches.clear();
         script_object_effects.clear();
+        weather_drift = 0;
         spell_shots.clear();
         spell_bursts.clear();
         map_colors_ready = false;
@@ -6667,6 +6671,10 @@ int main(int argc, char** argv) {
             camera.yaw -= game::kLookSpeed * in.dt;
         if (startup.world_active() && keys[SDL_SCANCODE_RIGHT] && shown_pack < 0)
             camera.yaw += game::kLookSpeed * in.dt;
+        if (startup.world_active() && shown_pack < 0 && open_shop < 0 && !script_message.active()) {
+            game::nudge_weather(weather_drift, keys[SDL_SCANCODE_LEFT], keys[SDL_SCANCODE_RIGHT],
+                                script_state.world_gate);
+        }
         if (startup.world_active() && keys[SDL_SCANCODE_UP])
             camera.pitch += game::kLookSpeed * in.dt;
         if (startup.world_active() && keys[SDL_SCANCODE_DOWN])

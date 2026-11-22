@@ -2150,7 +2150,11 @@ the data analysis above.
 
 Opcodes 3, 8, 10, 12, 22, 24, and 43 are dispatched by the walker.
 `tests/test_script_commands.cpp` covers their operands. A zero sound id plays
-nothing. Opcode 10 writes only when its first byte is 0. Opcode 12 stores a printable picture name and, on an outdoor map, repaints
+nothing. Opcode 10 writes only when its first byte is 0. While that gate is clear,
+Left adds 10 to the weather drift and Right subtracts 10, once per frame in
+the in-world view. A set gate leaves the drift unchanged. The original adds
+that delta to each weather particle's X and wraps it; this engine keeps the
+one shared drift. Entering a map rebuilds the drift. Opcode 12 stores a printable picture name and, on an outdoor map, repaints
 that model facet when both indexes are in range. An index past the model or
 facet array leaves the map unchanged. Facet attribute bit `0x4000` selects
 which texture-table registration the original uses; both paths store the
@@ -2166,7 +2170,7 @@ The cast key uses a readied spell before this binding. The two sound
 parameters are kept and not used to choose the sample. The original picture and group-flag handlers also require screen
 mode 2 and, for a picture, a slot flag this engine does not model; the walker
 is the in-world script path and applies those writes. `inferred` for that
-mode coupling. The UI adjustment opcode 10's readers skip remains `unknown`.
+mode coupling. The per-particle wrap around the weather field remains `unknown`.
 
 Opcode 4's two readings are complementary, not conflicting: in the
 *data* it opens an event and carries the interactable-noun string index (see

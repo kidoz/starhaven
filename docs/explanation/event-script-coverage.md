@@ -200,8 +200,8 @@ behavior check. A handler that merely consumes a record is not completion.
    replacement; its absence makes shipped impacts silent. ID 2100 actor
    deflection bypasses the sound request. Keep
    the absent descriptor ID 36 in ZNWC visible. Opcode 23 already changes passage collision.
-   Opcode 43 now checks the acting member's skill byte and jumps. Opcode 10
-   stores the in-world gate. The UI those original readers adjust is still open.
+   Opcode 43 now checks the acting member's skill byte and jumps. Opcode 10's
+   gate lets Left and Right shove the weather drift while it is clear.
 2. **World and interaction effects 12, 22, 3, 8, and 24 are dispatched.**
    Opcode 3 plays a resolved `DSOUNDS` id. Opcode 8 binds a quick spell when
    the current binding allows it. Opcode 12 repaints outdoor model facet 42

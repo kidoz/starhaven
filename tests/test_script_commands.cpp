@@ -2,6 +2,7 @@
 #include "game/save.hpp"
 #include "game/script_coverage.hpp"
 #include "game/skills.hpp"
+#include "game/weather.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -88,6 +89,20 @@ TEST_CASE("sound, reaction, gate, picture, npc, and group instructions change wa
     REQUIRE(untouched.sounds.empty());
     REQUIRE_FALSE(again.world_gate);
     REQUIRE_FALSE(untouched.acted());
+}
+
+TEST_CASE("the in-world gate lets the arrow keys shove the weather drift", "[script-commands]") {
+    int drift = 4;
+    nudge_weather(drift, true, false, false);
+    REQUIRE(drift == 14);
+    nudge_weather(drift, false, true, false);
+    REQUIRE(drift == 4);
+    nudge_weather(drift, true, true, false);
+    REQUIRE(drift == 4);
+    nudge_weather(drift, true, false, true);
+    REQUIRE(drift == 4);
+    nudge_weather(drift, false, false, false);
+    REQUIRE(drift == 4);
 }
 
 TEST_CASE("opcode 8 binds a quick spell only when the current binding allows it",
