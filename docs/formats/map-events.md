@@ -338,6 +338,10 @@ travel destinations — was wrong: two are. What the stubs are for is
 `unknown`. `observed` for the framing and contents; reproduce with
 `evt_info --out [stem]`.
 
+`SPIRAL.EVT` is a fourteenth script with no shipped map. `Games.lod` has no
+`spiral.blv` or `spiral.odm`, and no opcode-6 destination names it. Its four
+opcode-26 records are four argument bytes and are not loaded. `observed`
+
 `GLOBAL.EVT`, by contrast, frames exactly like a map script and is dense
 with the conditional machinery — checks of quest items, gives of experience
 and gold, long messages. It reads as the shared quest-event bank; which

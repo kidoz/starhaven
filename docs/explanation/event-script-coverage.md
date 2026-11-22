@@ -207,10 +207,10 @@ behavior check. A handler that merely consumes a record is not completion.
    the current binding allows it. Opcode 12 repaints outdoor model facet 42
    when that model exists. Opcode 22 resets the
    dialogue choices and opens a seated NPC. Opcode 24 updates the group mask.
-3. **Default-path policy and short records.** Keep the 415 original-default
-   records accounted for, without inventing handlers for authoring leftovers.
-   Establish which short records are reachable and which are unused before
-   setting a reachable-script acceptance gate.
+3. **Default-path records stay on the original skip path.** The 415
+   unsupported records are opcodes the executable does not dispatch. The 398
+   short records were checked for reachability on 2026-11-22 and are not
+   loaded. Do not invent handlers for either set.
 
 The operand audit, live ID-1000/1050/2081/2100/4070/8080 effects and persistent ID-1 loot are
 implemented. Temporary effects clear on successful map open/load; original
@@ -219,26 +219,31 @@ opcode completeness remains open.
 
 ## Short records and limits of the census
 
-All 311 below-guard records are concentrated in these files (`observed`).
-Since the original 263, thirteen short opcode-13, six short opcode-41, six short
-opcode-42 and thirteen short opcode-23 and ten short opcode-34 records have moved from
-unsupported to below-guard:
+All 398 below-guard records are in ten scripts (`observed`, recount
+2026-11-22 from `evt_info --coverage`):
 
-| Scripts | Short records |
-| --- | ---: |
-| `DBM1.EVT` through `DBM5.EVT` | 46 each (230 total) |
-| `DDB1.EVT` | 35 |
-| `OUT.EVT` | 27 |
-| `LWSPIRAL.EVT` | 13 |
-| `SPIRAL.EVT` | 4 |
-| `DWJ1.EVT` | 2 |
+| Scripts | Short records | Events |
+| --- | ---: | ---: |
+| `DBM1.EVT` through `DBM5.EVT` | 59 each (295 total) | 36 each |
+| `DDB1.EVT` | 47 | 26 |
+| `OUT.EVT` | 34 | 34 |
+| `LWSPIRAL.EVT` | 13 | 13 |
+| `DWJ1.EVT` | 5 | 5 |
+| `SPIRAL.EVT` | 4 | 4 |
 
-They parse successfully as framed records. The repetitive DBM/OUT patterns
-suggest authoring templates (`inferred`), but nothing is excluded from totals.
-Not all short records are empty placeholders: `LWSPIRAL` events 14–26 and
-`SPIRAL` events 1–4 use opcode 26 with four argument bytes, below the current
-13-byte Ask guard. Determine whether these scripts are ever loaded and whether
-they represent an older layout before extending the parser or walker.
+None of these ten stems is a `.blv` or `.odm` in `Games.lod` (67 map files).
+No opcode-6 destination names any of them. Map load reads only
+`<map stem>.EVT`, and the global bank is `GLOBAL.EVT`, so none of the 398
+records is loaded. `observed`
+
+Every four-byte opcode-26 record is in that set: thirteen in `LWSPIRAL.EVT`
+and four in `SPIRAL.EVT`. Their layout can stay below the 13-byte Ask guard.
+They are not a player path.
+
+The repetitive zero-byte and one-byte rows in the DBM/OUT scripts read as
+authoring templates (`inferred`). They stay in the totals. The 415
+default-path records remain the executable's skip path and are separate from
+this reachability result.
 
 Coverage also does not establish correct event entry points, timer firing,
 branch targets, character selection, typed-variable behavior, persistence of

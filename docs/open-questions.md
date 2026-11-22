@@ -288,8 +288,9 @@ The audit reduces the old sections to these bounded unknowns:
   message-window styling,
   cross-invocation stale text and external nested calls remain unverified.
   Exact effects behind inferred handler names and campaign reachability remain
-  unproven. Four-byte Ask records in `LWSPIRAL` and `SPIRAL` need a reachability
-  and layout investigation; they fall below the current 13-byte guard.
+  unproven. The seventeen four-byte Ask records in `LWSPIRAL` and `SPIRAL`
+  are not loaded: neither script has a shipped map or an inbound travel.
+  Their shorter layout stays unresolved because nothing executes it.
 - `odm-models.md`: a semantic name for the always-zero third 128×128 grid.
 - `paperdoll.md`: exact pixel anchors for every body/armor combination.
 - `portraits.md`: human-readable names for a handful of late expression ids.
