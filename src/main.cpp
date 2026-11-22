@@ -2873,6 +2873,9 @@ int main(int argc, char** argv) {
     int book_school = 0;
     int book_pick = 0;
     std::array<int, 4> readied{};
+    // The bound quick spell at character +0x157c. The cast key uses a readied
+    // spell first, then this binding.
+    std::array<int, 4> quick{};
     int shown_pack = open_pack >= 1 && open_pack <= 4 ? open_pack - 1 : -1;
     std::string pick_up_message;
     std::uint64_t pick_up_shown = 0;
@@ -4087,6 +4090,7 @@ int main(int argc, char** argv) {
         prison_terms = pending_load.prison_terms;
         torch_until = pending_load.torch_until;
         readied = pending_load.readied;
+        quick = pending_load.quick;
         turn_based = pending_load.turn_based;
         hourglass_turn = pending_load.hourglass_turn;
         eye_until = pending_load.eye_until;
@@ -4109,6 +4113,10 @@ int main(int argc, char** argv) {
         script_state.npc_topics = pending_load.npc_topics;
         script_state.npc_places = pending_load.npc_places;
         script_state.autonotes = pending_load.autonotes;
+        script_state.world_gate = pending_load.world_gate;
+        script_state.pictures = pending_load.pictures;
+        script_state.group_flags = pending_load.group_flags;
+        script_state.slot_flags = pending_load.slot_flags;
         party = pending_load.party;
         party_buffs = pending_load.party_buffs;
         for (std::size_t i = 0; i < packs.size(); ++i) {
@@ -4948,6 +4956,7 @@ int main(int argc, char** argv) {
                 state.prison_terms = prison_terms;
                 state.torch_until = torch_until;
                 state.readied = readied;
+                state.quick = quick;
                 state.turn_based = turn_based;
                 state.hourglass_turn = hourglass_turn;
                 state.eye_until = eye_until;
@@ -4966,6 +4975,10 @@ int main(int argc, char** argv) {
                 state.npc_topics = script_state.npc_topics;
                 state.npc_places = script_state.npc_places;
                 state.autonotes = script_state.autonotes;
+                state.world_gate = script_state.world_gate;
+                state.pictures = script_state.pictures;
+                state.group_flags = script_state.group_flags;
+                state.slot_flags = script_state.slot_flags;
                 // The maps the party has been away from, plus the one
                 // underfoot: a save should find a cleared dungeon cleared.
                 state.remembered =
@@ -6230,7 +6243,7 @@ int main(int argc, char** argv) {
                 // A readied spell outranks the heuristic: the first member
                 // holding one casts exactly it, the player's own choice.
                 for (std::size_t i = 0; i < party.size() && !cast; ++i) {
-                    const int id = readied[i];
+                    const int id = readied[i] != 0 ? readied[i] : quick[i];
                     auto& caster = party[i];
                     const auto* spell =
                         id > 0 ? spell_stats.at(static_cast<std::size_t>(id)) : nullptr;
@@ -7184,6 +7197,9 @@ int main(int argc, char** argv) {
                 script_state.items.push_back(item.item_id);
             }
             const bool local = !request.global;
+            for (std::size_t i = 0; i < party.size(); ++i) {
+                party[i].quick_spell = quick[i];
+            }
             const game::WalkOutcome outcome =
                 game::walk_party_event(local ? session.script : global_script, request,
                                        script_state, party, shown_member, &script_item_generator);
@@ -7306,6 +7322,44 @@ int main(int argc, char** argv) {
                 auto started =
                     game::start_launches(outcome.launches, session.sprite_frames, camera.position);
                 launches.insert(launches.end(), started.begin(), started.end());
+            }
+            for (const auto& sound : outcome.sounds) {
+                if (const auto* row = session.sounds.find(sound.id)) {
+                    ambient.play_once(row->name);
+                }
+            }
+            for (const auto& binding : outcome.quick_spells) {
+                if (binding.member < 0 ||
+                    static_cast<std::size_t>(binding.member) >= quick.size()) {
+                    continue;
+                }
+                const auto member = static_cast<std::size_t>(binding.member);
+                quick[member] = binding.spell;
+                party[member].quick_spell = binding.spell;
+            }
+            if (outcome.dialogue_reset) {
+                talk_answer.clear();
+                approaches_used.clear();
+            }
+            if (outcome.speak_npc && *outcome.speak_npc > 0) {
+                const int npc = *outcome.speak_npc;
+                bool found = false;
+                for (std::size_t shop = 0; shop < shops_here.size() && !found; ++shop) {
+                    const auto here = people_of(*shops_here[shop]);
+                    for (std::size_t person = 0; person < here.size(); ++person) {
+                        if (here[person].npc_id != npc) {
+                            continue;
+                        }
+                        open_shop = static_cast<int>(shop);
+                        talking_to = static_cast<int>(person);
+                        shop_stock = stock_for(*shops_here[shop],
+                                               static_cast<std::uint32_t>(shops_here[shop]->id) *
+                                                   2654435761U);
+                        shop_said.clear();
+                        found = true;
+                        break;
+                    }
+                }
             }
             // A question stops the walk and waits at the message line.
             if (outcome.ask && local) {
