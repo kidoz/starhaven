@@ -204,9 +204,9 @@ behavior check. A handler that merely consumes a record is not completion.
    stores the in-world gate. The UI those original readers adjust is still open.
 2. **World and interaction effects 12, 22, 3, 8, and 24 are dispatched.**
    Opcode 3 plays a resolved `DSOUNDS` id. Opcode 8 binds a quick spell when
-   the current binding allows it. Opcode 12 stores the picture name. Opcode 22 resets the
+   the current binding allows it. Opcode 12 repaints outdoor model facet 42
+   when that model exists. Opcode 22 resets the
    dialogue choices and opens a seated NPC. Opcode 24 updates the group mask.
-   The original slot flag that gates a picture write remains open.
 3. **Default-path policy and short records.** Keep the 415 original-default
    records accounted for, without inventing handlers for authoring leftovers.
    Establish which short records are reachable and which are unused before

@@ -57,4 +57,47 @@ void restore_script_faces(world::MapSession& session, const FaceChanges& memory)
     world::rebuild_indoor_collision(session);
 }
 
+std::size_t apply_script_pictures(world::MapSession& session,
+                                  std::span<const world::ScriptPicture> pictures,
+                                  PictureChanges& memory) {
+    if (!session.outdoor()) {
+        return 0;
+    }
+    const auto scope = script_scope(session.file_name);
+    std::size_t applied = 0;
+    for (const auto& picture : pictures) {
+        if (picture.name.empty() || picture.group >= session.meshes.size()) {
+            continue;
+        }
+        auto& facets = session.meshes[picture.group].facets;
+        if (picture.slot >= facets.size()) {
+            continue;
+        }
+        facets[picture.slot].texture_name = picture.name;
+        memory[scope][{picture.group, picture.slot}] = picture.name;
+        ++applied;
+    }
+    return applied;
+}
+
+void restore_script_pictures(world::MapSession& session, const PictureChanges& memory) {
+    if (!session.outdoor()) {
+        return;
+    }
+    const auto found = memory.find(script_scope(session.file_name));
+    if (found == memory.end()) {
+        return;
+    }
+    for (const auto& [key, texture] : found->second) {
+        if (key.first >= session.meshes.size()) {
+            continue;
+        }
+        auto& facets = session.meshes[key.first].facets;
+        if (key.second >= facets.size()) {
+            continue;
+        }
+        facets[key.second].texture_name = texture;
+    }
+}
+
 }  // namespace starhaven::game

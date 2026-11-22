@@ -2557,6 +2557,7 @@ int main(int argc, char** argv) {
     std::cout << "\n";
 
     game::FaceChanges face_changes;
+    game::PictureChanges picture_changes;
     game::DecorationChanges decoration_changes;
     game::restore_script_decorations(session, decoration_changes);
     std::vector<game::AmbientSource> ambient_sources;
@@ -4014,12 +4015,14 @@ int main(int argc, char** argv) {
                                          &script_loot) == game::MapMemoryResult::Expired) {
                 decoration_changes.erase(game::script_scope(session.file_name));
                 face_changes.erase(game::script_scope(session.file_name));
+                picture_changes.erase(game::script_scope(session.file_name));
                 map_memory.erase(it);
             }
         }
         if (remember_departure) {
             game::restore_script_decorations(session, decoration_changes);
             game::restore_script_faces(session, face_changes);
+            game::restore_script_pictures(session, picture_changes);
         }
         refresh_decoration_sounds();
         SDL_SetWindowTitle(
@@ -4106,6 +4109,8 @@ int main(int argc, char** argv) {
         script_state.disabled_events = pending_load.disabled_events;
         face_changes = pending_load.faces;
         game::restore_script_faces(session, face_changes);
+        picture_changes = pending_load.pictures;
+        game::restore_script_pictures(session, picture_changes);
         decoration_changes = pending_load.decorations;
         game::restore_script_decorations(session, decoration_changes);
         refresh_decoration_sounds();
@@ -4114,7 +4119,6 @@ int main(int argc, char** argv) {
         script_state.npc_places = pending_load.npc_places;
         script_state.autonotes = pending_load.autonotes;
         script_state.world_gate = pending_load.world_gate;
-        script_state.pictures = pending_load.pictures;
         script_state.group_flags = pending_load.group_flags;
         script_state.slot_flags = pending_load.slot_flags;
         party = pending_load.party;
@@ -4976,7 +4980,7 @@ int main(int argc, char** argv) {
                 state.npc_places = script_state.npc_places;
                 state.autonotes = script_state.autonotes;
                 state.world_gate = script_state.world_gate;
-                state.pictures = script_state.pictures;
+                state.pictures = picture_changes;
                 state.group_flags = script_state.group_flags;
                 state.slot_flags = script_state.slot_flags;
                 // The maps the party has been away from, plus the one
@@ -7269,6 +7273,7 @@ int main(int argc, char** argv) {
             }
 
             (void)game::apply_script_faces(session, outcome.faces, face_changes);
+            (void)game::apply_script_pictures(session, outcome.pictures, picture_changes);
 
             // A thrown door moves: its own vertices slide along its own
             // direction by its own distance, and the collision world is

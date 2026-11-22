@@ -99,7 +99,7 @@ struct SaveState {
     // Opcode 10's gate, opcode 12's picture names, and opcode 24's masks.
     // Absent from versions 1–7, which load them clear.
     bool world_gate = false;
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> pictures;
+    PictureChanges pictures;
     std::map<std::uint32_t, std::uint32_t> group_flags;
     std::map<std::pair<std::uint32_t, std::int32_t>, std::uint32_t> slot_flags;
 

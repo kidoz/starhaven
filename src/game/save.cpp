@@ -319,8 +319,11 @@ std::string save_text(const SaveState& state) {
     if (state.world_gate) {
         out << "worldgate\t1\n";
     }
-    for (const auto& [key, name] : state.pictures) {
-        out << "picture\t" << key.first << '\t' << key.second << '\t' << name << '\n';
+    for (const auto& [map, facets] : state.pictures) {
+        for (const auto& [key, name] : facets) {
+            out << "picture\t" << map << '\t' << key.first << '\t' << key.second << '\t' << name
+                << '\n';
+        }
     }
     for (const auto& [group, mask] : state.group_flags) {
         out << "groupflag\t" << group << '\t' << mask << '\n';
@@ -580,14 +583,16 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
             }
             out.world_gate = gate != 0;
         } else if (kind == "picture") {
+            std::string map;
+            std::getline(fields, map, '\t');
             const auto group = next_number<std::uint32_t>(fields);
             const auto slot = next_number<std::uint32_t>(fields);
             std::string name;
             std::getline(fields, name, '\t');
-            if (name.empty()) {
+            if (map.empty() || name.empty()) {
                 return false;
             }
-            out.pictures[{group, slot}] = std::move(name);
+            out.pictures[script_scope(map)][{group, slot}] = std::move(name);
         } else if (kind == "groupflag") {
             const auto group = next_number<std::uint32_t>(fields);
             out.group_flags[group] = next_number<std::uint32_t>(fields);

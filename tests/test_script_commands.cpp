@@ -191,13 +191,13 @@ TEST_CASE("world gate, pictures, and group masks survive a save", "[script-comma
     state.party[2].name = "C";
     state.party[3].name = "D";
     state.world_gate = true;
-    state.pictures[{4, 42}] = "T1swBu";
+    state.pictures["oute2.odm"][{53, 42}] = "T1swBu";
     state.group_flags[1] = 0x2000;
     state.slot_flags[{1, 3}] = 0x20;
     SaveState loaded;
     REQUIRE(parse_save(save_text(state), loaded));
     REQUIRE(loaded.world_gate);
-    REQUIRE(loaded.pictures[{4, 42}] == "T1swBu");
+    REQUIRE(loaded.pictures["oute2.odm"][{53, 42}] == "T1swBu");
     REQUIRE(loaded.group_flags[1] == 0x2000);
     REQUIRE(loaded.slot_flags[{1, 3}] == 0x20);
 }

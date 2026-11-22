@@ -243,3 +243,36 @@ TEST_CASE("face save records reject invalid state transactionally and old saves 
         REQUIRE(loaded.faces.empty());
     }
 }
+
+TEST_CASE("opcode 12 repaints an outdoor model facet and leaves a missing one unchanged",
+          "[script-faces]") {
+    MapSession map;
+    map.kind = MapKind::Outdoor;
+    map.file_name = "Oute2.odm";
+    map.meshes.resize(54);
+    map.meshes[53].facets.resize(43);
+    map.meshes[53].facets[42].texture_name = "old";
+    map.meshes[53].facets[42].attributes = 0x4000;
+    const std::vector<ScriptPicture> requests{
+        {53, 42, "T1swBu"},
+        {99, 42, "missing-model"},
+        {53, 80, "missing-facet"},
+        {53, 42, ""},
+    };
+    PictureChanges memory;
+    REQUIRE(apply_script_pictures(map, requests, memory) == 1);
+    REQUIRE(map.meshes[53].facets[42].texture_name == "T1swBu");
+    REQUIRE(memory["oute2.odm"][{53, 42}] == "T1swBu");
+
+    map.meshes[53].facets[42].texture_name = "old";
+    restore_script_pictures(map, memory);
+    REQUIRE(map.meshes[53].facets[42].texture_name == "T1swBu");
+
+    MapSession indoor;
+    indoor.kind = MapKind::Indoor;
+    indoor.file_name = "D01.blv";
+    indoor.meshes.resize(1);
+    indoor.meshes[0].facets.resize(1);
+    REQUIRE(apply_script_pictures(indoor, requests, memory) == 0);
+    REQUIRE(indoor.meshes[0].facets[0].texture_name.empty());
+}

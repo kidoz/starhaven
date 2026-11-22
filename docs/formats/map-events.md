@@ -2150,8 +2150,11 @@ the data analysis above.
 
 Opcodes 3, 8, 10, 12, 22, 24, and 43 are dispatched by the walker.
 `tests/test_script_commands.cpp` covers their operands. A zero sound id plays
-nothing. Opcode 10 writes only when its first byte is 0. Opcode 12 stores a
-printable picture name. Opcode 22 clears the current dialogue choices and,
+nothing. Opcode 10 writes only when its first byte is 0. Opcode 12 stores a printable picture name and, on an outdoor map, repaints
+that model facet when both indexes are in range. An index past the model or
+facet array leaves the map unchanged. Facet attribute bit `0x4000` selects
+which texture-table registration the original uses; both paths store the
+texture, so the bit does not skip the write. Opcode 22 clears the current dialogue choices and,
 when that NPC is seated in a shop on the current map, opens the conversation.
 Opcode 24's negative slot updates the whole group. Opcode 43 compares the
 acting member's packed skill byte and jumps to the named sequence when the
