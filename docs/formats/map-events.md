@@ -3,7 +3,7 @@ title: "Map event scripts"
 summary: "Container framing, opcode semantics, and runtime joins for Might and Magic VI map scripts."
 doc_type: reference
 status: partial
-last_updated: 2026-09-21
+last_updated: 2026-11-22
 source_files:
   - src/core/world/collision.cpp
   - tests/test_collision.cpp
@@ -2076,16 +2076,16 @@ from the executable, every opcode 1..43 now has a reading:
 | ---: | --- | --- | --- |
 | 1 | End | `0x43e3bd` | observed |
 | 2 | Enter (establishment) | `0x43e076` | observed |
-| 3 | Spawn sprite object (calls spawner `0x48eb40`) | `0x43df77` | observed |
+| 3 | Play sound (`DSOUNDS` id, Miles sample) | `0x43df77` | observed |
 | 4 | Event header / block-open (data: the interactable noun; handler: decrement block counter) | `0x43dd01` | observed |
 | 5 | Title (shares handler with 4) | `0x43dd01` | observed |
 | 6 | Travel (move party to a map) | `0x43dd35` | observed |
 | 7 | Chest (open) | `0x43dd1e` | observed |
-| 8 | Play effect/sound by category (sub-switch `[esi+5]` 0..5) | `0x43cebf` | observed |
+| 8 | Bind quick spell by category (`[esi+5]` selects the member, `[esi+6]` is the spell id) | `0x43cebf` | observed |
 | 9 | Harm the party | `0x43d575` | observed |
-| 10 | Set boolean game-state flag (`[esi+6]`→`0x61a96c`) | `0x43d835` | observed |
+| 10 | Set in-world gate (`[esi+5]` must be 0; `[esi+6]`→`0x61a96c`) | `0x43d835` | observed |
 | 11 | Retexture (repaint a face) | `0x43db10` | observed |
-| 12 | Set variable (value + name pointer) | `0x43db40` | inferred |
+| 12 | Set picture name on a group slot | `0x43db40` | observed |
 | 13 | Set decoration descriptor and visibility | `0x43db94` | observed |
 | 14 | Check (variable test) | `0x43d05a` | observed |
 | 15 | Door (`[id][state]`; see event-tables.md) | `0x43dd0a` | observed |
@@ -2095,9 +2095,9 @@ from the executable, every opcode 1..43 now has a reading:
 | 19 | Summon (from encounter table) | `0x43dc7b` | observed |
 | 20 | no-op (default) | `0x43e1e2` | observed |
 | 21 | Launch (sprite) | `0x43da1e` | observed |
-| 22 | Reset 20-slot dialogue/choice buffer | `0x43cab5` | inferred |
+| 22 | Reset dialogue choices and speak to an NPC id | `0x43cab5` | observed |
 | 23 | Set or clear indoor face attribute bits | `0x43d6fb` | observed |
-| 24 | Variable op (4-byte value) | `0x43d7bb` | inferred |
+| 24 | Set or clear a group flag mask | `0x43d7bb` | observed |
 | 25 | RandomJump (roll a step) | `0x43d505` | observed |
 | 26 | Ask (typed answer) | `0x43d451` | observed |
 | 27 | no-op (default) | `0x43e1e2` | observed |
@@ -2116,15 +2116,32 @@ from the executable, every opcode 1..43 now has a reading:
 | 40 | MoveNpc | `0x43cd61` | observed |
 | 41 | Generate item reward | `0x43dffc` | observed |
 | 42 | Set current decoration event | `0x43cb48` | observed |
-| 43 | Read variable by type (sub-switch `[esi+5]` 0..5) | `0x43c94f` | inferred |
+| 43 | Check a skill byte and jump to a sequence | `0x43c94f` | observed |
 
 Opcode 0 (88 uses, up to 37 arg bytes, carries map filenames like
 `sub03bz.blv`) is the **script/map identifier header**, not an executable
 step — the executor skips it via the same default path. `observed`
 
 The `observed` rows are grounded in the handler's own reads and calls or in
-the data analysis above; the `inferred` rows name the operation from its shape
-but require a trace of the called function to pin the exact argument semantics.
+the data analysis above.
+
+Opcodes 3, 8, 10, 12, 22, 24, and 43 are dispatched by the walker.
+`tests/test_script_commands.cpp` covers their operands. A zero sound id plays
+nothing. Opcode 10 writes only when its first byte is 0. Opcode 12 stores a
+printable picture name. Opcode 22 clears the current dialogue choices and,
+when that NPC is seated in a shop on the current map, opens the conversation.
+Opcode 24's negative slot updates the whole group. Opcode 43 compares the
+acting member's packed skill byte and jumps to the named sequence when the
+points and rank selector pass. Opcode 8's category above 5 uses the walk's
+own random state. Its spell id is stored at character `+0x157c` when the
+current binding is outside 2..99, when that binding's switch kind always
+replaces, or when the kind is selective and the new id is 34, 35, or 36.
+The cast key uses a readied spell before this binding. The two sound
+parameters are kept and not used to choose the sample. The original picture and group-flag handlers also require screen
+mode 2 and, for a picture, a slot flag this engine does not model; the walker
+is the in-world script path and applies those writes. `inferred` for that
+mode coupling. The UI adjustment opcode 10's readers skip remains `unknown`.
+
 Opcode 4's two readings are complementary, not conflicting: in the
 *data* it opens an event and carries the interactable-noun string index (see
 "Opcode 4 opens an event" above); in the *handler* it records the structured

@@ -3,7 +3,7 @@ title: Event-script coverage audit
 summary: Reproducible coverage of every shipped MM6 event script against the current walker, with missing-handler locations and a prioritized backlog.
 doc_type: explanation
 status: partial
-last_updated: 2026-09-21
+last_updated: 2026-11-22
 source_files:
   - src/game/script_object_effects.cpp
   - tools/evt_info.cpp
@@ -146,27 +146,35 @@ research; the audit does not newly establish original opcode semantics.
 An explicit runtime policy for those default-path records remains follow-up
 work; the audit preserves them in the raw unsupported count.
 
+Recounted 2026-11-22 after opcodes 3, 8, 10, 12, 22, 24, and 43 were
+dispatched, with the same `icons.lod` digest: 12,897 dispatched records,
+2,192 metadata, 415 unsupported, 398 below the current argument guard, and
+0 original-handler gaps. The 415 unsupported records are the original
+default path. `observed` by `evt_info --coverage`.
+
 Feature co-occurrences in the TSV identify candidate quest, door and travel
 risks. They do not prove the missing instruction executes on the same branch
 or blocks the feature. Opcode-34 resource errors are outside this static
 missing-handler classification and must also be considered during playtesting.
 
-## Missing handlers, ordered by frequency
+## Formerly missing handlers
 
-Names below retain the evidence level in the existing format note. Inferred
-names are research leads, not implementation specifications. Counts include
-template-like records; the TSV histogram shows their argument-size split.
-Example coordinates are `script / event / sequence` and are `observed`.
+Opcodes 3, 8, 10, 12, 22, 24, and 43 now have walker cases. The census below
+is the 2026-09-17 classification, kept so the old frequencies stay attached
+to their examples. A current `evt_info --coverage` run moves a well-formed
+record of these opcodes from unsupported to dispatched, and a short record
+into the argument-guard column. Semantics are in
+[`map-events.md`](../formats/map-events.md#the-complete-opcode-table).
 
-| Opcode | Existing reading | Records | Scripts | Events | Example |
+| Opcode | Reading | Records | Scripts | Events | Example |
 | ---: | --- | ---: | ---: | ---: | --- |
-| 8 | Play effect/sound by category (`observed`) | 60 | 20 | 36 | `D17.EVT / 29 / 7` |
-| 22 | Reset dialogue/choice buffer (`inferred`) | 28 | 21 | 22 | `D04.EVT / 52 / 2` |
-| 12 | Set variable with name pointer (`inferred`) | 25 | 13 | 19 | `OUTE3.EVT / 231 / 5` |
-| 3 | Spawn sprite object (`observed`) | 24 | 12 | 18 | `D17.EVT / 29 / 3` |
-| 24 | Variable operation (`inferred`) | 19 | 9 | 10 | `OUTD3.EVT / 220 / 2` |
-| 10 | Set boolean game-state flag (`observed`) | 15 | 9 | 9 | `OUTC1.EVT / 211 / 2` |
-| 43 | Read variable by type (`inferred`) | 7 | 7 | 7 | `T7.EVT / 1 / 1` |
+| 8 | Character reaction by category (`observed`) | 60 | 20 | 36 | `D17.EVT / 29 / 7` |
+| 22 | Reset dialogue and speak to an NPC (`observed`) | 28 | 21 | 22 | `D04.EVT / 52 / 2` |
+| 12 | Set a picture name (`observed`) | 25 | 13 | 19 | `OUTE3.EVT / 231 / 5` |
+| 3 | Play a `DSOUNDS` id (`observed`) | 24 | 12 | 18 | `D17.EVT / 29 / 3` |
+| 24 | Set or clear a group flag (`observed`) | 19 | 9 | 10 | `OUTD3.EVT / 220 / 2` |
+| 10 | Set the in-world gate (`observed`) | 15 | 9 | 9 | `OUTC1.EVT / 211 / 2` |
+| 43 | Check a skill byte and jump (`observed`) | 7 | 7 | 7 | `T7.EVT / 1 / 1` |
 
 ## Prioritized next work
 
@@ -175,7 +183,7 @@ handler research. Trace each selected operation's inputs and state effects
 before implementing it, then add a synthetic walking test and an install-backed
 behavior check. A handler that merely consumes a record is not completion.
 
-1. **Object lifecycle and remaining traversal state: 34 and 43, with 10.**
+1. **Object lifecycle remains the open half of opcode 34.**
    Opcode 34 creates sprite objects, including persistent loot and temporary
    effects. Its 30 complete D18 records require motion, collision, expiration
    and impacts. IDs 1000/1050 now run in live simulation and rendering, with an
@@ -188,14 +196,13 @@ behavior check. A handler that merely consumes a record is not completion.
    requests sound ID 1 through the original zero-spell lookup; its absence from
    the shipped sound table makes these event impacts silent. Keep
    the absent descriptor ID 36 in ZNWC visible. Opcode 23 already changes passage collision.
-   Opcode 43 has one seven-byte use, `T7 / 1 / 1`, in a door event. The two
-   two-byte uses of opcode 10 are `OUTC1 / 211 / 2` (quest) and
-   `OUTD3 / 203 / 0` (travel); low frequency does not make them harmless.
-2. **Remaining world and interaction effects: 12, 22, 3, 8 and 24.** All 12
-   fifteen-byte opcode-12 uses share quest-bit events. Thirteen opcode-22
-   records share quest-bit events. Opcode 3 and 8 occur together in
-   `D17 / 29`, a door event. Resolve state-changing effects before assuming
-   these are presentation-only gaps.
+   Opcode 43 now checks the acting member's skill byte and jumps. Opcode 10
+   stores the in-world gate. The UI those original readers adjust is still open.
+2. **World and interaction effects 12, 22, 3, 8, and 24 are dispatched.**
+   Opcode 3 plays a resolved `DSOUNDS` id. Opcode 8 binds a quick spell when
+   the current binding allows it. Opcode 12 stores the picture name. Opcode 22 resets the
+   dialogue choices and opens a seated NPC. Opcode 24 updates the group mask.
+   The original slot flag that gates a picture write remains open.
 3. **Default-path policy and short records.** Keep the 415 original-default
    records accounted for, without inventing handlers for authoring leftovers.
    Establish which short records are reachable and which are unused before
