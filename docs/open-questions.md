@@ -3,7 +3,7 @@ title: "Open-question register"
 summary: "Authoritative evidence-backed answers and unresolved questions gathered from public StarHaven documentation."
 doc_type: index
 status: verified
-last_updated: 2026-11-22
+last_updated: 2026-11-23
 tags:
   - open-questions
   - research
@@ -281,7 +281,8 @@ The audit reduces the old sections to these bounded unknowns:
   on successful map open/load as an explicit engine policy. Exact original
   collision, presentation and temporary persistence remain unverified. ID 1000
   party contact selects the party body, not a character, and leaves hit points
-  unchanged. Next resolve terrain materials, preserving the resource mismatch. Original actor selection
+  unchanged. Water base tiles lower the outdoor floor by 60. Next resolve
+  lava and the other terrain materials, preserving the resource mismatch. Original actor selection
   and process-wide random ordering remain open.
   Original cursor-item delivery, shared random ordering across subsystems,
   decoration picking/proximity triggers and state reindexing after descriptor changes,

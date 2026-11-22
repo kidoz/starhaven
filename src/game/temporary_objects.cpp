@@ -276,7 +276,8 @@ std::optional<float> contact_bodies(TemporaryObject& object, render::Vec3 from, 
 
 void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collision,
                    TemporaryObjectStep& result, const world::OdmTerrain* terrain,
-                   const ObjectContacts* contacts = nullptr) {
+                   const ObjectContacts* contacts = nullptr,
+                   const std::array<bool, 256>* water = nullptr) {
     const render::Vec3 offset{0, object.definition.radius + 1, 0};
     if (object.touching_actor) {
         const ObjectActor* body = nullptr;
@@ -312,7 +313,7 @@ void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collisi
     if (object.resting) {
         const auto center = object.position + offset;
         if (const auto support = collision.sweep_sphere(center, center - render::Vec3{0, 0.1f, 0},
-                                                        object.definition.radius, terrain);
+                                                        object.definition.radius, terrain, water);
             support && support->normal.y > world::kFloorNormalY) {
             // Settled ID 1000 returns before body searches in the original motion path.
             // Other supported families retain their existing overlap policy.
@@ -331,7 +332,8 @@ void move_one_tick(TemporaryObject& object, const world::CollisionWorld& collisi
     for (int contact_count = 0; contact_count < 4 && remaining > 0; ++contact_count) {
         const auto center = object.position + offset;
         const auto target = center + object.velocity * remaining;
-        const auto hit = collision.sweep_sphere(center, target, object.definition.radius, terrain);
+        const auto hit =
+            collision.sweep_sphere(center, target, object.definition.radius, terrain, water);
         if (const auto fraction = contact_bodies(object, center, target, hit ? hit->fraction : 2.0f,
                                                  result, contacts)) {
             if (!object.active || (object.definition.id != 1000 && object.definition.id != 2081 &&
@@ -390,10 +392,10 @@ render::Vec3 object_launch_velocity(std::int32_t speed, std::uint16_t yaw, std::
 }
 
 void advance_object_motion(TemporaryObject& object, const world::CollisionWorld& collision,
-                           const world::OdmTerrain* terrain) {
+                           const world::OdmTerrain* terrain, const std::array<bool, 256>* water) {
     TemporaryObjectStep ignored;
     object.previous = object.position;
-    move_one_tick(object, collision, ignored, terrain);
+    move_one_tick(object, collision, ignored, terrain, nullptr, water);
 }
 
 TemporarySpawnResult TemporaryObjects::spawn(const world::ObjectSpawnRequest& request,
@@ -484,7 +486,8 @@ std::size_t TemporaryObjects::emit_trail_burst(render::Vec3 position, render::Co
 TemporaryObjectStep TemporaryObjects::advance(std::uint32_t ticks,
                                               const world::CollisionWorld& collision,
                                               const world::OdmTerrain* terrain,
-                                              const ObjectContacts* contacts) {
+                                              const ObjectContacts* contacts,
+                                              const std::array<bool, 256>* water) {
     TemporaryObjectStep result;
     // Tick order keeps shared resistance draws independent of frame batching.
     for (std::uint32_t tick = 0; tick < ticks; ++tick) {
@@ -511,7 +514,7 @@ TemporaryObjectStep TemporaryObjects::advance(std::uint32_t ticks,
                 finish(object, result);
             } else if (object.definition.id != 1051 && object.definition.id != 2101 &&
                        object.definition.id != 4071 && object.definition.id != 8081) {
-                move_one_tick(object, collision, result, terrain, contacts);
+                move_one_tick(object, collision, result, terrain, contacts, water);
             }
             if (!object.active)
                 continue;

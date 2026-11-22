@@ -123,7 +123,8 @@ struct TemporaryObjectStep {
 [[nodiscard]] render::Vec3 object_launch_velocity(std::int32_t speed, std::uint16_t yaw,
                                                   std::uint16_t pitch);
 void advance_object_motion(TemporaryObject& object, const world::CollisionWorld& collision,
-                           const world::OdmTerrain* terrain = nullptr);
+                           const world::OdmTerrain* terrain = nullptr,
+                           const std::array<bool, 256>* water = nullptr);
 
 // Bounded lifecycle for event-created IDs 1000/1050/2081/2100/4070/8080 only. Not a
 // general opcode-34 implementation: loot, other families' trails and sound, and
@@ -139,7 +140,8 @@ public:
     [[nodiscard]] TemporaryObjectStep advance(std::uint32_t ticks,
                                               const world::CollisionWorld& collision,
                                               const world::OdmTerrain* terrain = nullptr,
-                                              const ObjectContacts* contacts = nullptr);
+                                              const ObjectContacts* contacts = nullptr,
+                                              const std::array<bool, 256>* water = nullptr);
     [[nodiscard]] std::span<const TemporaryObject> slots() const noexcept { return objects_; }
     [[nodiscard]] std::span<const ObjectTrailParticle> trail_particles() const noexcept {
         return particles_;

@@ -187,8 +187,10 @@ struct PreciseSweepHit {
 
 // The renderer splits a cell into (a,b,d) and (b,c,d). Reconstruct only
 // candidate cells instead of copying the whole landscape into every query.
-[[nodiscard]] std::optional<PreciseSweepHit>
-sweep_terrain(const OdmTerrain& terrain, SweepVector from, SweepVector to, double radius) {
+[[nodiscard]] std::optional<PreciseSweepHit> sweep_terrain(const OdmTerrain& terrain,
+                                                           SweepVector from, SweepVector to,
+                                                           double radius,
+                                                           const std::array<bool, 256>* water) {
     constexpr int kDim = OdmTerrain::kGridDim;
     constexpr render::TerrainScale kScale{};
     constexpr double kCell = kScale.cell_size;
@@ -205,13 +207,23 @@ sweep_terrain(const OdmTerrain& terrain, SweepVector from, SweepVector to, doubl
         const double index = lower ? std::ceil(grid) - 1 : std::floor(grid);
         return static_cast<int>(std::clamp(index, 0.0, static_cast<double>(kDim - 2)));
     };
-    const auto vertex = [&](int x, int z) {
+    const auto vertex = [&](int x, int z, bool drop) {
         const auto index = static_cast<std::size_t>(z) * kDim + static_cast<std::size_t>(x);
+        auto y = static_cast<float>(terrain.heightmap[index]) * kScale.height_scale;
+        if (drop)
+            y -= kWaterSurfaceDrop;
         return Vec3{
             static_cast<float>(x * kCell - kHalf),
-            static_cast<float>(terrain.heightmap[index]) * kScale.height_scale,
+            y,
             static_cast<float>(z * kCell - kHalf),
         };
+    };
+    const auto drop_cell = [&](int x, int z) {
+        if (water == nullptr)
+            return false;
+        const auto tile =
+            terrain.tilemap[static_cast<std::size_t>(z) * kDim + static_cast<std::size_t>(x)];
+        return (*water)[tile];
     };
     // A buried starting center must emerge above the landscape, not collide
     // with its underside. Recovery is vertical; subsequent sweeps use slopes.
@@ -220,10 +232,11 @@ sweep_terrain(const OdmTerrain& terrain, SweepVector from, SweepVector to, doubl
         const int z = cell_at(from.z);
         const double fx = (from.x + kHalf) / kCell - x;
         const double fz = (from.z + kHalf) / kCell - z;
-        const double a = vertex(x, z).y;
-        const double b = vertex(x + 1, z).y;
-        const double c = vertex(x + 1, z + 1).y;
-        const double d = vertex(x, z + 1).y;
+        const bool drop = drop_cell(x, z);
+        const double a = vertex(x, z, drop).y;
+        const double b = vertex(x + 1, z, drop).y;
+        const double c = vertex(x + 1, z + 1, drop).y;
+        const double d = vertex(x, z + 1, drop).y;
         const double height = fx + fz <= 1 ? a + (b - a) * fx + (d - a) * fz
                                            : c + (d - c) * (1 - fx) + (b - c) * (1 - fz);
         if (from.y <= height)
@@ -250,10 +263,11 @@ sweep_terrain(const OdmTerrain& terrain, SweepVector from, SweepVector to, doubl
     const int last_z = cell_at(hi_z);
     for (int z = cell_at(lo_z, true); z <= last_z; ++z) {
         for (int x = cell_at(lo_x, true); x <= last_x; ++x) {
-            const auto a = vertex(x, z);
-            const auto b = vertex(x + 1, z);
-            const auto c = vertex(x + 1, z + 1);
-            const auto d = vertex(x, z + 1);
+            const bool drop = drop_cell(x, z);
+            const auto a = vertex(x, z, drop);
+            const auto b = vertex(x + 1, z, drop);
+            const auto c = vertex(x + 1, z + 1, drop);
+            const auto d = vertex(x, z + 1, drop);
             triangle(a, b, d);
             triangle(b, c, d);
         }
@@ -351,8 +365,9 @@ void CollisionWorld::add_polygon(std::span<const Vec3> vertices, Vec3 normal) {
     polygons_.push_back(std::move(poly));
 }
 
-std::optional<SphereSweepHit> CollisionWorld::sweep_sphere(Vec3 from, Vec3 to, float radius,
-                                                           const OdmTerrain* terrain) const {
+std::optional<SphereSweepHit>
+CollisionWorld::sweep_sphere(Vec3 from, Vec3 to, float radius, const OdmTerrain* terrain,
+                             const std::array<bool, 256>* water) const {
     if (!finite(from) || !finite(to) || !std::isfinite(radius) || radius < 0.0f)
         return std::nullopt;
     const auto start = precise(from);
@@ -374,7 +389,7 @@ std::optional<SphereSweepHit> CollisionWorld::sweep_sphere(Vec3 from, Vec3 to, f
     }
     bool terrain_hit = false;
     if (terrain != nullptr) {
-        if (const auto hit = sweep_terrain(*terrain, start, finish, r);
+        if (const auto hit = sweep_terrain(*terrain, start, finish, r, water);
             hit && (!nearest || hit->fraction < nearest->fraction)) {
             nearest = hit;
             terrain_hit = true;

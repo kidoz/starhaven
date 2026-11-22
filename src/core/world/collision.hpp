@@ -1,6 +1,7 @@
 #ifndef STARHAVEN_CORE_WORLD_COLLISION_HPP
 #define STARHAVEN_CORE_WORLD_COLLISION_HPP
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -75,12 +76,14 @@ public:
     // no hit. Optional terrain uses the renderer's grid scale and triangle
     // split, querying only cells touched by the swept bounds. Buried centers
     // recover vertically to the surface plus radius. Terrain ends at the grid
-    // boundary; water tiles currently act as solid ground. Equal-time ties
-    // prefer polygons. This is engine policy, not original outdoor arithmetic.
+    // boundary. A water tile, attribute bit 1, is 60 world units below its
+    // heightmap sample when `water` marks that tile index. Equal-time ties
+    // prefer polygons. Slope interpolation remains engine policy.
     // No position or world state is changed by the query.
     [[nodiscard]] std::optional<SphereSweepHit>
     sweep_sphere(render::Vec3 from, render::Vec3 to, float radius,
-                 const OdmTerrain* terrain = nullptr) const;
+                 const OdmTerrain* terrain = nullptr,
+                 const std::array<bool, 256>* water = nullptr) const;
 
 private:
     std::vector<CollisionPolygon> polygons_;
@@ -92,6 +95,10 @@ private:
 
 // A surface this close to horizontal counts as floor; anything steeper is wall.
 inline constexpr float kFloorNormalY = 0.5f;
+
+// Outdoor floor query at `0x47216b`: attribute bit 1 lowers a flat or sloped
+// cell by 60. The object caller passes a clear skip flag, so the drop applies.
+inline constexpr float kWaterSurfaceDrop = 60.0f;
 
 }  // namespace starhaven::world
 

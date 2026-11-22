@@ -129,6 +129,7 @@ std::string ground_kind_of(std::string_view tile_name) {
 // through DTILE.BIN (see docs/formats/dtile.md).
 int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& terrain,
                       render::TileSet& out, std::array<std::string, 256>& grounds,
+                      std::array<bool, 256>& water_tile,
                       std::vector<MapSession::WaterTile>& water) {
     lod::LodArchive icons;
     lod::LodArchive bitmaps;
@@ -162,7 +163,8 @@ int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& t
             continue;
         }
         grounds[static_cast<std::size_t>(i)] = ground_kind_of(record->name);
-        const bool is_water = grounds[static_cast<std::size_t>(i)] == "Water";
+        const bool is_water = (record->attributes & 2U) != 0;
+        water_tile[static_cast<std::size_t>(i)] = is_water;
         // The tile set owns its textures, so decode straight into it rather
         // than copying out of the shared cache.
         std::span<const std::byte> raw;
@@ -451,8 +453,8 @@ MapSessionError load_outdoor(std::span<const std::byte> entry,
         return MapSessionError::BadMap;
     }
     out.terrain_mesh = render::build_terrain_mesh(out.terrain, {});
-    if (load_ground_tiles(data_dir, out.terrain, out.tiles, out.tile_grounds, out.water_tiles) <=
-        0) {
+    if (load_ground_tiles(data_dir, out.terrain, out.tiles, out.tile_grounds, out.water_tile,
+                          out.water_tiles) <= 0) {
         out.tiles = render::TileSet::make_placeholder();
     }
     if (extract_models(out.odm, out.models) != OdmError::None) {

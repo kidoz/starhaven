@@ -121,7 +121,8 @@ void advance_script_loot(ScriptLootState& state, double seconds, const world::Ma
         motion.resting = loot.resting;
         for (std::uint32_t tick = 0; tick < ticks; ++tick)
             advance_object_motion(motion, session.collision,
-                                  session.outdoor() ? &session.terrain : nullptr);
+                                  session.outdoor() ? &session.terrain : nullptr,
+                                  session.outdoor() ? &session.water_tile : nullptr);
         loot.position = motion.position;
         loot.velocity = motion.velocity;
         loot.resting = motion.resting;

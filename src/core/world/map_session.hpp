@@ -136,6 +136,9 @@ struct MapSession {
     // What ground each tile index is, in the footstep sounds' own words
     // ("Grass", "Snow", "Water"...); empty for indoor maps.
     std::array<std::string, 256> tile_grounds{};
+    // Tile indices whose DTILE attribute has bit 1, the water base the floor
+    // query lowers by 60. Empty indoors.
+    std::array<bool, 256> water_tile{};
 
     // The water tiles kept re-bakeable: their raw entries and the blue
     // palette run detected in each, for the rotation that makes the sea

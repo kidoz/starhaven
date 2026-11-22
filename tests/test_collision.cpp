@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -59,6 +60,38 @@ TEST_CASE("terrain sweeps stop fast falls and recover buried centers", "[collisi
     REQUIRE_FALSE(empty.sweep_sphere({0, 1000, 0}, {0, 900, 0}, -1, &terrain));
     REQUIRE_FALSE(
         empty.sweep_sphere({0, std::numeric_limits<float>::infinity(), 0}, {}, 16, &terrain));
+}
+
+TEST_CASE("a water tile sits 60 below the same heightmap sample", "[collision][terrain]") {
+    OdmTerrain terrain;
+    terrain.heightmap.fill(4);
+    constexpr int kDim = OdmTerrain::kGridDim;
+    const auto cell_of = [](float coordinate) {
+        constexpr float kCell = 512.0f;
+        constexpr float kHalf = (kDim - 1) * kCell * 0.5f;
+        return static_cast<int>(std::floor((coordinate + kHalf) / kCell));
+    };
+    const int water_cell = cell_of(0);
+    const int solid_cell = cell_of(-8000);
+    REQUIRE(water_cell != solid_cell);
+    terrain.tilemap[static_cast<std::size_t>(water_cell) * kDim +
+                    static_cast<std::size_t>(water_cell)] = 1;
+    terrain.tilemap[static_cast<std::size_t>(solid_cell) * kDim +
+                    static_cast<std::size_t>(solid_cell)] = 2;
+    std::array<bool, 256> water{};
+    water[1] = true;
+    const CollisionWorld world;
+    const auto solid = require_hit(
+        world.sweep_sphere({-8000, 1000, -8000}, {-8000, -1000, -8000}, 16, &terrain, &water));
+    const auto wet =
+        require_hit(world.sweep_sphere({0, 1000, 0}, {0, -1000, 0}, 16, &terrain, &water));
+    REQUIRE(solid.terrain);
+    REQUIRE(wet.terrain);
+    REQUIRE(solid.position.y == Catch::Approx(144));
+    REQUIRE(wet.position.y == Catch::Approx(84));
+    const auto unmarked =
+        require_hit(world.sweep_sphere({0, 1000, 0}, {0, -1000, 0}, 16, &terrain));
+    REQUIRE(unmarked.position.y == Catch::Approx(144));
 }
 
 TEST_CASE("terrain uses rendered triangles and chooses the earlier model contact",

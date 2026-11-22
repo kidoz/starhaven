@@ -3,7 +3,7 @@ title: "Map event scripts"
 summary: "Container framing, opcode semantics, and runtime joins for Might and Magic VI map scripts."
 doc_type: reference
 status: partial
-last_updated: 2026-11-22
+last_updated: 2026-11-23
 source_files:
   - src/core/world/collision.cpp
   - tests/test_collision.cpp
@@ -1590,8 +1590,10 @@ vertically to the surface plus its radius. Resting objects check current
 terrain support; no terrain pointer survives a simulation call or map change.
 This path serves both temporary effects and persistent event loot. Indoor
 objects receive no terrain. These are **StarHaven policies**: terrain ends at
-the rendered grid boundary, and water tiles currently behave as solid ground.
-Original water/material responses and precise outdoor collision remain open.
+the rendered grid boundary. A tile whose `DTILE` attribute has bit 1 is water:
+the outdoor floor query lowers that cell by 60 world units (`0x47216b`).
+Water-edge and transition tiles do not have that bit and stay on the heightmap.
+Lava and other materials remain open. Precise outdoor collision remains open.
 The player's separate bilinear height sampler is unchanged.
 
 **Runtime support is partial.** The walker emits bounded opcode-34 requests;

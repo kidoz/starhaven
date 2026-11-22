@@ -77,7 +77,8 @@ TemporaryObjectStep ScriptObjectEffects::advance(double seconds, const world::Ma
     ObjectContacts contacts{};
     contacts.decorations = decorations;
     return temporary_.advance(ticks, session.collision,
-                              session.outdoor() ? &session.terrain : nullptr, &contacts);
+                              session.outdoor() ? &session.terrain : nullptr, &contacts,
+                              session.outdoor() ? &session.water_tile : nullptr);
 }
 
 TemporaryObjectStep ScriptObjectEffects::advance(double seconds, const world::MapSession& session,
@@ -135,8 +136,9 @@ TemporaryObjectStep ScriptObjectEffects::advance(double seconds, const world::Ma
     if (party_eye)
         contacts.party =
             ObjectParty{*party_eye - render::Vec3{0, kEyeHeight, 0}, kBodyRadius, kBodyHeight};
-    auto result = temporary_.advance(ticks, session.collision,
-                                     session.outdoor() ? &session.terrain : nullptr, &contacts);
+    auto result =
+        temporary_.advance(ticks, session.collision, session.outdoor() ? &session.terrain : nullptr,
+                           &contacts, session.outdoor() ? &session.water_tile : nullptr);
     loot.random = random.state();
     result.actor_animation_fallbacks = animation_fallbacks;
     return result;
