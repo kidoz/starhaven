@@ -279,9 +279,9 @@ The audit reduces the old sections to these bounded unknowns:
   collision selection remain unverified.
   Temporary effects clear
   on successful map open/load as an explicit engine policy. Exact original
-  collision, presentation and temporary persistence remain unverified. Next
-  resolve exact character-contact parity, terrain materials, other object IDs,
-  trails and sound, preserving the resource mismatch. Original actor selection
+  collision, presentation and temporary persistence remain unverified. ID 1000
+  party contact selects the party body, not a character, and leaves hit points
+  unchanged. Next resolve terrain materials, preserving the resource mismatch. Original actor selection
   and process-wide random ordering remain open.
   Original cursor-item delivery, shared random ordering across subsystems,
   decoration picking/proximity triggers and state reindexing after descriptor changes,

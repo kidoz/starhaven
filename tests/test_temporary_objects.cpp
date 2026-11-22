@@ -1,3 +1,4 @@
+#include "game/script_object_effects.hpp"
 #include "game/temporary_objects.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -1301,6 +1302,15 @@ TEST_CASE(
     REQUIRE(hit.party_contacts == 1);
     REQUIRE(hit.actor_contacts == 0);
     REQUIRE(hit.detonations.empty());
+    REQUIRE_FALSE(event_object_party_member(static_cast<std::uint16_t>(id)).has_value());
+    std::array<Character, 4> party{};
+    for (auto& who : party) {
+        who.hit_points = 20;
+    }
+    apply_event_object_party_contact(hit, party);
+    for (const auto& who : party) {
+        REQUIRE(who.hit_points == 20);
+    }
     REQUIRE(hit.expired == 0);
     const auto& after = live.slots().front();
     const auto velocity = (before.velocity - render::Vec3{0, gravity, 0}) * (58500.0f / 65536.0f);

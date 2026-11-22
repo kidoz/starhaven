@@ -1061,12 +1061,15 @@ or detonation. Gravity, bouncing, object ID, age and the original 768-tick
 deadline remain intact. StarHaven uses the same timed wince, animation fallback,
 remaining-movement bound and actor overlap latch described below for ID 2100.
 
-ID 1000 party contact is also implemented. Party target type 4 (`0x460171`)
+ID 1000 party contact is also implemented. The search at `0x460030` tests one
+party body and writes target type 4 (`0x460171`). It does not store a
+character index, so none of the four members is selected. Target type 4
 skips actor redirection and reaches only common **58500/65536** damping of
 all velocity components (`0x4628fd..0x46291d`, `0x462c8c..0x462cbe`). These are
 `observed` branches in the indoor caller. The object keeps its heading, ID,
 clock, gravity, bounce response and original 768-tick deadline, without damage,
-actor reaction, resistance RNG, replacement or detonation. The impact-handler
+actor reaction, resistance RNG, replacement or detonation. The source-zero
+area consumer returns without writing hit points. The impact-handler
 displacement cutoff is bypassed. StarHaven uses the same party-body sweep and
 independent overlap latch as ID 2081: continued overlap does not slow it again,
 but separation and re-entry permit another contact. Actor/party order and

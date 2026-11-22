@@ -6753,6 +6753,7 @@ int main(int argc, char** argv) {
             game::advance_script_loot(script_loot, sim_dt, session);
             const auto object_step = script_object_effects.advance(
                 sim_dt, session, battle, monster_stats, script_loot, camera.position);
+            game::apply_event_object_party_contact(object_step, party);
             for (const auto id : object_step.sound_ids) {
                 if (const auto* sound = session.sounds.find(id))
                     ambient.play_once(sound->name);
