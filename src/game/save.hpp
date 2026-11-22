@@ -27,7 +27,7 @@
 
 namespace starhaven::game {
 
-inline constexpr int kSaveVersion = 7;
+inline constexpr int kSaveVersion = 8;
 inline constexpr int kOldestSaveVersion = 1;
 inline constexpr const char* kSaveMagic = "starhaven-save";
 
@@ -96,6 +96,13 @@ struct SaveState {
     std::map<int, int> npc_places;
     std::set<int> autonotes;
 
+    // Opcode 10's gate, opcode 12's picture names, and opcode 24's masks.
+    // Absent from versions 1–7, which load them clear.
+    bool world_gate = false;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> pictures;
+    std::map<std::uint32_t, std::uint32_t> group_flags;
+    std::map<std::pair<std::uint32_t, std::int32_t>, std::uint32_t> slot_flags;
+
     // What each map away from the party remembers: its opened chests,
     // its thrown doors, the actor slots whose monsters fell, and the day
     // it was left — the refill clock reads that day on return.
@@ -117,6 +124,8 @@ struct SaveState {
     std::vector<std::uint32_t> open_doors;
 };
 
+// Version 8 persists the world gate, picture names, and group flag masks.
+// Versions 1–7 remain readable.
 // Version 6 persists indoor face attributes and textures. Versions 1–5 remain readable.
 // Version 5 persists each decoration's current event. Versions 1–4 remain readable.
 // Version 4 persists generated rewards and their random/artifact state.

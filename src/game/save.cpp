@@ -316,6 +316,18 @@ std::string save_text(const SaveState& state) {
                 << item.special_bonus << "\t" << item.charges << "\n";
         }
     }
+    if (state.world_gate) {
+        out << "worldgate\t1\n";
+    }
+    for (const auto& [key, name] : state.pictures) {
+        out << "picture\t" << key.first << '\t' << key.second << '\t' << name << '\n';
+    }
+    for (const auto& [group, mask] : state.group_flags) {
+        out << "groupflag\t" << group << '\t' << mask << '\n';
+    }
+    for (const auto& [key, mask] : state.slot_flags) {
+        out << "slotflag\t" << key.first << '\t' << key.second << '\t' << mask << '\n';
+    }
     out << "end\n";
     return out.str();
 }
@@ -561,6 +573,28 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
         } else if (kind == "npcplace") {
             const int npc = next_int();
             out.npc_places[npc] = next_int();
+        } else if (kind == "worldgate") {
+            const int gate = next_int();
+            if (gate != 0 && gate != 1) {
+                return false;
+            }
+            out.world_gate = gate != 0;
+        } else if (kind == "picture") {
+            const auto group = next_number<std::uint32_t>(fields);
+            const auto slot = next_number<std::uint32_t>(fields);
+            std::string name;
+            std::getline(fields, name, '\t');
+            if (name.empty()) {
+                return false;
+            }
+            out.pictures[{group, slot}] = std::move(name);
+        } else if (kind == "groupflag") {
+            const auto group = next_number<std::uint32_t>(fields);
+            out.group_flags[group] = next_number<std::uint32_t>(fields);
+        } else if (kind == "slotflag") {
+            const auto group = next_number<std::uint32_t>(fields);
+            const auto slot = next_int();
+            out.slot_flags[{group, slot}] = next_number<std::uint32_t>(fields);
         } else if (kind == "chest") {
             out.opened_chests.push_back(next_int());
         } else if (kind == "door") {

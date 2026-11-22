@@ -1,4 +1,5 @@
 #include "game/party_event.hpp"
+#include "game/save.hpp"
 #include "game/script_coverage.hpp"
 #include "game/skills.hpp"
 
@@ -180,4 +181,23 @@ TEST_CASE("the seven command opcodes are dispatched and a truncated record stays
         const auto events = script({{1, 0, opcode, {}}});
         REQUIRE(walk_event(events, 1, state).unsupported.empty());
     }
+}
+
+TEST_CASE("world gate, pictures, and group masks survive a save", "[script-commands]") {
+    SaveState state;
+    state.map_file = "out01.odm";
+    state.party[0].name = "A";
+    state.party[1].name = "B";
+    state.party[2].name = "C";
+    state.party[3].name = "D";
+    state.world_gate = true;
+    state.pictures[{4, 42}] = "T1swBu";
+    state.group_flags[1] = 0x2000;
+    state.slot_flags[{1, 3}] = 0x20;
+    SaveState loaded;
+    REQUIRE(parse_save(save_text(state), loaded));
+    REQUIRE(loaded.world_gate);
+    REQUIRE(loaded.pictures[{4, 42}] == "T1swBu");
+    REQUIRE(loaded.group_flags[1] == 0x2000);
+    REQUIRE(loaded.slot_flags[{1, 3}] == 0x20);
 }
