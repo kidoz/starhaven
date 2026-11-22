@@ -198,6 +198,72 @@ inline constexpr std::uint8_t kOpcodeMoveNpc = 40;
 // (a speed?). Reproduce with `evt_info --launches`.
 inline constexpr std::uint8_t kOpcodeLaunch = 21;
 
+// Play one DSOUNDS id. The handler looks the id up in the 112-byte sound
+// table and starts a Miles sample; id 0 returns before the lookup. The two
+// following i32s are passed through and are not the sample selector.
+// `[id u32][param i32][param i32]`. `observed`
+inline constexpr std::uint8_t kOpcodePlaySound = 3;
+struct ScriptSound {
+    std::uint32_t id = 0;
+    std::int32_t param_a = 0;
+    std::int32_t param_b = 0;
+};
+[[nodiscard]] std::optional<ScriptSound> parse_script_sound(const ScriptStep& step);
+
+// Bind a quick spell by category. Byte 0 selects who: 0..3 that member, 4 the
+// current actor, 5 every member, and any other value a random member. Byte 1
+// is the spell id stored at character +0x157c when the current binding allows
+// the replacement. `observed`
+inline constexpr std::uint8_t kOpcodePlayReaction = 8;
+struct ScriptReaction {
+    std::uint8_t category = 0;
+    std::uint8_t sample = 0;
+};
+[[nodiscard]] std::optional<ScriptReaction> parse_script_reaction(const ScriptStep& step);
+
+// Write the in-world gate. The first byte must be 0 or the handler returns
+// without writing; the second byte becomes 0 or 1. `observed`
+inline constexpr std::uint8_t kOpcodeSetWorldGate = 10;
+
+// Assign a picture name to one slot of a group. The name is a C string and
+// must end inside the record. `[group u32][slot u32][name]`. `observed`
+inline constexpr std::uint8_t kOpcodeSetPicture = 12;
+struct ScriptPicture {
+    std::uint32_t group = 0;
+    std::uint32_t slot = 0;
+    std::string name;
+};
+[[nodiscard]] std::optional<ScriptPicture> parse_script_picture(const ScriptStep& step);
+
+// Clear the current dialogue choices, then speak to the NPC id. `observed`
+inline constexpr std::uint8_t kOpcodeSpeakNpc = 22;
+[[nodiscard]] std::optional<std::uint32_t> parse_script_npc(const ScriptStep& step);
+
+// Set or clear a flag mask. A negative slot applies the mask to the whole
+// group; a nonnegative slot names one entry. `[group u32][slot i32][mask u32]
+// [set u8]`. `observed`
+inline constexpr std::uint8_t kOpcodeSetGroupFlags = 24;
+struct ScriptGroupFlags {
+    std::uint32_t group = 0;
+    std::int32_t slot = -1;
+    std::uint32_t mask = 0;
+    bool set = false;
+};
+[[nodiscard]] std::optional<ScriptGroupFlags> parse_script_group_flags(const ScriptStep& step);
+
+// Compare one skill byte and, on success, jump to a sequence of this event.
+// The byte's low six bits are the points. Selector 0 ignores rank, 1 requires
+// bit 0x40, and 2 requires bit 0x80. `[skill u8][selector u8][points u32]
+// [sequence u8]`. `observed`
+inline constexpr std::uint8_t kOpcodeCheckSkill = 43;
+struct ScriptSkillCheck {
+    std::uint8_t skill = 0;
+    std::uint8_t selector = 0;
+    std::uint32_t points = 0;
+    std::uint8_t sequence = 0;
+};
+[[nodiscard]] std::optional<ScriptSkillCheck> parse_script_skill_check(const ScriptStep& step);
+
 // The variable types whose meaning is established. A quest bit's value is
 // the bit's number in `Quests.txt` (1..376 of 512 used); an item's is an
 // `ITEMS.TXT` id (never past 578 across 641 uses); gold's is an amount.

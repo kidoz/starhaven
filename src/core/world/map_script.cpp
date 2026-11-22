@@ -70,6 +70,82 @@ std::optional<FaceChange> parse_face_bits(const ScriptStep& step) {
     return change;
 }
 
+std::optional<ScriptSound> parse_script_sound(const ScriptStep& step) {
+    if (step.opcode != kOpcodePlaySound || step.arguments.size() < 12) {
+        return std::nullopt;
+    }
+    io::ByteReader reader(std::as_bytes(std::span(step.arguments)));
+    ScriptSound sound;
+    sound.id = reader.read_u32_le();
+    sound.param_a = reader.read_i32_le();
+    sound.param_b = reader.read_i32_le();
+    return sound;
+}
+
+std::optional<ScriptReaction> parse_script_reaction(const ScriptStep& step) {
+    if (step.opcode != kOpcodePlayReaction || step.arguments.size() < 2) {
+        return std::nullopt;
+    }
+    return ScriptReaction{step.arguments[0], step.arguments[1]};
+}
+
+std::optional<ScriptPicture> parse_script_picture(const ScriptStep& step) {
+    if (step.opcode != kOpcodeSetPicture || step.arguments.size() < 9) {
+        return std::nullopt;
+    }
+    io::ByteReader reader(std::as_bytes(std::span(step.arguments)));
+    ScriptPicture picture;
+    picture.group = reader.read_u32_le();
+    picture.slot = reader.read_u32_le();
+    for (std::size_t i = 8; i < step.arguments.size(); ++i) {
+        const auto byte = step.arguments[i];
+        if (byte == 0) {
+            return picture;
+        }
+        // Save records are single tab-separated lines, so a name that cannot
+        // sit in one stays unapplied.
+        if (byte < 32 || byte > 126 || picture.name.size() >= 32) {
+            return std::nullopt;
+        }
+        picture.name.push_back(static_cast<char>(byte));
+    }
+    return std::nullopt;
+}
+
+std::optional<std::uint32_t> parse_script_npc(const ScriptStep& step) {
+    if (step.opcode != kOpcodeSpeakNpc || step.arguments.size() < 4) {
+        return std::nullopt;
+    }
+    io::ByteReader reader(std::as_bytes(std::span(step.arguments)));
+    return reader.read_u32_le();
+}
+
+std::optional<ScriptGroupFlags> parse_script_group_flags(const ScriptStep& step) {
+    if (step.opcode != kOpcodeSetGroupFlags || step.arguments.size() < 13) {
+        return std::nullopt;
+    }
+    io::ByteReader reader(std::as_bytes(std::span(step.arguments)));
+    ScriptGroupFlags flags;
+    flags.group = reader.read_u32_le();
+    flags.slot = reader.read_i32_le();
+    flags.mask = reader.read_u32_le();
+    flags.set = reader.read_u8() != 0;
+    return flags;
+}
+
+std::optional<ScriptSkillCheck> parse_script_skill_check(const ScriptStep& step) {
+    if (step.opcode != kOpcodeCheckSkill || step.arguments.size() < 7) {
+        return std::nullopt;
+    }
+    io::ByteReader reader(std::as_bytes(std::span(step.arguments)));
+    ScriptSkillCheck check;
+    check.skill = reader.read_u8();
+    check.selector = reader.read_u8();
+    check.points = reader.read_u32_le();
+    check.sequence = reader.read_u8();
+    return check;
+}
+
 std::optional<std::uint32_t> parse_decoration_event(const ScriptStep& step) {
     if (step.opcode != kOpcodeSetDecorationEvent || step.arguments.size() < 4) {
         return std::nullopt;

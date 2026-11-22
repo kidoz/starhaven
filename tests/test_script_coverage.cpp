@@ -109,11 +109,11 @@ TEST_CASE("audit counts every record while deduplicating scripts and scoped even
     REQUIRE(coverage.scripts[0].name == "A.EvT");
     REQUIRE(coverage.events == 4);
     REQUIRE(coverage.counts.records == 14);
-    REQUIRE(coverage.counts.dispatched == 6);
+    REQUIRE(coverage.counts.dispatched == 10);
     REQUIRE(coverage.counts.metadata == 2);
-    REQUIRE(coverage.counts.unsupported == 6);
-    REQUIRE(coverage.counts.original_handler_gaps == 4);
-    REQUIRE(coverage.counts.short_arguments == 2);
+    REQUIRE(coverage.counts.unsupported == 2);
+    REQUIRE(coverage.counts.original_handler_gaps == 0);
+    REQUIRE(coverage.counts.short_arguments == 6);
     REQUIRE(coverage.opcodes.at(3).scripts.size() == 2);
     REQUIRE(coverage.opcodes.at(3).events.size() == 2);
     REQUIRE(coverage.opcodes.at(3).argument_sizes.at(4) == 4);
@@ -129,8 +129,8 @@ TEST_CASE("audit counts every record while deduplicating scripts and scoped even
     write_script_coverage(audit_script_coverage(archive({{"A.EvT", bytes}, {"b.evt", bytes}})),
                           second);
     REQUIRE(first.str() == second.str());
-    REQUIRE(first.str().find("SUMMARY\t1\t2\t2\t4\t14\t6\t2\t6\t2\t4\n") != std::string::npos);
-    REQUIRE(first.str().find("LOCATION\tA.EvT\t8\t1\t2\t3\t4\tunsupported\tdoor,quest_bit\n") !=
+    REQUIRE(first.str().find("SUMMARY\t1\t2\t2\t4\t14\t10\t2\t2\t6\t0\n") != std::string::npos);
+    REQUIRE(first.str().find("LOCATION\tA.EvT\t8\t1\t2\t3\t4\tshort_arguments\tdoor,quest_bit\n") !=
             std::string::npos);
 }
 

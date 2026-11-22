@@ -16,6 +16,20 @@ ScriptOpcodeCoverage script_opcode_coverage(std::uint8_t opcode) {
         return {"End", Handled, 0};
     case kOpcodeEnter:
         return {"Enter", Handled, 4};
+    case kOpcodePlaySound:
+        return {"PlaySound", Handled, 12};
+    case kOpcodePlayReaction:
+        return {"SetQuickSpell", Handled, 2};
+    case kOpcodeSetWorldGate:
+        return {"SetWorldGate", Handled, 2};
+    case kOpcodeSetPicture:
+        return {"SetPicture", Handled, 9};
+    case kOpcodeSpeakNpc:
+        return {"SpeakNpc", Handled, 4};
+    case kOpcodeSetGroupFlags:
+        return {"SetGroupFlags", Handled, 13};
+    case kOpcodeCheckSkill:
+        return {"CheckSkill", Handled, 7};
     case kOpcodeHeader:
         return {"Header", Metadata, 0};
     case kOpcodeTitle:

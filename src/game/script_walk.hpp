@@ -76,6 +76,27 @@ struct WalkState {
     std::map<std::pair<int, int>, int> npc_topics;
     std::map<int, int> npc_places;
 
+    // The acting member's thirty-one packed skill bytes, and which member
+    // that is. Opcode 43 reads the points in the low six bits. Opcode 8's
+    // category 4 uses the member. Callers that have no party leave both zero.
+    std::array<int, 31> skills{};
+    int actor = 0;
+    // Each member's bound quick spell, the word at character +0x157c.
+    // Zero means unbound. Opcode 8 reads the current value before replacing it.
+    std::array<int, 4> quick_spells{};
+
+    // Opcode 10's in-world gate. Nonzero is what the original stores when
+    // the second argument byte is nonzero.
+    bool world_gate = false;
+
+    // Opcode 12 picture names, keyed by group and slot.
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> pictures;
+
+    // Opcode 24 masks. A negative slot updates the group; a specific slot
+    // keeps its own mask.
+    std::map<std::uint32_t, std::uint32_t> group_flags;
+    std::map<std::pair<std::uint32_t, std::int32_t>, std::uint32_t> slot_flags;
+
     // What the random-jump opcode rolls with: a small xorshift state the
     // walker advances on each roll, so a test can pin the dice.
     std::uint32_t luck = 0x9E3779B9u;
@@ -134,6 +155,20 @@ struct WalkOutcome {
     };
     std::vector<ObjectSpawn> object_spawns;
 
+    // Opcode 3 sounds, opcode 8 quick-spell bindings, opcode 12 pictures, and
+    // opcode 24 flag updates, in execution order. Sound id 0 plays nothing.
+    std::vector<world::ScriptSound> sounds;
+    struct QuickSpell {
+        int member = 0;
+        int spell = 0;
+    };
+    std::vector<QuickSpell> quick_spells;
+    std::vector<world::ScriptPicture> pictures;
+    std::vector<world::ScriptGroupFlags> group_flags;
+    std::optional<int> speak_npc;
+    bool dialogue_reset = false;
+    bool world_gate_changed = false;
+
     // A question the event stopped at: string indices for the prompt and
     // the two spellings of the accepted answer, the step a match jumps to,
     // and the one a miss falls through to. The caller collects the typing
@@ -183,7 +218,9 @@ struct WalkOutcome {
                building != 0 || chest >= 0 || travel.has_value() || !retextures.empty() ||
                !faces.empty() || !decorations.empty() || !failed_decorations.empty() ||
                !generated_items.empty() || !failed_items.empty() || !doors.empty() ||
-               !summons.empty() || !launches.empty() || !object_spawns.empty() || ask.has_value() ||
+               !summons.empty() || !launches.empty() || !object_spawns.empty() || !sounds.empty() ||
+               !quick_spells.empty() || !pictures.empty() || !group_flags.empty() ||
+               speak_npc.has_value() || dialogue_reset || world_gate_changed || ask.has_value() ||
                message.has_value() || !harms.empty() || gold_found != 0 || healed_hp != 0 ||
                healed_sp != 0 ||
                std::any_of(stat_gains.begin(), stat_gains.end(), [](int g) { return g != 0; }) ||
@@ -239,6 +276,39 @@ walk_event(const world::MapScript& script, std::uint16_t id, WalkState& state, i
             }
         }
         return steps.size();
+    };
+    // The same xorshift the random-jump opcode uses. Opcode 8's unspecified
+    // category picks a member with it. The original draws from its own
+    // generator; sharing this one keeps a test able to pin the choice.
+    const auto roll_member = [&state] {
+        state.luck ^= state.luck << 13;
+        state.luck ^= state.luck >> 17;
+        state.luck ^= state.luck << 5;
+        return static_cast<int>(state.luck % 4);
+    };
+    // The quick-spell switch at 0x488ffc, indexed by the current spell minus 2.
+    // Kind 2 always stores the new id. Kind 1 leaves the binding alone. Kind 0
+    // stores it only for spell ids 34, 35 and 36. A binding outside 2..99 is
+    // empty, so the write happens. `observed`
+    const auto replace_quick_spell = [](int current, int incoming) {
+        if (current < 2 || current > 99) {
+            return true;
+        }
+        const int index = current - 2;
+        if (index == 10 || index == 96 || index == 97) {
+            return false;
+        }
+        if (index <= 5 || index == 7 || index == 8 || index == 9) {
+            return incoming == 34 || incoming == 35 || incoming == 36;
+        }
+        return true;
+    };
+    const auto apply_mask = [](std::uint32_t& bits, std::uint32_t mask, bool set) {
+        if (set) {
+            bits |= mask;
+        } else {
+            bits &= ~mask;
+        }
     };
 
     std::size_t at = 0;
@@ -648,6 +718,82 @@ walk_event(const world::MapScript& script, std::uint16_t id, WalkState& state, i
             break;
         case world::kOpcodeHeader:
             break;  // metadata rather than an executable instruction
+        case world::kOpcodePlaySound:
+            if (const auto sound = world::parse_script_sound(step); sound && sound->id != 0) {
+                out.sounds.push_back(*sound);
+            }
+            break;
+        case world::kOpcodePlayReaction:
+            if (const auto reaction = world::parse_script_reaction(step)) {
+                std::array<int, 4> members{};
+                std::size_t count = 0;
+                if (reaction->category <= 3) {
+                    members[count++] = reaction->category;
+                } else if (reaction->category == 4) {
+                    members[count++] = std::clamp(state.actor, 0, 3);
+                } else if (reaction->category == 5) {
+                    count = members.size();
+                    for (int member = 0; member < 4; ++member) {
+                        members[static_cast<std::size_t>(member)] = member;
+                    }
+                } else {
+                    members[count++] = roll_member();
+                }
+                for (std::size_t i = 0; i < count; ++i) {
+                    const int member = members[i];
+                    const int spell = reaction->sample;
+                    if (!replace_quick_spell(state.quick_spells[static_cast<std::size_t>(member)],
+                                             spell)) {
+                        continue;
+                    }
+                    state.quick_spells[static_cast<std::size_t>(member)] = spell;
+                    out.quick_spells.push_back({member, spell});
+                }
+            }
+            break;
+        case world::kOpcodeSetWorldGate:
+            if (a.size() >= 2 && a[0] == 0) {
+                state.world_gate = a[1] != 0;
+                out.world_gate_changed = true;
+            }
+            break;
+        case world::kOpcodeSetPicture:
+            if (const auto picture = world::parse_script_picture(step);
+                picture && !picture->name.empty()) {
+                state.pictures[{picture->group, picture->slot}] = picture->name;
+                out.pictures.push_back(*picture);
+            }
+            break;
+        case world::kOpcodeSpeakNpc:
+            if (const auto npc = world::parse_script_npc(step)) {
+                out.dialogue_reset = true;
+                out.speak_npc = static_cast<int>(*npc);
+            }
+            break;
+        case world::kOpcodeSetGroupFlags:
+            if (const auto flags = world::parse_script_group_flags(step)) {
+                if (flags->slot < 0) {
+                    apply_mask(state.group_flags[flags->group], flags->mask, flags->set);
+                } else {
+                    apply_mask(state.slot_flags[{flags->group, flags->slot}], flags->mask,
+                               flags->set);
+                }
+                out.group_flags.push_back(*flags);
+            }
+            break;
+        case world::kOpcodeCheckSkill:
+            if (const auto check = world::parse_script_skill_check(step)) {
+                const int packed =
+                    check->skill < state.skills.size() ? state.skills[check->skill] : 0;
+                const auto points = static_cast<std::uint32_t>(packed & 0x3f);
+                const bool rank = check->selector == 0 ||
+                                  (check->selector == 1 && (packed & 0x40) != 0) ||
+                                  (check->selector == 2 && (packed & 0x80) != 0);
+                if (rank && points >= check->points) {
+                    at = step_at(check->sequence);
+                }
+            }
+            break;
         default:
             out.unsupported.emplace_back(step.sequence, step.opcode);
             break;
