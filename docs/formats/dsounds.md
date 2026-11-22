@@ -163,6 +163,13 @@ an archive-prefix fallback. See the evidence and implementation scope in the
 Reproduce the installed join and lifecycle check with
 `evt_info --object-1050-sound`.
 
+ID 2100 reaches the same lookup on its 2101 replacement, while actor deflection
+returns before requesting sound. `observed` Geometry, party, decoration and
+timed-expiry transitions therefore also request absent ID 1. Reproduce the
+controlled actor-then-floor, party and decoration checks with
+`evt_info --object-2100-sound`; the lifecycle specification above details the
+remaining mixing and collision limits.
+
 ## Invalid-input behavior
 
 The parser rejects, deterministically and without reading out of bounds:

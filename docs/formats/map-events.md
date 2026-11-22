@@ -1177,7 +1177,7 @@ and replacement lifetimes. Synthetic tests cover all transition causes, flag
 gating, batching and both live adapters. A modified table that supplies ID 1
 uses the existing single-voice one-shot player; original positional attenuation,
 channel allocation and simultaneous audible impacts are not implemented by
-this slice. Other object families' sound paths remain unverified.
+this slice. Sound paths beyond IDs 1050 and 2100 remain unverified.
 
 **ID 1050/1051 particle trails are implemented.** During flight, 1050 emits
 ordinary points using its descriptor RGB, including at zero launch speed.
@@ -1347,6 +1347,29 @@ replacement deadlines and particle expiry. `evt_info --object-2100-decorations`
 checks D01 event 47's three objects against a controlled blocking decoration,
 with hidden-placement controls and the complete 48-tick replacement lifetime.
 Original sector/tile selection, integer rounding and visual parity remain open.
+
+**ID 2100 sound routing is implemented.** Actor target type 3 returns at
+`0x45c984..0x45c995` before replacement, particles or the impact sound request.
+Other targets transition to 2101; both particle-flag branches at
+`0x45ca6d..0x45ca84` reach the shared sound tail through `0x45d5e3` or
+`0x45d5c7`. These are `observed` branches. The opcode-34 zero spell field
+therefore requests **sound ID 1**, using the same table lookup documented for
+1050 above. The installed table lacks ID 1, implying silent impacts; original
+audio output was not recorded. Do not substitute a spell sound based on the
+object's appearance.
+
+The engine requests that ID once per successful geometry, party, decoration or
+timed-expiry transition. Actor deflection alone produces no request. Under the
+existing remaining-movement policy, an actor deflection followed by party or
+decoration impact in one tick produces exactly one request at replacement.
+Pause, far removal, disabled impact handling, final 2101 expiry and map clearing
+produce none. Particle flags do not gate sound, and gameplay RNG is unchanged.
+Both live adapters forward the requests through the existing main-loop lookup.
+`evt_info --object-2100-sound` checks D01's three objects in controlled
+actor-then-floor, party and decoration scenes, with a positive sound-table
+loading control and an absent ID-1 join. Synthetic cases also cover batching,
+cutoff, flag gates, timed expiry and both same-tick contact sequences. Original
+positional mixing, audible channel behavior and collision parity remain open.
 
 ID 2100/2101's colored trails and impact burst are implemented. Both
 installed descriptors provide **RGB 255, 255, 0**. Moving 2100 uses the ordinary

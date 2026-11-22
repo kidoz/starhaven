@@ -70,6 +70,7 @@ void print_usage(const char* argv0) {
               << "  --object-1000-party verify D18 party slowing and ordinary expiry\n"
               << "  --object-2100-decorations verify D01 decoration impacts and trails\n"
               << "  --object-1050-decorations verify D18 decoration impacts and trails\n"
+              << "  --object-2100-sound verify actor deflection and impact sound lookup\n"
               << "  --object-1050-sound verify event impact sound lookup and installed silence\n"
               << "  --object-1050-trail [PPM] verify D18 flight, burst and replacement trails\n"
               << "  --object-1000-trail [PPM] verify D18 colored points and trail expiry\n"
@@ -542,8 +543,8 @@ int do_object_reaction(const std::filesystem::path& data_dir, std::uint16_t id =
     const std::size_t expected_actors = party_target ? 0 : count;
     ok = hit.actor_contacts == expected_actors && hit.actor_redirects == expected_actors &&
          hit.party_contacts == (party_target ? count : 0) && hit.actor_animation_fallbacks == 0 &&
-         hit.detonations.empty() && hit.trail_emitted == 0 && hit.expired == 0 &&
-         sprites.size() == count && control_sprites.size() == count &&
+         hit.detonations.empty() && hit.sound_ids.empty() && hit.trail_emitted == 0 &&
+         hit.expired == 0 && sprites.size() == count && control_sprites.size() == count &&
          battle.animation_of(0) ==
              (party_target ? world::MonsterAnimation::Stand : world::MonsterAnimation::Wince) &&
          ok;
@@ -568,6 +569,9 @@ int do_object_reaction(const std::filesystem::path& data_dir, std::uint16_t id =
     const render::Vec3 distant{1000000, 0, 1000000};
     std::size_t drawable = 0;
     std::size_t detonations = 0;
+    std::size_t sound_requests = 0;
+    if (id == 2100)
+        ok = session.sounds.find(10051) != nullptr && session.sounds.find(1) == nullptr && ok;
     std::size_t later_party_contacts = 0;
     std::size_t bounces = 0;
     std::size_t zero_scale = 0;
@@ -585,6 +589,10 @@ int do_object_reaction(const std::filesystem::path& data_dir, std::uint16_t id =
         const auto step = live.advance(1.0 / game::kObjectTicksPerSecond, session, battle, monsters,
                                        loot, party_eye);
         detonations += step.detonations.size();
+        sound_requests += step.sound_ids.size();
+        ok = step.sound_ids.size() == (id == 2100 ? step.detonations.size() : 0U) && ok;
+        for (const auto sound_id : step.sound_ids)
+            ok = sound_id == 1 && session.sounds.find(sound_id) == nullptr && ok;
         expired += step.expired;
         if (id == 2100 && detonations == 0)
             ok = step.trail_emitted == ((tick + 2) % 4 == 0 ? count : 0U) && ok;
@@ -632,8 +640,9 @@ int do_object_reaction(const std::filesystem::path& data_dir, std::uint16_t id =
               << " redirects=" << hit.actor_redirects
               << " hurt_ticks=" << (party_target ? 0U : hurt_ticks)
               << " drawable_hurt_samples=" << drawable << " later_impacts=" << detonations
-              << " expired=" << expired << " bounces=" << bounces
-              << " zero_scale_samples=" << zero_scale
+              << " sound_requests=" << sound_requests
+              << " actor_sound_requests=" << hit.sound_ids.size() << " expired=" << expired
+              << " bounces=" << bounces << " zero_scale_samples=" << zero_scale
               << " controlled_body_and_floor=1 other_event_outcomes=excluded\n";
     return ok ? 0 : 1;
 }
@@ -943,8 +952,7 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
     bool ok = flight->flags == (fireball ? 0x174 : 0x154) && impact->flags == 0x13c &&
               impact->lifetime == 48;
     // A known spell sound proves the table loaded; event ID 1 must still be absent.
-    if (fireball)
-        ok = session.sounds.find(10051) != nullptr && session.sounds.find(1) == nullptr && ok;
+    ok = session.sounds.find(10051) != nullptr && session.sounds.find(1) == nullptr && ok;
     const std::string tag =
         "OBJECT_" + std::to_string(id) + (decoration_contact ? "_DECORATIONS" : "_TRAIL");
     if (decoration_contact) {
@@ -1019,8 +1027,7 @@ int do_object_impact_trail(const std::filesystem::path& data_dir, const std::str
                          particle.color.g == flight->trail_green &&
                          particle.color.b == flight->trail_blue && passed;
         }
-        passed =
-            warmup.sound_ids.empty() && hit.sound_ids.size() == (fireball ? count : 0U) && passed;
+        passed = warmup.sound_ids.empty() && hit.sound_ids.size() == count && passed;
         for (const auto sound_id : hit.sound_ids) {
             ++sound_requests;
             // The installed opcode-34 spell field is zero, requesting absent ID 1.
@@ -1451,7 +1458,10 @@ int do_object_contacts(const std::filesystem::path& data_dir, std::uint16_t obje
     const auto& group = session.sprite_frames.frames()[replacement->sprite_frame_index].group_name;
     session.kind = world::MapKind::Indoor;
     session.collision = {};
-    bool ok = true;
+    const bool sound_routed = object_id == 1050 || object_id == 2100;
+    bool ok = !sound_routed ||
+              (session.sounds.find(10051) != nullptr && session.sounds.find(1) == nullptr);
+    std::size_t sound_requests = 0;
     std::size_t actor_contacts = 0;
     std::size_t party_contacts = 0;
     std::size_t removed = 0;
@@ -1484,6 +1494,10 @@ int do_object_contacts(const std::filesystem::path& data_dir, std::uint16_t obje
                  created.created == per_request && created.dropped == 0 && ok;
             const auto hit = live.advance(1.0 / game::kObjectTicksPerSecond, session, battle,
                                           monsters, loot, eye);
+            sound_requests += hit.sound_ids.size();
+            ok = hit.sound_ids.size() == (sound_routed ? created.created : 0U) && ok;
+            for (const auto sound_id : hit.sound_ids)
+                ok = sound_id == 1 && session.sounds.find(sound_id) == nullptr && ok;
             actor_contacts += hit.actor_contacts;
             party_contacts += hit.party_contacts;
             ok = hit.actor_contacts == (party_target ? 0U : created.created) &&
@@ -1520,7 +1534,7 @@ int do_object_contacts(const std::filesystem::path& data_dir, std::uint16_t obje
                     ok = step.trail_emitted == (emits ? created.created : 0U) && ok;
                 }
                 ok = step.actor_contacts == 0 && step.party_contacts == 0 &&
-                     step.detonations.empty() &&
+                     step.detonations.empty() && step.sound_ids.empty() &&
                      step.expired == (age + 1 == replacement->lifetime ? created.created : 0U) &&
                      ok;
             }
@@ -1533,7 +1547,8 @@ int do_object_contacts(const std::filesystem::path& data_dir, std::uint16_t obje
     std::cout << label << (ok ? "PASS" : "FAIL") << " object=" << object_id
               << " replacement=" << object_id + 1 << " actor_contacts=" << actor_contacts
               << " party_contacts=" << party_contacts << " removed=" << removed
-              << " drawable_samples=" << drawable << " lifetime=" << replacement->lifetime
+              << " sound_requests=" << sound_requests << " drawable_samples=" << drawable
+              << " lifetime=" << replacement->lifetime
               << " controlled_overlap=1 map_geometry=excluded companion_effects=excluded"
               << " event_entry=" << entry_label << '\n';
     return ok ? 0 : 1;
@@ -4600,6 +4615,19 @@ int main(int argc, char** argv) {
     const std::string stem = argv[1];
     if (stem == "--object-2100-decorations")
         return do_object_impact_trail(*install / "data", "", true, 2100);
+    if (stem == "--object-2100-sound") {
+        if (argc != 2) {
+            print_usage(argv[0]);
+            return 2;
+        }
+        const auto actor = do_object_reaction(*install / "data");
+        const auto party = do_object_contacts(*install / "data", 2100);
+        const auto decoration = do_object_impact_trail(*install / "data", "", true, 2100);
+        const bool ok = actor == 0 && party == 0 && decoration == 0;
+        std::cout << "OBJECT_2100_SOUND " << (ok ? "PASS" : "FAIL")
+                  << " cases=actor_then_floor,party,decoration\n";
+        return ok ? 0 : 1;
+    }
     if (stem == "--object-1050-sound") {
         if (argc != 2) {
             print_usage(argv[0]);

@@ -191,10 +191,14 @@ behavior check. A handler that merely consumes a record is not completion.
    entry-path probe, including pickup and save/map return.
    IDs 1000, 1050/1051, 2081, 2100/2101 and 8080/8081 now have colored point trails,
    including the 1050/2100 impact bursts and the 8080 no-burst transition.
-   Decoration responses now cover all six supported temporary families. Next
-   resolve the remaining sound paths, other trails and other types. ID 1050 now
-   requests sound ID 1 through the original zero-spell lookup; its absence from
-   the shipped sound table makes these event impacts silent. Keep
+   Decoration responses now cover all six supported temporary families.
+   A 2026-11-22 census of all 45 complete opcode-34 records finds only IDs 1,
+   1000, 1050, 2081, 2100, 4070, and 8080, plus ID 36. ID 36 has no descriptor
+   and stays a spawn error. The ten short records carry no object id.
+   Remaining sound paths and other trails are still open. IDs 1050 and
+   2100 now request sound ID 1 through the original zero-spell lookup on
+   replacement; its absence makes shipped impacts silent. ID 2100 actor
+   deflection bypasses the sound request. Keep
    the absent descriptor ID 36 in ZNWC visible. Opcode 23 already changes passage collision.
    Opcode 43 now checks the acting member's skill byte and jumps. Opcode 10
    stores the in-world gate. The UI those original readers adjust is still open.
@@ -423,6 +427,13 @@ visible rendering; all three cases retain flight points until their expiry.
 The optional PPM captures the point renderer. This does not prove natural
 activation or original collision/visual parity; see the
 [temporary-object specification](../formats/map-events.md#temporary-object-lifecycle).
+
+`evt_info --object-2100-sound` checks D01's three objects against controlled
+actors, a later floor, party and decorations. Actor deflections request no
+impact sound; each later 2101 transition requests absent sound ID 1 once.
+The probe preserves replacement deadlines, particles and gameplay RNG, while
+synthetic cases also check same-tick actor/party and actor/decoration ordering.
+Original audible mixing and natural encounter placement remain unverified.
 
 `evt_info --object-1050-sound` checks ID 1050's sound requests alongside the
 D18 decoration-impact and particle lifecycle. Each transition requests ID 1;
