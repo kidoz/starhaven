@@ -1311,7 +1311,7 @@ TEST_CASE("live impact decoration contacts follow opcode 13 visibility and descr
     const auto first = advance(1.0 / 128);
     REQUIRE(first.decoration_contacts == (collides ? 1U : 0U));
     REQUIRE(first.detonations.size() == (collides && id != 8080 ? 1U : 0U));
-    REQUIRE(first.sound_ids == std::vector<std::uint32_t>(collides && id == 1050 ? 1U : 0U, 1));
+    REQUIRE(first.sound_ids == std::vector<std::uint32_t>(collides && id != 8080 ? 1U : 0U, 1));
     REQUIRE(advance(1.0 / 128).decoration_contacts == 0);
     REQUIRE(loot.random == 123);
     live.clear();
@@ -1325,7 +1325,7 @@ TEST_CASE("live impact decoration contacts follow opcode 13 visibility and descr
     const auto hit = advance(1.0 / 128);
     REQUIRE(hit.decoration_contacts == 1);
     REQUIRE(hit.actor_contacts == 0);
-    REQUIRE(hit.sound_ids == std::vector<std::uint32_t>(id == 1050 ? 1U : 0U, 1));
+    REQUIRE(hit.sound_ids == std::vector<std::uint32_t>(id != 8080 ? 1U : 0U, 1));
     REQUIRE(loot.random == 123);
     if (id == 8080) {
         REQUIRE(hit.expired == 1);

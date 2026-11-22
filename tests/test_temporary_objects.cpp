@@ -131,6 +131,10 @@ TEST_CASE("temporary spawn failures leave state and random untouched", "[tempora
     auto req = request(1);
     REQUIRE(live.spawn(req, resources.objects, resources.frames, random).error ==
             TemporarySpawnError::UnsupportedId);
+    // ZNWC event 65 requests descriptor-less ID 36. It must not become an object.
+    req = request(36);
+    REQUIRE(live.spawn(req, resources.objects, resources.frames, random).error ==
+            TemporarySpawnError::UnsupportedId);
     req = request(1050);
     resources.objects[3].object_id = 0;
     REQUIRE(live.spawn(req, resources.objects, resources.frames, random).error ==
@@ -1195,6 +1199,7 @@ TEST_CASE("distant 2100 character contact removes before reaction or detonation"
     REQUIRE(reactions == 0);
     REQUIRE(step.expired == 1);
     REQUIRE(step.detonations.empty());
+    REQUIRE(step.sound_ids.empty());
 }
 
 TEST_CASE("2100 party contact replaces once and respects earlier contacts", "[temporary-objects]") {
@@ -1249,6 +1254,7 @@ TEST_CASE("2100 party contact replaces once and respects earlier contacts", "[te
     REQUIRE(resistance_calls == 0);
     REQUIRE(hit.expired == 0);
     REQUIRE(hit.detonations.size() == 1);
+    REQUIRE(hit.sound_ids == std::vector<std::uint32_t>{1});
     REQUIRE(hit.detonations.front().radius == 512);
     REQUIRE(live.slots().front().definition.id == 2101);
     REQUIRE(live.slots().front().age == 0);
@@ -1259,6 +1265,7 @@ TEST_CASE("2100 party contact replaces once and respects earlier contacts", "[te
     REQUIRE(rest.party_contacts == 0);
     REQUIRE(rest.actor_contacts == 0);
     REQUIRE(rest.detonations.empty());
+    REQUIRE(rest.sound_ids.empty());
     REQUIRE(rest.expired == 0);
     REQUIRE(render::length(live.slots().front().position - position) == 0);
     REQUIRE(live.advance(1, collision, nullptr, &contacts).expired == 1);
@@ -1863,6 +1870,7 @@ TEST_CASE("2100 actor contact keeps ordinary emission without an impact burst",
     REQUIRE(hit.actor_contacts == 1);
     REQUIRE(hit.actor_redirects == 1);
     REQUIRE(hit.detonations.empty());
+    REQUIRE(hit.sound_ids.empty());
     REQUIRE(hit.trail_emitted == 1);
     REQUIRE(live.slots().front().definition.id == 2100);
     REQUIRE(live.slots().front().age == 4);
@@ -2347,6 +2355,7 @@ TEST_CASE("1050 and 2100 decoration impact requires its flag and applies the dis
     REQUIRE(hit.decoration_contacts == (far ? 1U : 0U));
     REQUIRE(hit.expired == (far ? 1U : 0U));
     REQUIRE(hit.detonations.empty());
+    REQUIRE(hit.sound_ids.empty());
     REQUIRE(hit.trail_emitted == 0);
     REQUIRE(live.slots().front().definition.id == id);
 }
@@ -2376,6 +2385,7 @@ TEST_CASE("2100 can deflect from an actor then impact a decoration in one tick",
     REQUIRE(reactions == 1);
     REQUIRE(hit.decoration_contacts == 1);
     REQUIRE(hit.detonations.size() == 1);
+    REQUIRE(hit.sound_ids == std::vector<std::uint32_t>{1});
     REQUIRE(hit.trail_emitted >= 5);
     REQUIRE(hit.trail_emitted <= 10);
     REQUIRE(live.slots().front().definition.id == 2101);
@@ -2387,6 +2397,7 @@ TEST_CASE("2100 can deflect from an actor then impact a decoration in one tick",
     REQUIRE(next.actor_contacts == 0);
     REQUIRE(next.decoration_contacts == 0);
     REQUIRE(next.detonations.empty());
+    REQUIRE(next.sound_ids.empty());
     REQUIRE(next.trail_emitted == 0);
 }
 
@@ -2561,24 +2572,27 @@ TEST_CASE("8080 chooses decoration removal against actor resistance and geometry
     REQUIRE(hit.trail_emitted == 0);
 }
 
-TEST_CASE("1050 requests the event sound once per transition, independently of particles",
+TEST_CASE("1050 and 2100 request the event sound once per transition, independently of particles",
           "[temporary-objects]") {
+    const auto id = GENERATE(1050U, 2100U);
+    CAPTURE(id);
     const bool impact_enabled = GENERATE(false, true);
     const bool particles = GENERATE(false, true);
     Resources resources;
-    resources.objects[2].lifetime = 3;
+    auto& flight = *std::ranges::find(resources.objects, id, &world::ObjectDescriptor::object_id);
+    flight.lifetime = 3;
     if (!impact_enabled)
-        resources.objects[2].flags &= ~0x40U;
+        flight.flags &= ~0x40U;
     if (!particles)
-        resources.objects[2].flags &= ~0x700U;
-    auto req = request(1050);
+        flight.flags &= ~0x700U;
+    auto req = request(id);
     req.speed = 0;
     req.count = 2;
     ObjectContacts contacts;
     const std::array actors{ObjectActor{0, {0, 100, 0}, 32, 160}};
     const std::array decorations{ObjectDecoration{0, {0, 100, 0}, 32, 160}};
     contacts.apply = [](std::size_t) -> bool {
-        FAIL("1050 sound routing cannot draw actor resistance");
+        FAIL("event sound routing cannot draw actor resistance");
         return false;
     };
     world::CollisionWorld collision;
@@ -2588,7 +2602,7 @@ TEST_CASE("1050 requests the event sound once per transition, independently of p
         req.speed = -30000;
         collision = floor();
     }
-    SECTION("actor") {
+    SECTION("actor overlap before expiry") {
         contacts.bodies = actors;
     }
     SECTION("party") {
