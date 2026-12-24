@@ -47,6 +47,8 @@ public:
                    std::optional<std::filesystem::path> legacy_directory = std::nullopt);
 
     [[nodiscard]] std::filesystem::path path_for_slot(int slot) const;
+    // Publish only after a complete, verified write. Keep the previous file as .bak.
+    [[nodiscard]] bool save(int slot, const SaveState& state) const;
     [[nodiscard]] SaveSlotInfo inspect(int slot) const;
     [[nodiscard]] std::array<SaveSlotInfo, kSaveSlotCount> inspect_all() const;
 

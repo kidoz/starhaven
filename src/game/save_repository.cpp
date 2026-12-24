@@ -1,7 +1,9 @@
 #include "game/save_repository.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <ranges>
 #include <sstream>
@@ -11,6 +13,24 @@
 
 namespace starhaven::game {
 namespace {
+
+using io::kMaxSaveBytes;
+
+// Exclusive directory creation keeps simultaneous writers' work separate.
+// Stage on the destination filesystem so rename is a single replacement.
+struct StagingDirectory {
+    explicit StagingDirectory(std::filesystem::path stage) : path(std::move(stage)) {}
+    StagingDirectory(StagingDirectory&&) = delete;
+    StagingDirectory& operator=(StagingDirectory&&) = delete;
+    StagingDirectory(const StagingDirectory&) = delete;
+    StagingDirectory& operator=(const StagingDirectory&) = delete;
+
+    std::filesystem::path path;
+    ~StagingDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
 
 [[nodiscard]] bool equal_ascii_case(std::string_view a, std::string_view b) noexcept {
     return a.size() == b.size() &&
@@ -57,6 +77,47 @@ const SaveMapInfo* SaveRepository::find_map(std::string_view file_name) const no
     return found == maps_.end() ? nullptr : &*found;
 }
 
+bool SaveRepository::save(int slot, const SaveState& state) const {
+    namespace fs = std::filesystem;
+    if (slot < 1 || slot > kSaveSlotCount || find_map(state.map_file) == nullptr)
+        return false;
+    const auto text = save_text(state);
+    SaveState checked;
+    if (text.size() > kMaxSaveBytes || !parse_save(text, checked) || save_text(checked) != text)
+        return false;
+
+    const auto target = path_for_slot(slot);
+    const auto stage =
+        directory_ /
+        (".writing-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code error;
+    if (!fs::create_directory(stage, error))
+        return false;
+    const StagingDirectory cleanup{stage};
+    const auto candidate = stage / "new";
+    std::ofstream file(candidate, std::ios::binary);
+    file << text;
+    file.flush();
+    file.close();
+    if (!file || fs::file_size(candidate, error) != text.size() || error)
+        return false;
+    const bool replacing = fs::exists(target, error);
+    if (error)
+        return false;
+    if (replacing) {
+        const auto previous = stage / "previous";
+        if (!fs::copy_file(target, previous, error))
+            return false;
+        auto backup = target;
+        backup += ".bak";
+        fs::rename(previous, backup, error);
+        if (error)
+            return false;
+    }
+    fs::rename(candidate, target, error);
+    return !error;
+}
+
 SaveSlotInfo SaveRepository::load(int slot, SaveState& out) const {
     SaveSlotInfo info;
     info.slot = slot;
@@ -66,20 +127,25 @@ SaveSlotInfo SaveRepository::load(int slot, SaveState& out) const {
         return info;
     }
 
-    const std::ifstream file(path_for_read(slot), std::ios::binary);
+    std::ifstream file(path_for_read(slot), std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
         info.status = SaveSlotStatus::Empty;
         info.message = "Empty slot";
         return info;
     }
-    std::ostringstream buffer;
-    buffer << file.rdbuf();
-    if (file.bad()) {
+    const std::streamoff bytes = file.tellg();
+    if (bytes < 0 || std::cmp_greater(bytes, kMaxSaveBytes)) {
+        info.status = SaveSlotStatus::Corrupt;
+        info.message = "Invalid save size";
+        return info;
+    }
+    std::string text(static_cast<std::size_t>(bytes), '\0');
+    file.seekg(0);
+    if (!file.read(text.data(), bytes)) {
         info.status = SaveSlotStatus::Corrupt;
         info.message = "Save could not be read";
         return info;
     }
-    const std::string text = buffer.str();
     int version = 0;
     if (!read_version(text, version)) {
         info.status = SaveSlotStatus::Corrupt;

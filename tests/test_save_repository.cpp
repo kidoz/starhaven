@@ -1,4 +1,5 @@
 #include "game/save_repository.hpp"
+#include "temporary_directory.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -8,33 +9,9 @@
 #include <string>
 
 using namespace starhaven::game;
+using starhaven::test::TemporaryDirectory;
 
 namespace {
-
-class TemporaryDirectory {
-public:
-    TemporaryDirectory() {
-        const auto base = std::filesystem::temp_directory_path();
-        for (int attempt = 0; attempt < 100; ++attempt) {
-            path_ = base / ("starhaven-save-test-" + std::to_string(attempt));
-            std::error_code error;
-            if (std::filesystem::create_directory(path_, error)) {
-                return;
-            }
-        }
-        throw std::runtime_error("could not create temporary save directory");
-    }
-
-    ~TemporaryDirectory() { std::filesystem::remove_all(path_); }
-
-    TemporaryDirectory(const TemporaryDirectory&) = delete;
-    TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 void write(const std::filesystem::path& path, std::string_view text) {
     std::ofstream file(path, std::ios::binary);
@@ -150,4 +127,43 @@ TEST_CASE("a header and map alone are not a complete save", "[save][repository]"
     const SaveRepository saves = repository(temporary.path());
     write(saves.path_for_slot(1), "starhaven-save\t1\nmap\tOutE3.Odm\n");
     REQUIRE(saves.inspect(1).status == SaveSlotStatus::Corrupt);
+}
+
+TEST_CASE("publishing a slot keeps its previous version and leaves no staging files", "[save]") {
+    const TemporaryDirectory dir;
+    const auto saves = repository(dir.path());
+    SaveState state;
+    state.map_file = "OutE3.Odm";
+    state.gold = 12;
+    REQUIRE(saves.save(1, state));
+    state.gold = 23;
+    REQUIRE(saves.save(1, state));
+    SaveState loaded;
+    REQUIRE(saves.load(1, loaded).loadable());
+    REQUIRE(loaded.gold == 23);
+    std::ifstream backup(dir.path() / "starhaven.save.bak", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(backup), {}};
+    REQUIRE(parse_save(text, loaded));
+    REQUIRE(loaded.gold == 12);
+    REQUIRE(std::distance(std::filesystem::directory_iterator(dir.path()), {}) == 2);
+}
+
+TEST_CASE("a failed backup or invalid candidate never replaces a good slot", "[save]") {
+    const TemporaryDirectory dir;
+    const auto saves = repository(dir.path());
+    SaveState state;
+    state.map_file = "OutE3.Odm";
+    state.gold = 40;
+    REQUIRE(saves.save(1, state));
+    REQUIRE_FALSE(saves.save(0, state));
+    state.gold = 90;
+    state.map_file = "Missing.blv";
+    REQUIRE_FALSE(saves.save(1, state));
+    state.map_file = "OutE3.Odm";
+    REQUIRE(std::filesystem::create_directory(dir.path() / "starhaven.save.bak"));
+    REQUIRE_FALSE(saves.save(1, state));
+    SaveState loaded;
+    REQUIRE(saves.load(1, loaded).loadable());
+    REQUIRE(loaded.gold == 40);
+    REQUIRE(std::distance(std::filesystem::directory_iterator(dir.path()), {}) == 2);
 }

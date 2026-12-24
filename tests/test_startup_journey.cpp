@@ -2,16 +2,17 @@
 #include "game/new_game.hpp"
 #include "game/save_repository.hpp"
 #include "game/startup_flow.hpp"
+#include "temporary_directory.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 
 using namespace starhaven::game;
 using starhaven::Mm6Random;
+using starhaven::test::TemporaryDirectory;
 
 namespace {
 
@@ -58,14 +59,11 @@ TEST_CASE("the new-game journey reaches playing and returns home through a save"
 
     // The seed is a save like any other: a repository holding it reads the
     // same journey back, and loading it plays it.
-    const auto dir = std::filesystem::temp_directory_path() / "starhaven-journey-test";
-    std::filesystem::create_directories(dir);
+    const TemporaryDirectory profile;
+    const auto& dir = profile.path();
     {
         const SaveRepository saves{dir, {{"OutE3.Odm", "New Sorpigal"}}};
-        {
-            std::ofstream file(saves.path_for_slot(1), std::ios::binary);
-            file << save_text(seed);
-        }
+        REQUIRE(saves.save(1, seed));
         REQUIRE(saves.inspect(1).loadable());
 
         REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Title);
@@ -85,12 +83,11 @@ TEST_CASE("the new-game journey reaches playing and returns home through a save"
         REQUIRE(flow.dispatch(StartupAction::LoadSucceeded).to == StartupState::Playing);
         REQUIRE(flow.world_active());
     }
-    std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("an empty slot holds the journey at save selection", "[journey]") {
-    const auto dir = std::filesystem::temp_directory_path() / "starhaven-journey-empty";
-    std::filesystem::create_directories(dir);
+    const TemporaryDirectory profile;
+    const auto& dir = profile.path();
     const SaveRepository saves{dir, {{"OutE3.Odm", "New Sorpigal"}}};
 
     StartupFlow flow{StartupState::Title};
@@ -101,5 +98,4 @@ TEST_CASE("an empty slot holds the journey at save selection", "[journey]") {
     // Nothing was published, so the failure only returns to the menu.
     REQUIRE(flow.dispatch(StartupAction::LoadFailed).to == StartupState::SaveSelection);
     REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Title);
-    std::filesystem::remove_all(dir);
 }
