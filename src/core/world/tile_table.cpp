@@ -73,4 +73,19 @@ const TileTableEntry* TileTable::at(std::uint8_t tile_index) const noexcept {
     return &entries_[i];
 }
 
+std::optional<std::uint8_t> TileTable::water_base(std::uint8_t edge) const noexcept {
+    constexpr unsigned kWater = 2;
+    constexpr unsigned kEdge = 256;
+    const auto* row = at(edge);
+    if (row == nullptr || row->name.empty() || (row->attributes & kEdge) == 0)
+        return std::nullopt;
+    for (std::size_t i = 0; i < entries_.size() && i < 256; ++i) {
+        const auto& base = entries_[i];
+        if (row->group == base.group && !base.name.empty() &&
+            (base.attributes & (kWater | kEdge)) == kWater)
+            return static_cast<std::uint8_t>(i);
+    }
+    return std::nullopt;
+}
+
 }  // namespace starhaven::world

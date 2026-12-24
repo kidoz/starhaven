@@ -43,7 +43,8 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
                      assets::AssetCache& cache, std::uint32_t ticks, const game::Mob& mob,
                      const render::Vec3& eye, const std::vector<std::string>& shown,
                      const std::vector<game::ActiveLaunch>& launches = {},
-                     const game::Battle* battle = nullptr, SpriteLighting lighting = {});
+                     const game::Battle* battle = nullptr, SpriteLighting lighting = {},
+                     std::span<const ActorPose> poses = {});
 void draw_boxes(render::SceneRenderer& scene, const world::MapSession& session);
 void fill_rect(render::Framebuffer& framebuffer, int x, int y, int width, int height,
                render::Color color);
@@ -142,14 +143,12 @@ void draw_indoor(render::SceneRenderer& scene, const world::MapSession& session,
             continue;
         }
         const render::Vec3 n = render::normalize(render::Vec3{f.nx(), f.nz(), f.ny()});
-        // A center sample keeps light pools on broad floors visible even
-        // when all corners lie outside the source's reach.
         const float facing = std::clamp(std::abs(render::dot(n, lamp)), 0.0f, 1.0f);
         const float ambient = 0.3f + facing * (baked != nullptr ? 0.25f : 0.7f);
         const auto light_at = [&](std::size_t vertex) {
             if (baked == nullptr)
                 return std::clamp(ambient * glow, 0.0f, 1.0f);
-            const float light = 0.25f * baked->centers[index] + 0.75f * baked->vertices[vertex];
+            const float light = baked->vertices[vertex];
             return std::clamp((ambient + light * 0.65f) * glow, 0.0f, 1.0f);
         };
 

@@ -157,6 +157,8 @@ struct MapSession {
     // Tile indices whose DTILE attribute has bit 1, the water base the floor
     // query lowers by 60. Empty indoors.
     std::array<bool, 256> water_tile{};
+    // Only the transparent part of a shoreline shows the water below it.
+    std::array<std::optional<std::uint8_t>, 256> shore_water{};
 
     // The water tiles kept re-bakeable: their raw entries and the blue
     // palette run detected in each, for the rotation that makes the sea

@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <span>
 #include <vector>
 
 #include "core/render/math3d.hpp"
 #include "core/world/blv_map.hpp"
+#include "core/world/monster_list.hpp"
+#include "game/sprites.hpp"
 
 namespace starhaven::presentation {
 
@@ -49,6 +52,25 @@ struct IndoorLighting {
     std::vector<float> vertices;
     std::vector<float> centers;
 
+    // Average incident face samples once per vertex. A shared edge then
+    // interpolates identical values on both sides, even on broad floors.
+    void smooth(const world::BlvMap& map) {
+        std::vector<float> sum(vertices.size());
+        std::vector<int> count(vertices.size());
+        for (std::size_t i = 0; i < map.faces.size(); ++i) {
+            const auto& face = map.faces[i];
+            if (face.invisible() || face.vertex_count < 3)
+                continue;
+            for (const auto id : face.vertex_ids) {
+                sum[id] += centers[i];
+                ++count[id];
+            }
+        }
+        for (std::size_t i = 0; i < vertices.size(); ++i)
+            if (count[i] > 0)
+                vertices[i] = 0.75f * vertices[i] + 0.25f * sum[i] / static_cast<float>(count[i]);
+    }
+
     void bake(const world::BlvMap& map) {
         lights = world::extract_lights(map);
         vertices.resize(map.vertices.size());
@@ -63,6 +85,56 @@ struct IndoorLighting {
         centers.assign(map.faces.size(), 0);
     }
 };
+
+// Derived display state. Movement follows actual displacements, so a
+// monster pushing into a wall does not walk in place.
+struct ActorPose {
+    using Kind = world::MonsterAnimation;
+    Kind kind = Kind::Count;
+    render::Vec3 last{};
+    float age = 0;
+    std::uint32_t ticks = 0;
+    std::uint32_t duration = 0;
+    bool advance(Kind reaction, render::Vec3 position, float elapsed, std::size_t actor) {
+        if (elapsed == 0 && reaction == Kind::Stand && kind == Kind::Walk)
+            return false;
+        const auto delta = position - last;
+        last = position;
+        if (kind != Kind::Count && reaction == Kind::Stand &&
+            delta.x * delta.x + delta.z * delta.z > 0.0001f)
+            reaction = Kind::Walk;
+        const bool changed = reaction != kind;
+        const bool restored = kind == Kind::Count && reaction == Kind::Death;
+        kind = reaction;
+        age = changed ? 0 : age + elapsed;
+        if (restored)
+            age = static_cast<float>(std::numeric_limits<std::uint16_t>::max()) /
+                      static_cast<float>(game::kSpriteTicksPerSecond) +
+                  1.0f;
+        // Idle and walk cycles have stable, staggered phases. Hits and
+        // deaths start at frame zero and hold the final pose.
+        ticks = static_cast<std::uint32_t>(age * game::kSpriteTicksPerSecond);
+        if (kind == Kind::Stand || kind == Kind::Walk)
+            ticks += static_cast<std::uint32_t>(actor * 7);
+        return changed;
+    }
+    [[nodiscard]] std::uint32_t frame() const {
+        if ((kind == Kind::Death || kind == Kind::Wince) && duration > 0)
+            return std::min(ticks, duration - 1);
+        return ticks;
+    }
+};
+
+// Impact sprites play their entire authored sequence once within the
+// visual lifetime, independent of the global animation phase.
+inline constexpr float kImpactSeconds = 0.4f;
+[[nodiscard]] inline std::uint32_t impact_frame(float seconds, std::uint16_t length) {
+    if (length == 0)
+        return 0;
+    const auto ticks = static_cast<std::uint32_t>(std::clamp(seconds / kImpactSeconds, 0.0f, 1.0f) *
+                                                  static_cast<float>(length));
+    return std::min(ticks, static_cast<std::uint32_t>(length) - 1U);
+}
 
 struct SpriteLighting {
     float scale = 1;

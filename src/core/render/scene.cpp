@@ -69,6 +69,39 @@ float SceneRenderer::pixel_span(Vec3 center, float size) const {
            std::max(-point.z, 1.0f);
 }
 
+void SceneRenderer::haze(Color horizon, float start, float end, float strength) {
+    if (start <= 0 || end <= start || strength <= 0)
+        return;
+    const auto view = viewport();
+    const auto depths = framebuffer_.depth();
+    const auto rgba = framebuffer_.color();
+    const float a = projection_(3, 2);
+    const float b = projection_(2, 2);
+    const float cutoff = a / start - b;
+    const float scale = 1 / (end - start);
+    const float opacity = std::min(strength, 1.0f);
+    for (int y = view.y; y < view.bottom(); ++y) {
+        for (int x = view.x; x < view.right(); ++x) {
+            const auto i = static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) +
+                           static_cast<std::size_t>(x);
+            const float depth = depths[i];
+            if (depth <= cutoff || depth >= 1)
+                continue;
+            const float t = std::clamp((a / (depth + b) - start) * scale, 0.0f, 1.0f);
+            const float amount = t * t * (3 - 2 * t) * opacity;
+            const auto blend = [amount](std::uint8_t from, std::uint8_t to) {
+                // Both channels are nonnegative and amount is in [0,1].
+                const auto source = static_cast<float>(from);
+                return static_cast<std::uint8_t>(
+                    std::round(source + amount * (static_cast<float>(to) - source)));
+            };
+            rgba[i * 4] = blend(rgba[i * 4], horizon.r);
+            rgba[i * 4 + 1] = blend(rgba[i * 4 + 1], horizon.g);
+            rgba[i * 4 + 2] = blend(rgba[i * 4 + 2], horizon.b);
+        }
+    }
+}
+
 bool SceneRenderer::draw_point(Vec3 world, Color color) {
     ScreenVertex point;
     if (color.a == 0 || !project_point(world, point) || !on_screen(point))

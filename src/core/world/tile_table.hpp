@@ -2,6 +2,7 @@
 #define STARHAVEN_CORE_WORLD_TILE_TABLE_HPP
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -16,7 +17,7 @@ struct TileTableEntry {
     std::uint16_t unknown_b = 0;   // zero in every observed record
     std::uint16_t group = 0;       // tileset group id, matches the ODM header
     std::uint16_t section = 0;     // ordinal within the group; not a pixel index
-    std::uint16_t attributes = 0;  // bit flags; 0, 2, 64, 512 observed
+    std::uint16_t attributes = 0;  // includes water (2) and water edge (256)
 };
 
 enum class TileTableError {
@@ -45,6 +46,9 @@ public:
     // dtile.md); returns nullptr when the table is shorter than the index,
     // which malformed or truncated data can produce.
     [[nodiscard]] const TileTableEntry* at(std::uint8_t tile_index) const noexcept;
+
+    // A named water edge uses a water base from the same tile group.
+    [[nodiscard]] std::optional<std::uint8_t> water_base(std::uint8_t edge) const noexcept;
 
 private:
     std::vector<TileTableEntry> entries_;

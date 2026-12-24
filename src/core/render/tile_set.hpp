@@ -11,7 +11,7 @@ namespace starhaven::render {
 
 // Ground textures indexed by the tilemap value stored in an .odm map.
 //
-// Ground records select the base bitmap. Animated water can opt into
+// Ground records select the base bitmap. Opaque terrain tiles can opt into
 // smaller filtered copies for cells that cover very few pixels.
 class TileSet {
 public:

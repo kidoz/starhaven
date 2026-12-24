@@ -1001,12 +1001,11 @@ int run(int argc, char** argv) {
     }
     live.initialize_timers();
 
-    // The animation each monster is drawn in, re-resolved only when the fight
-    // changes it: looking a name up through the frame table every frame for
-    // every monster is work nothing asked for.
+    // Resolve each actor's animation group only when its pose changes.
     auto& shown_kind = live.shown_kind;
     shown_kind.assign(session.actors.size(), world::MonsterAnimation::Stand);
     std::vector<std::string> shown_animation(session.actors.size());
+    std::vector<ActorPose> poses;
     auto& launches = live.launches;  // sprites a script put in the air
     auto& script_loot = live.script_loot;
     auto& script_object_effects = live.script_object_effects;
@@ -1016,6 +1015,7 @@ int run(int argc, char** argv) {
     // launches fly. The X-variant burst then lingers a moment where it hit.
     struct SpellShot {
         game::ActiveLaunch flight;
+        float age = 0;
         std::size_t target = 0;
         data::SpellRange flat;
         data::SpellRange per_skill;
@@ -1029,7 +1029,7 @@ int run(int argc, char** argv) {
     struct SpellBurst {
         std::string animation;
         render::Vec3 position;
-        std::uint64_t until = 0;  // SDL ticks
+        float age = 0;
     };
     std::vector<SpellBurst> spell_bursts;
 
@@ -1132,6 +1132,7 @@ int run(int argc, char** argv) {
             face_bounds[i] = {center, radius};
             indoor_light.centers[i] = irradiance(indoor_light.lights, center);
         }
+        indoor_light.smooth(session.blv);
     };
     // Bake a per-sector bounding sphere in render space, for coarse room
     // culling. A sector whose sphere leaves the view rejects all its faces at
@@ -1756,6 +1757,7 @@ int run(int argc, char** argv) {
         ask_context.reset();
         ask_event = -1;
         shown_animation.assign(session.actors.size(), {});
+        poses.clear();
         simulation_steps.reset();
         weather_drift = 0;
         spell_shots.clear();
@@ -4305,6 +4307,7 @@ int run(int argc, char** argv) {
             step_timer = 0.0f;
         }
 
+        float animation_dt = 0;
         for (int tick = 0; tick < steps; ++tick) {
             if (startup.world_active() && keys[SDL_SCANCODE_LEFT] && shown_pack < 0)
                 camera.yaw -= game::kLookSpeed * in.dt;
@@ -4324,6 +4327,7 @@ int run(int argc, char** argv) {
 
             const auto update = live.advance(in, fly, monster_stats, spell_stats);
             const float sim_dt = update.elapsed;
+            animation_dt += sim_dt;
             if (!update.message.empty()) {
                 pick_up_message = update.message;
                 pick_up_shown = frame_ms;
@@ -4334,7 +4338,12 @@ int run(int argc, char** argv) {
             }
             if (sim_dt <= 0)
                 continue;
+            for (auto& burst : spell_bursts)
+                burst.age += sim_dt;
             for (auto& shot : spell_shots) {
+                shot.age += sim_dt;
+                shot.flight.animation_ticks =
+                    static_cast<std::uint32_t>(shot.age * game::kSpriteTicksPerSecond);
                 // The bolt tracks its monster the way the fight does; on
                 // arrival the blow lands with the spell's own numbers.
                 if (shot.target < session.actors.size() && battle.alive(shot.target)) {
@@ -4345,7 +4354,7 @@ int run(int argc, char** argv) {
                     continue;
                 }
                 if (!shot.burst.empty()) {
-                    spell_bursts.push_back({shot.burst, shot.flight.target, frame_ms + 400});
+                    spell_bursts.push_back({shot.burst, shot.flight.target, 0});
                 }
                 if (std::string blow = battle.smite_area(
                         shot.target, shot.flat, shot.per_skill, shot.skill, shot.element,
@@ -4358,7 +4367,7 @@ int run(int argc, char** argv) {
             }
             std::erase_if(spell_shots, [](const SpellShot& s) { return s.flight.arrived; });
             std::erase_if(spell_bursts,
-                          [frame_ms](const SpellBurst& b) { return frame_ms >= b.until; });
+                          [](const SpellBurst& b) { return b.age >= kImpactSeconds; });
         }
         game::AimedFace aimed{};
         std::optional<game::DecorationInteraction> aimed_decoration;
@@ -4401,16 +4410,22 @@ int run(int argc, char** argv) {
             }
             if (!message_paused && live.refill_if_due(monster_stats, cache)) {
                 shown_animation.assign(session.actors.size(), {});
+                poses.clear();
                 pick_up_message = session.title() + " has filled with monsters again";
                 pick_up_shown = frame_ms;
             }
-            for (std::size_t i = 0; i < shown_kind.size(); ++i) {
-                if (const world::MonsterAnimation kind = battle.animation_of(i);
-                    kind != shown_kind[i]) {
-                    shown_kind[i] = kind;
-                    shown_animation[i] =
-                        game::actor_animation(session.monsters, session.sprite_frames, cache,
-                                              session.actors[i].monster_id, kind);
+            poses.resize(session.actors.size());
+            shown_animation.resize(poses.size());
+            for (std::size_t i = 0; i < poses.size(); ++i) {
+                auto& pose = poses[i];
+                const auto& actor = session.actors[i];
+                if (pose.advance(battle.animation_of(i), actor.position, animation_dt, i)) {
+                    auto& name = shown_animation[i];
+                    name = game::actor_animation(session.monsters, session.sprite_frames, cache,
+                                                 actor.monster_id, pose.kind);
+                    const auto group =
+                        session.sprite_frames.group(name.empty() ? actor.animation : name);
+                    pose.duration = group.empty() ? 0 : group.front().group_length;
                 }
             }
 
@@ -5266,15 +5281,15 @@ int run(int argc, char** argv) {
         // The sea shimmers: the water tiles' own blue rings rotated a
         // step every few ticks and re-baked. The cadence is the engine's.
         if (session.outdoor() && !session.water_tiles.empty()) {
-            // Four intermediate samples per 180 ms palette step.
-            const int phase = static_cast<int>(frame_ms / 45);
+            // Six blended samples per 180 ms palette step.
+            const int phase = static_cast<int>(frame_ms / 30);
             if (phase != water_phase) {
                 water_phase = phase;
                 for (const auto& tile : session.water_tiles) {
                     image::Bitmap rebaked;
-                    if (image::decode_bitmap_cycled(tile.raw, tile.ramp_lo, tile.ramp_len,
-                                                    phase / 4, rebaked,
-                                                    static_cast<std::uint8_t>((phase % 4) * 64)) ==
+                    if (image::decode_bitmap_cycled(
+                            tile.raw, tile.ramp_lo, tile.ramp_len, phase / 6, rebaked,
+                            static_cast<std::uint8_t>((phase % 6) * 256 / 6)) ==
                         image::BitmapError::None) {
                         render::Texture texture;
                         if (render::Texture::create(rebaked.width, rebaked.height,
@@ -5353,12 +5368,17 @@ int run(int argc, char** argv) {
         for (const auto& burst : spell_bursts) {
             game::ActiveLaunch flash;
             flash.animation = burst.animation;
+            const auto frames = session.sprite_frames.group(burst.animation);
+            if (!frames.empty())
+                flash.animation_ticks = impact_frame(burst.age, frames.front().group_length);
             flash.position = burst.position;
             in_flight.push_back(std::move(flash));
         }
         draw_billboards(scene, session, cache, ticks, mob, camera.position, shown_animation,
                         in_flight, &battle,
-                        {illumination, session.indoor() ? &indoor_light : nullptr});
+                        {illumination, session.indoor() ? &indoor_light : nullptr}, poses);
+        if (session.outdoor())
+            scene.haze(sky, 1800.0f, 18000.0f, 0.82f);
         for (const auto& particle : script_object_effects.trail_particles()) {
             if (particle.remaining != 0)
                 (void)scene.draw_point(particle.position, particle.color);

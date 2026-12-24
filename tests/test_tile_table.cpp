@@ -78,6 +78,26 @@ TEST_CASE("parses a well-formed table", "[tile_table]") {
     REQUIRE(t.entries()[2].attributes == 512);
 }
 
+TEST_CASE("water edges resolve a named water base in the same group", "[tile_table]") {
+    const auto bytes = entry_of({
+        {"other", 2, 0, 2},
+        {"edge", 3, 14, 768},
+        {"", 3, 0, 2},
+        {"water", 3, 1, 2},
+        {"land", 3, 12, 512},
+        {"", 3, 15, 256},
+        {"isolated", 4, 17, 768},
+    });
+    TileTable table;
+    REQUIRE(TileTable::parse(bytes, table) == TileTableError::None);
+    CHECK(table.water_base(1) == 3);
+    CHECK_FALSE(table.water_base(3));
+    CHECK_FALSE(table.water_base(4));
+    CHECK_FALSE(table.water_base(5));
+    CHECK_FALSE(table.water_base(6));
+    CHECK_FALSE(table.water_base(255));
+}
+
 TEST_CASE("a tilemap byte indexes the table directly", "[tile_table]") {
     // The lookup is direct, not remapped through the map's tileset offsets.
     // See the refutation table in docs/formats/dtile.md.

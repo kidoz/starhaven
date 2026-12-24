@@ -40,7 +40,8 @@ keeps each stage separate:
 | Texture table | tile id and RGBA bitmap | dense 256-slot `render::TileSet` | `src/core/render/tile_set.cpp` |
 | Scene submission | triangle tile id | sampled terrain texture | `src/presentation/world.cpp` |
 
-`load_ground_tiles` resolves only ids used by the loaded map. Empty
+`load_ground_tiles` resolves the ids used by the loaded map and the water
+bases needed by its shorelines. Empty
 `DTILE.BIN` names are reserved rows rather than parse errors; missing archive
 entries or invalid bitmaps leave those individual texture slots empty.
 
@@ -53,8 +54,10 @@ vertices. Sampling with `WrapMode::Repeat` therefore places one full ground
 bitmap over each cell without duplicating mesh vertices.
 
 The textured triangle path interpolates `u/w`, `v/w`, and `1/w` and
-divides per fragment. Ground art therefore remains stable under perspective
-rather than swimming as an affine texture would.
+divides per fragment. Each vertex receives daylight from its terrain normal.
+Opaque ground textures have smaller levels built by averaging 2 × 2 blocks.
+Both triangles choose a level from the projected cell width at the midpoint
+of their shared diagonal. Transparent cutouts retain the original sampling.
 
 ## Placeholder fallback
 
@@ -71,14 +74,22 @@ and do not describe the original format.
 
 For resolved tiles classified as water, the loader retains the raw bitmap and
 finds its longest blue palette run. The frame loop moves one palette entry
-every 180 ms, blending in four 45 ms steps. It keeps transparency tied to
+every 180 ms, blending in six 30 ms steps. It keeps transparency tied to
 the original pixel index.
 
-When a water tile changes, the renderer also rebuilds smaller copies by
-averaging opaque 2 × 2 blocks. Both triangles use the projected width of
-the cell at their shared diagonal to select the same level. Tiles with
-transparent cutouts keep the original sampling. The palette comes from
+Each palette update rebuilds the filtered levels for opaque water tiles. The palette comes from
 the installation. The cadence and filtering are StarHaven choices.
+
+## Shorelines
+
+The [ground tile flags](../formats/dtile.md) identify water edges and
+water bases. For each named edge, StarHaven loads the first named water
+base in the same group that fits a tilemap byte. It draws the edge first,
+then draws the animated water with the same geometry, lighting and UVs.
+Opaque bank pixels already have depth, so the strict depth test admits
+water only through the transparent areas. This keeps the sky pass from
+showing clouds through the riverbank. The choice of base and drawing order
+are engine decisions.
 
 ## Evidence boundary
 

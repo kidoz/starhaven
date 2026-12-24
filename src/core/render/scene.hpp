@@ -88,6 +88,10 @@ public:
     // Width in pixels of a camera-facing segment at this depth.
     [[nodiscard]] float pixel_span(Vec3 center, float size) const;
 
+    // Blend distant samples before HUD composition. Clear depth belongs to
+    // the sky and is left alone. Distances are measured along the view axis.
+    void haze(Color horizon, float start, float end, float strength);
+
     // A full-color one-pixel world effect: depth-tested, without depth writes.
     // Call after opaque geometry/billboards, before HUD composition.
     [[nodiscard]] bool draw_point(Vec3 world, Color color);

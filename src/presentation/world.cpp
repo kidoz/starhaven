@@ -46,9 +46,16 @@ void draw_sky(render::SceneRenderer& scene, assets::AssetCache& cache,
             const auto uv = sky_uv(row + dx * (static_cast<float>(x) + 0.5f));
             const auto texel = sky.sample(uv.u, uv.v, render::WrapMode::Clamp);
             const auto di = static_cast<std::size_t>(y * scene.width() + x) * 4;
-            pixels[di] = static_cast<std::uint8_t>(static_cast<float>(texel.r) * level);
-            pixels[di + 1] = static_cast<std::uint8_t>(static_cast<float>(texel.g) * level);
-            pixels[di + 2] = static_cast<std::uint8_t>(static_cast<float>(texel.b) * level);
+            // Fade into the same horizon color as distant scenery.
+            const float haze = 0.46f * std::max(0.0f, 1.0f - std::abs(uv.v - 0.5f) * 9.0f);
+            const auto sky_channel = [&](std::uint8_t channel, std::size_t offset) {
+                const float light = static_cast<float>(channel) * level;
+                return static_cast<std::uint8_t>(
+                    light + haze * (static_cast<float>(pixels[di + offset]) - light));
+            };
+            pixels[di] = sky_channel(texel.r, 0);
+            pixels[di + 1] = sky_channel(texel.g, 1);
+            pixels[di + 2] = sky_channel(texel.b, 2);
         }
     }
 }
@@ -65,21 +72,24 @@ void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session
             w[static_cast<std::size_t>(k)] = mesh.vertices[vi];
             uv[static_cast<std::size_t>(k)] = mesh.uvs[vi];
         }
-        const render::Vec3 n =
-            render::normalize((mesh.normals[mesh.indices[i]] + mesh.normals[mesh.indices[i + 1]] +
-                               mesh.normals[mesh.indices[i + 2]]) *
-                              (1.0f / 3.0f));
-        const float lambert = (std::clamp(render::dot(n, sun), 0.0f, 1.0f) * 0.8f + 0.2f) * level;
-        // UVs are in cell units, so Repeat lays one tile per cell.
-        const auto tile = mesh.tile_ids[i / 3];
-        const auto* texture = &session.tiles.texture_for(tile);
-        if (session.water_tile[tile]) {
-            // Use the shared diagonal so both triangles select the same level.
-            const auto center = (w[1] + w[i % 6 == 0 ? 2 : 0]) * 0.5f;
-            texture = &session.tiles.texture_for(
-                tile, scene.pixel_span(center, render::TerrainScale{}.cell_size));
+        std::array<float, 3> shade{};
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto& normal = mesh.normals[mesh.indices[i + k]];
+            shade[k] = (std::clamp(render::dot(normal, sun), 0.0f, 1.0f) * 0.8f + 0.2f) * level;
         }
-        scene.draw_triangle(w, uv, lambert, *texture, render::WrapMode::Repeat, true);
+        // Both triangles use the common diagonal to pick a mip level.
+        const auto tile = mesh.tile_ids[i / 3];
+        const auto center = (w[1] + w[i % 6 == 0 ? 2 : 0]) * 0.5f;
+        const auto span = scene.pixel_span(center, render::TerrainScale{}.cell_size);
+        const auto& texture = session.tiles.texture_for(tile, span);
+        scene.draw_lit_triangle(w, uv, shade, texture, render::WrapMode::Repeat, true);
+        // Equal depth fails the depth test, so the water reaches only the
+        // transparent texels of the edge. Reuse the live animated base.
+        if (const auto base = session.shore_water[tile]) {
+            const auto& water = session.tiles.texture_for(*base, span);
+            if (!water.empty())
+                scene.draw_lit_triangle(w, uv, shade, water, render::WrapMode::Repeat, true);
+        }
     }
 
     // Backfaces are not culled: the MM6->renderer axis swap mirrors the space,
@@ -121,7 +131,7 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
                      assets::AssetCache& cache, std::uint32_t ticks, const game::Mob& mob,
                      const render::Vec3& eye, const std::vector<std::string>& shown,
                      const std::vector<game::ActiveLaunch>& launches, const game::Battle* battle,
-                     SpriteLighting lighting) {
+                     SpriteLighting lighting, std::span<const ActorPose> poses) {
     const auto draw = [&](const std::string& animation, const render::Vec3& position, float scale,
                           game::SpriteView view = {},
                           std::optional<std::uint32_t> animation_ticks = {},
@@ -155,9 +165,11 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
     for (std::size_t i = 0; i < session.actors.size(); ++i) {
         const auto& a = session.actors[i];
         const float to_eye = std::atan2(eye.z - a.position.z, eye.x - a.position.x);
-        draw(shown[i].empty() ? a.animation : shown[i], a.position, kActorScale,
-             game::sprite_view(mob.facing(i), to_eye),
-             battle != nullptr ? battle->event_reaction_ticks(i) : std::nullopt);
+        auto time = battle != nullptr ? battle->event_reaction_ticks(i) : std::nullopt;
+        if (i < poses.size() && !time)
+            time = poses[i].frame();
+        draw(i >= shown.size() || shown[i].empty() ? a.animation : shown[i], a.position,
+             kActorScale, game::sprite_view(mob.facing(i), to_eye), time);
     }
     for (const auto& o : session.objects) {
         const auto* descriptor = session.object_descriptors.at(o.descriptor_index);

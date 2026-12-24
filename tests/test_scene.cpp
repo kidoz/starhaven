@@ -189,6 +189,26 @@ TEST_CASE("oversized triangles stay inside the world viewport including their de
     }
 }
 
+TEST_CASE("water fills a shoreline mask without painting over the bank", "[scene]") {
+    SceneRenderer scene(32, 24);
+    const std::array<Vec3, 3> points = {{{-20, -20, -10}, {20, -20, -10}, {0, 20, -10}}};
+    const std::array<Vec2, 3> uv = {{{0, 0}, {1, 0}, {0.5f, 1}}};
+    const std::array<float, 3> shade{1, 1, 1};
+    Texture bank;
+    Texture water;
+    REQUIRE(Texture::create(2, 1, {200, 0, 0, 255, 0, 0, 0, 0}, bank));
+    REQUIRE(Texture::create(1, 1, {0, 0, 200, 255}, water));
+    scene.begin({}, {0, 255, 0, 255});
+    scene.draw_lit_triangle(points, uv, shade, bank, WrapMode::Repeat, false);
+    const auto& fb = scene.framebuffer();
+    REQUIRE(fb.depth_at(9, 12) < 1);
+    REQUIRE(fb.depth_at(23, 12) == 1);
+    scene.draw_lit_triangle(points, uv, shade, water, WrapMode::Repeat, false);
+    CHECK(fb.color()[std::size_t{4} * (12 * 32 + 9)] == 200);
+    CHECK(fb.color()[std::size_t{4} * (12 * 32 + 23) + 2] == 200);
+    CHECK(fb.depth_at(23, 12) < 1);
+}
+
 TEST_CASE("sky follows world directions at the horizon, seam and poles", "[scene]") {
     using starhaven::presentation::sky_uv;
     CHECK(sky_uv({0, 0, -1}).v == 0.5f);
@@ -221,4 +241,74 @@ TEST_CASE("projected cell width follows depth and the active viewport", "[scene]
     const float span = scene.pixel_span({0, 0, -10}, 10);
     CHECK(std::abs(span - 172 * std::sqrt(3.0f)) < 0.001f);
     CHECK(scene.pixel_span({0, 0, -20}, 10) == span / 2);
+}
+
+TEST_CASE("haze uses camera distance and preserves clear depth and interface pixels", "[scene]") {
+    SceneRenderer scene(12, 10, {2, 1, 8, 8});
+    scene.begin({}, {19, 22, 25, 255});
+    auto& fb = scene.framebuffer();
+    const auto draw = [&](int x, float distance) {
+        ScreenVertex p;
+        REQUIRE(scene.project_point({0, 0, -distance}, p));
+        const auto left = static_cast<float>(x);
+        fb.draw_triangle({left, 2, p.z}, {left + 2, 2, p.z}, {left, 4, p.z}, false);
+    };
+    draw(2, 5);
+    draw(4, 20);
+    draw(6, 40);
+    const auto depth = fb.depth_at(4, 2);
+    scene.haze({15, 45, 95, 255}, 10, 30, 1);
+    const auto red = [&](std::size_t x) { return fb.color()[(24 + x) * 4]; };
+    CHECK(red(2) == 255);
+    CHECK(red(4) == 135);
+    CHECK(red(6) == 15);
+    CHECK(red(8) == 19);
+    CHECK(red(1) == 19);
+    CHECK(fb.depth_at(4, 2) == depth);
+}
+
+TEST_CASE("indoor face samples are shared across adjacent triangles", "[scene]") {
+    starhaven::world::BlvMap map;
+    map.faces.resize(2);
+    for (auto& face : map.faces)
+        face.vertex_count = 3;
+    map.faces[0].vertex_ids = {0, 1, 2};
+    map.faces[1].vertex_ids = {1, 3, 2};
+    starhaven::presentation::IndoorLighting baked;
+    baked.vertices.assign(4, 0);
+    baked.centers = {0, 1};
+    baked.smooth(map);
+    CHECK(baked.vertices == std::vector<float>{0, 0.125f, 0.125f, 0.25f});
+}
+
+TEST_CASE("actor motion follows displacement, freezes and holds a death pose", "[scene]") {
+    using starhaven::presentation::ActorPose;
+    using Kind = ActorPose::Kind;
+    ActorPose pose;
+    REQUIRE(pose.advance(Kind::Stand, {}, 0, 2));
+    CHECK(pose.frame() == 14);
+    CHECK(pose.advance(Kind::Stand, {1, 0, 0}, 0.1f, 2));
+    CHECK(pose.kind == Kind::Walk);
+    CHECK_FALSE(pose.advance(Kind::Stand, {1, 0, 0}, 0, 2));
+    CHECK(pose.kind == Kind::Walk);
+    CHECK(pose.advance(Kind::Stand, {1, 0, 0}, 0.1f, 2));
+    CHECK(pose.advance(Kind::Wince, {1, 0, 0}, 0.1f, 2));
+    CHECK(pose.frame() == 0);
+    CHECK(pose.advance(Kind::Death, {1, 0, 0}, 0.1f, 2));
+    pose.duration = 6;
+    CHECK(pose.frame() == 0);
+    CHECK_FALSE(pose.advance(Kind::Death, {1, 0, 0}, 1.0f, 2));
+    CHECK(pose.frame() == 5);
+    ActorPose restored;
+    REQUIRE(restored.advance(Kind::Death, {}, 0, 0));
+    restored.duration = 6;
+    CHECK(restored.frame() == 5);
+}
+
+TEST_CASE("spell impacts cover a single cycle and clamp at both ends", "[scene]") {
+    using starhaven::presentation::impact_frame;
+    CHECK(impact_frame(-1, 15) == 0);
+    CHECK(impact_frame(0.2f, 16) == 8);
+    CHECK(impact_frame(0.4f, 16) == 15);
+    CHECK(impact_frame(1, 0) == 0);
 }

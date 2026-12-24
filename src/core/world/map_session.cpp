@@ -130,6 +130,7 @@ std::string ground_kind_of(std::string_view tile_name) {
 int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& terrain,
                       render::TileSet& out, std::array<std::string, 256>& grounds,
                       std::array<bool, 256>& water_tile,
+                      std::array<std::optional<std::uint8_t>, 256>& shore_water,
                       std::vector<MapSession::WaterTile>& water) {
     lod::LodArchive icons;
     lod::LodArchive bitmaps;
@@ -149,6 +150,16 @@ int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& t
     std::array<bool, 256> used{};
     for (const std::uint8_t t : terrain.tilemap) {
         used[t] = true;
+    }
+
+    // Resolve the underlay even on maps that use only the edge of a group.
+    for (std::size_t i = 0; i < used.size(); ++i) {
+        if (!used[i])
+            continue;
+        if (const auto base = table.water_base(static_cast<std::uint8_t>(i))) {
+            shore_water[i] = base;
+            used[*base] = true;
+        }
     }
 
     int resolved = 0;
@@ -179,7 +190,7 @@ int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& t
         if (!render::Texture::create(bmp.width, bmp.height, std::move(bmp.rgba), texture)) {
             continue;
         }
-        if (out.set(static_cast<std::uint8_t>(i), std::move(texture), is_water)) {
+        if (out.set(static_cast<std::uint8_t>(i), std::move(texture), true)) {
             ++resolved;
         }
         // A water tile keeps its raw entry and its blue run, so the frame
@@ -458,7 +469,7 @@ MapSessionError load_outdoor(std::span<const std::byte> entry,
     }
     out.terrain_mesh = render::build_terrain_mesh(out.terrain, {});
     if (load_ground_tiles(data_dir, out.terrain, out.tiles, out.tile_grounds, out.water_tile,
-                          out.water_tiles) <= 0) {
+                          out.shore_water, out.water_tiles) <= 0) {
         out.tiles = render::TileSet::make_placeholder();
     }
     if (extract_models(out.odm, out.models) != OdmError::None) {
