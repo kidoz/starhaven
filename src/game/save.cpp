@@ -194,6 +194,22 @@ std::string save_text(const SaveState& state) {
     for (const int note : state.autonotes) {
         out << "note\t" << note << "\n";
     }
+    out << "campaign\t" << state.hours_awake << '\t' << state.portal_used_day << '\t'
+        << state.bounty_month_paid << '\t' << state.arena_seed << '\t' << state.misc_seed << '\t'
+        << state.kills_this_month.size();
+    for (const int id : state.kills_this_month)
+        out << '\t' << id;
+    out << '\n';
+    out << "eventstate\t" << state.event_seed;
+    for (const int timer : state.script_timers)
+        out << '\t' << timer;
+    out << '\t' << state.character_bits.size();
+    for (const int bit : state.character_bits)
+        out << '\t' << bit;
+    out << '\t' << state.greeted_npcs.size();
+    for (const int id : state.greeted_npcs)
+        out << '\t' << id;
+    out << '\n';
     for (const auto& map : state.remembered) {
         out << "recall\t" << map.file << "\t" << map.day << "\t" << map.opened_chests.size();
         for (const int chest : map.opened_chests) {
@@ -215,6 +231,17 @@ std::string save_text(const SaveState& state) {
                 << '\t' << loot.velocity.y << '\t' << loot.velocity.z << '\t'
                 << (loot.resting ? 1 : 0);
         }
+        const auto& progress = map.progress;
+        out << '\t' << progress.next_refill << '\t'
+            << (progress.population_seed ? static_cast<std::int64_t>(*progress.population_seed)
+                                         : -1)
+            << '\t' << progress.arena_rank << '\t' << progress.collected.size();
+        for (const auto index : progress.collected)
+            out << '\t' << index;
+        out << '\t' << progress.summons.size();
+        for (const auto& actor : progress.summons)
+            out << '\t' << actor.monster_id << '\t' << actor.position.x << '\t' << actor.position.y
+                << '\t' << actor.position.z;
         out << "\n";
     }
     for (const auto& [key, value] : state.variables) {
@@ -308,12 +335,17 @@ std::string save_text(const SaveState& state) {
         }
         out << "\t" << who.poisoned_minute << "\t" << who.diseased_minute << "\t"
             << who.affliction_minute;
+        out << '\t' << who.armor_bonus << '\t' << who.max_hit_point_bonus << '\t'
+            << who.max_spell_point_bonus;
+        for (const int bonus : who.derived_bonus)
+            out << '\t' << bonus;
         out << "\n";
         for (const auto& item : state.packs[i]) {
             out << "item\t" << i << "\t" << item.item_id << "\t" << item.x << "\t" << item.y << "\t"
                 << item.width << "\t" << item.height << "\t" << (item.identified ? 1 : 0) << "\t"
                 << item.standard_bonus << "\t" << item.standard_strength << "\t"
-                << item.special_bonus << "\t" << item.charges << "\n";
+                << item.special_bonus << "\t" << item.charges << '\t' << item.broken << '\t'
+                << item.charges_initialized << "\n";
         }
     }
     if (state.world_gate) {
@@ -361,6 +393,8 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
     std::set<std::size_t> characters;
     bool ended = false;
     bool have_script_items = false;
+    bool have_campaign = false;
+    bool have_events = false;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
@@ -446,6 +480,34 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
             out.hired.push_back(std::move(h));
         } else if (kind == "wageday") {
             out.wage_day = next_time();
+        } else if (kind == "eventstate" && version >= 9) {
+            if (have_events)
+                return false;
+            have_events = true;
+            out.event_seed = next_number<std::uint32_t>(fields);
+            for (auto& timer : out.script_timers)
+                timer = next_int();
+            for (int left = next_count(fields); left > 0; --left)
+                out.character_bits.insert(next_int());
+            for (int left = next_count(fields); left > 0; --left)
+                out.greeted_npcs.insert(next_int());
+            if (fields.peek() != std::char_traits<char>::eof())
+                return false;
+        } else if (kind == "campaign" && version >= 9) {
+            if (have_campaign)
+                return false;
+            have_campaign = true;
+            out.hours_awake = next_int();
+            out.portal_used_day = next_time();
+            out.bounty_month_paid = next_time();
+            out.arena_seed = next_number<std::uint32_t>(fields);
+            out.misc_seed = next_number<std::uint32_t>(fields);
+            if (out.hours_awake < 0 || out.portal_used_day < -1 || out.bounty_month_paid < -1)
+                return false;
+            for (int left = next_count(fields); left > 0; --left)
+                out.kills_this_month.insert(next_int());
+            if (fields.peek() != std::char_traits<char>::eof())
+                return false;
         } else if (kind == "recall") {
             const auto next_text = [&fields] {
                 std::string cell;
@@ -487,6 +549,28 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
                         return false;
                     loot.resting = resting != 0;
                     map.loot.objects.push_back(loot);
+                }
+                if (version >= 9) {
+                    auto& progress = map.progress;
+                    progress.next_refill = next_time();
+                    const auto seed = next_time();
+                    progress.arena_rank = next_int();
+                    if (progress.next_refill < -1 || seed < -1 ||
+                        std::cmp_greater(seed, std::numeric_limits<std::uint32_t>::max()) ||
+                        progress.arena_rank < -1 || progress.arena_rank > 3)
+                        return false;
+                    if (seed >= 0)
+                        progress.population_seed = static_cast<std::uint32_t>(seed);
+                    for (int left = next_count(fields); left > 0; --left)
+                        progress.collected.insert(next_number<std::size_t>(fields));
+                    for (int left = next_count(fields); left > 0; --left) {
+                        const int id = next_int();
+                        const float x = next_float();
+                        const float y = next_float();
+                        if (id <= 0 || fields.peek() == std::char_traits<char>::eof())
+                            return false;
+                        progress.summons.push_back({id, {x, y, next_float()}});
+                    }
                 }
                 if (fields.peek() != std::char_traits<char>::eof())
                     return false;
@@ -681,6 +765,13 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
             who.poisoned_minute = next_time();
             who.diseased_minute = next_time();
             who.affliction_minute = next_time();
+            if (version >= 9) {
+                who.armor_bonus = next_int();
+                who.max_hit_point_bonus = next_int();
+                who.max_spell_point_bonus = next_int();
+                for (auto& bonus : who.derived_bonus)
+                    bonus = next_int();
+            }
         } else if (kind == "attributes" || kind == "resistances" || kind == "equipped") {
             const auto i = static_cast<std::size_t>(next_int());
             if (i >= out.party.size()) {
@@ -736,6 +827,14 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
             item.standard_strength = next_int();
             item.special_bonus = next_int();
             item.charges = next_int();
+            if (version >= 9) {
+                const int broken = next_int();
+                const int initialized = next_int();
+                if ((broken != 0 && broken != 1) || (initialized != 0 && initialized != 1))
+                    return false;
+                item.broken = broken != 0;
+                item.charges_initialized = initialized != 0;
+            }
             out.packs[i].push_back(item);
         }
     }
@@ -745,8 +844,15 @@ static bool parse_save_data(std::string_view text, SaveState& out) {
             return false;
         }
     }
-    return !out.map_file.empty() && required.size() == 4 && characters.size() == 4 &&
-           (version == 1 || ended) && (version < 4 || have_script_items);
+    for (const auto& items : out.packs) {
+        Pack pack;
+        for (const auto& item : items)
+            if (!pack.place(item))
+                return false;
+    }
+    return (version < 9 || (have_campaign && have_events)) && !out.map_file.empty() &&
+           required.size() == 4 && characters.size() == 4 && (version == 1 || ended) &&
+           (version < 4 || have_script_items);
 }
 
 bool parse_save(std::string_view text, SaveState& out) {

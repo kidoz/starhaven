@@ -62,7 +62,9 @@ struct PackedItem {
     int standard_bonus = 0;
     int standard_strength = 0;
     int special_bonus = 0;
-    int charges = 0;  // a wand's casts, the generator's roll
+    int charges = 0;
+    bool broken = false;
+    bool charges_initialized = false;  // A spent wand must stay spent when re-equipped.
 };
 
 // One character's pack.
@@ -72,7 +74,8 @@ public:
     // bottom. Returns false when there is no such place, which is the only
     // reason a pick-up fails.
     bool add(int item_id, int width, int height, bool identified = true, int standard_bonus = 0,
-             int standard_strength = 0, int special_bonus = 0, int charges = 0) {
+             int standard_strength = 0, int special_bonus = 0, int charges = 0, bool broken = false,
+             bool charges_initialized = false) {
         if (item_id <= 0 || width <= 0 || height <= 0 || width > kPackWidth ||
             height > kPackHeight) {
             return false;
@@ -81,7 +84,8 @@ public:
             for (int x = 0; x + width <= kPackWidth; ++x) {
                 if (free_at(x, y, width, height)) {
                     items_.push_back({item_id, x, y, width, height, identified, standard_bonus,
-                                      standard_strength, special_bonus, charges});
+                                      standard_strength, special_bonus, charges, broken,
+                                      charges_initialized});
                     return true;
                 }
             }
@@ -105,7 +109,7 @@ public:
     // Refuses what would overlap or overflow, like any other placement.
     bool place(const PackedItem& item) {
         if (item.item_id <= 0 || item.x < 0 || item.y < 0 || item.width <= 0 || item.height <= 0 ||
-            item.x + item.width > kPackWidth || item.y + item.height > kPackHeight ||
+            item.width > kPackWidth - item.x || item.height > kPackHeight - item.y ||
             !free_at(item.x, item.y, item.width, item.height)) {
             return false;
         }
@@ -219,6 +223,7 @@ std::string take_nearby(world::MapSession& session, const data::ItemStatsTable& 
             continue;
         }
         taken = data::cp1252_to_utf8(row->name);
+        session.progress.collected.insert(object.source_index);
         session.objects.erase(session.objects.begin() + static_cast<std::ptrdiff_t>(i));
     }
     return taken;

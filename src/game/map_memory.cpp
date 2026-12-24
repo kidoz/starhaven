@@ -23,6 +23,7 @@ MapMemory capture_map_memory(const world::MapSession& session, const Battle& bat
     memory.opened_chests = opened_chests;
     memory.remembered_day = day;
     memory.loot = loot;
+    memory.progress = session.progress;
     for (const auto& door : session.doors) {
         if (door.open) {
             memory.open_doors.push_back(door.id);
@@ -40,7 +41,8 @@ MapMemories load_map_memories(std::span<const SaveState::RememberedMap> records)
     MapMemories memories;
     for (const auto& record : records) {
         memories[map_memory_key(record.file)] = {
-            record.opened_chests, record.open_doors, record.dead, record.day, record.loot,
+            record.opened_chests, record.open_doors, record.dead,
+            record.day,           record.loot,       record.progress,
         };
     }
     return memories;
@@ -61,6 +63,7 @@ std::vector<SaveState::RememberedMap> save_map_memories(const MapMemories& memor
                 memory.open_doors,
                 memory.dead,
                 memory.loot,
+                memory.progress,
             });
         }
     }
@@ -71,8 +74,33 @@ std::vector<SaveState::RememberedMap> save_map_memories(const MapMemories& memor
         active.open_doors,
         active.dead,
         active.loot,
+        active.progress,
     });
     return records;
+}
+
+bool memory_expired(const MapMemory& memory, MapMemoryUse use, std::int64_t arrival_day,
+                    int refill_days) noexcept {
+    return use == MapMemoryUse::Revisit && refill_days > 0 &&
+           arrival_day >= memory.remembered_day &&
+           static_cast<std::uint64_t>(arrival_day) -
+                   static_cast<std::uint64_t>(memory.remembered_day) >=
+               static_cast<std::uint64_t>(refill_days);
+}
+
+bool prepare_population(const MapMemory& memory, world::MapSession& session,
+                        const data::MonsterStatsTable& monsters, assets::AssetCache& cache) {
+    const auto& progress = memory.progress;
+    if (progress.population_seed && progress.population_seed != session.progress.population_seed) {
+        world::respawn_monsters(monsters, cache, *progress.population_seed, session);
+        if (progress.population_seed != session.progress.population_seed)
+            return false;
+    }
+    for (const auto& actor : progress.summons) {
+        if (!world::summon_actor(monsters, cache, actor.monster_id, actor.position, session))
+            return false;
+    }
+    return true;
 }
 
 MapMemoryResult restore_map_memory(const MapMemory& memory, MapMemoryUse use,
@@ -80,16 +108,19 @@ MapMemoryResult restore_map_memory(const MapMemory& memory, MapMemoryUse use,
                                    Battle& battle, std::set<int>& opened_chests,
                                    std::span<world::MonsterAnimation> shown_kind,
                                    ScriptLootState* loot) {
-    if (use == MapMemoryUse::Revisit && session.refill_days > 0 &&
-        arrival_day >= memory.remembered_day &&
-        static_cast<std::uint64_t>(arrival_day) -
-                static_cast<std::uint64_t>(memory.remembered_day) >=
-            static_cast<std::uint64_t>(session.refill_days)) {
+    if (memory_expired(memory, use, arrival_day, session.refill_days)) {
         if (loot != nullptr)
             *loot = {};
         return MapMemoryResult::Expired;
     }
 
+    const auto seed = session.progress.population_seed;
+    session.progress = memory.progress;
+    if (!session.progress.population_seed)
+        session.progress.population_seed = seed;
+    std::erase_if(session.objects, [&](const auto& object) {
+        return session.progress.collected.contains(object.source_index);
+    });
     opened_chests = memory.opened_chests;
     if (loot != nullptr)
         *loot = memory.loot;

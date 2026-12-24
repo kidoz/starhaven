@@ -22,7 +22,8 @@ struct MapMemory {
     std::vector<std::uint32_t> open_doors;
     std::vector<std::size_t> dead;
     std::int64_t remembered_day = 0;
-    ScriptLootState loot;
+    ScriptLootState loot{};
+    world::MapProgress progress{};
 };
 
 using MapMemories = std::map<std::string, MapMemory>;
@@ -40,6 +41,12 @@ using MapMemories = std::map<std::string, MapMemory>;
                                                                       const MapMemory& active);
 
 enum class MapMemoryUse : std::uint8_t { Revisit, SavedSnapshot };
+[[nodiscard]] bool memory_expired(const MapMemory& memory, MapMemoryUse use,
+                                  std::int64_t arrival_day, int refill_days) noexcept;
+// Call on the unpublished, freshly loaded destination before resetting Battle.
+[[nodiscard]] bool prepare_population(const MapMemory& memory, world::MapSession& session,
+                                      const data::MonsterStatsTable& monsters,
+                                      assets::AssetCache& cache);
 enum class MapMemoryResult : std::uint8_t { Expired, Restored };
 
 // A saved active map is a snapshot, even when the previous live session was

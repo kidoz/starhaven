@@ -27,7 +27,7 @@
 
 namespace starhaven::game {
 
-inline constexpr int kSaveVersion = 8;
+inline constexpr int kSaveVersion = 9;
 inline constexpr int kOldestSaveVersion = 1;
 inline constexpr const char* kSaveMagic = "starhaven-save";
 
@@ -74,6 +74,16 @@ struct SaveState {
     int prison_terms = 0;
     bool turn_based = false;
     int hourglass_turn = 0;
+    int hours_awake = 0;
+    std::int64_t portal_used_day = -1;
+    std::int64_t bounty_month_paid = -1;
+    std::set<int> kills_this_month;
+    std::array<int, world::kScriptTimerCount> script_timers{};
+    std::set<int> character_bits;
+    std::set<int> greeted_npcs;
+    std::uint32_t event_seed = 0x9E3779B9u;
+    std::uint32_t arena_seed = 20260730;
+    std::uint32_t misc_seed = 0xA1C4E317u;
 
     // Torch Light's hours, the eye, and Lloyd's markers: where, until when.
     std::int64_t torch_until = 0;
@@ -112,7 +122,8 @@ struct SaveState {
         std::set<int> opened_chests;
         std::vector<std::uint32_t> open_doors;
         std::vector<std::size_t> dead;
-        ScriptLootState loot;
+        ScriptLootState loot{};
+        world::MapProgress progress{};
     };
     std::vector<RememberedMap> remembered;
     std::array<Character, 4> party{};
@@ -124,6 +135,7 @@ struct SaveState {
     std::vector<std::uint32_t> open_doors;
 };
 
+// Version 9 adds placed pickups, population state, refill deadlines and campaign timers.
 // Version 8 persists the world gate, picture names, and group flag masks.
 // Versions 1–7 remain readable.
 // Version 6 persists indoor face attributes and textures. Versions 1–5 remain readable.

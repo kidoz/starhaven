@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,6 +103,22 @@ struct SessionObject {
     std::string name;  // the ITEMS.TXT name of what it is, when it is an item
     int item_id = 0;   // indexes ITEMS.TXT; 0 when the object is not an item
     render::Vec3 position;
+    std::size_t source_index = 0;  // Stable across erasures in the live object list.
+};
+
+struct SummonedActor {
+    int monster_id = 0;
+    render::Vec3 position;
+};
+
+// Changes relative to the installed map, in the order needed to reconstruct
+// its actor slots before restoring defeated indices.
+struct MapProgress {
+    std::set<std::size_t> collected;
+    std::optional<std::uint32_t> population_seed;
+    std::int64_t next_refill = -1;
+    std::vector<SummonedActor> summons;
+    int arena_rank = -1;
 };
 
 enum class MapSessionError : std::uint8_t {
@@ -173,6 +190,7 @@ struct MapSession {
     int map_id = 0;
     std::array<data::MapEncounter, 3> encounters;
     std::size_t placed_actor_count = 0;
+    MapProgress progress;
 
     // Indoor geometry.
     BlvMap blv;

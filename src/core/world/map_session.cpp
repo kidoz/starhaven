@@ -319,6 +319,7 @@ bool summon_actor(const data::MonsterStatsTable& monsters, assets::AssetCache& c
     }
     const auto& row = monsters.entries()[static_cast<std::size_t>(monster_id - 1)];
     out.actors.push_back({animation, data::cp1252_to_utf8(row.name), monster_id, position});
+    out.progress.summons.push_back({monster_id, position});
     return true;
 }
 
@@ -327,6 +328,8 @@ void respawn_monsters(const data::MonsterStatsTable& monsters, assets::AssetCach
     if (out.monster_spawns.empty() || out.placed_actor_count > out.actors.size()) {
         return;
     }
+    out.progress.population_seed = seed;
+    out.progress.summons.clear();
     out.actors.resize(out.placed_actor_count);
     Mm6Random random{seed};
 
@@ -443,7 +446,8 @@ void load_placed_things(const lod::GameLodArchive& archive, const std::filesyste
         out.objects.push_back(
             {object.descriptor_index, std::move(name), object.contained_item.item_id,
              to_render_space(static_cast<int>(object.x), static_cast<int>(object.y),
-                             static_cast<int>(object.z))});
+                             static_cast<int>(object.z)),
+             out.objects.size()});
     }
 }
 
@@ -731,6 +735,8 @@ MapSessionError load_map_session(const std::filesystem::path& games_lod,
                                       b->id,
                                       b->opens,
                                       b->closes,
+                                      {},
+                                      {},
                                       {}};
                 for (const auto* n : npcs.in_building(b->id)) {
                     std::string who = data::cp1252_to_utf8(n->name);
