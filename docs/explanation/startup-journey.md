@@ -3,12 +3,15 @@ title: "Startup journey compatibility contract"
 summary: "Evidence boundaries and reproducible traces for launch, opening media, title choices, party creation, loading, and entry into New Sorpigal."
 doc_type: explanation
 status: partial
-last_updated: 2026-08-12
+last_updated: 2026-12-24
 source_files:
   - src/game/startup_flow.cpp
   - src/game/startup_media.cpp
   - src/core/platform/game_install.cpp
-  - src/main.cpp
+  - src/application/game_loop.cpp
+  - src/game/game_session.cpp
+  - src/game/save_repository.cpp
+  - tests/test_startup_journey.cpp
   - tests/test_startup_flow.cpp
   - tests/test_startup_media.cpp
   - tests/test_game_install.cpp
@@ -109,22 +112,22 @@ restart:
 | Step | Input | Expected StarHaven observation |
 | --- | --- | --- |
 | 1 | Launch and finish or skip each opening reel. | Title appears. |
-| 2 | Press `L`, or click Load. | The current slot is validated before the startup flow can become Playing. |
-| 3 | Use a valid slot. | Map, party, position, and recorded world memory replace the prepared session atomically enough for the player-visible flow, then movement becomes active. |
-| 4 | Repeat with an empty or corrupt current slot. | The flow returns to Title and does not expose a fresh party as a successful load. |
+| 2 | Press `L`, or click Load. | Nine slots show the saved map and day or the reason a slot cannot load. |
+| 3 | Select a valid slot and confirm. | Loading prepares the map, party, position and world memory before movement becomes active. |
+| 4 | Repeat with an empty or corrupt slot. | Selection stays available. Choose another slot or press Escape to return to Title. |
 
-This is a trace of StarHaven's present single-slot title action, not a claim that
-the target save-selection UI is complete.
+The slot layout and recovery choices describe StarHaven. Their correspondence
+to the original game remains unverified.
 
 ## StarHaven behavior and remaining gaps
 
-| Area | Behavior on 2026-08-12 | Compatibility consequence |
+| Area | Behavior on 2026-12-24 | Compatibility consequence |
 | --- | --- | --- |
 | Resource discovery | `--game-dir`, a persisted per-user setting, then `STARHAVEN_GAME_DIR` are validated without writing to the install. A 640x480 recovery window can select another folder. | Player-facing boot recovery is implemented; opening videos remain optional later in the flow. |
 | Opening and title | `StartupFlow` owns logo, intro, title, credits, and skip transitions. `StartupMediaController` owns one decoder at a time and reports finished, skipped, unavailable, or failed reels. `--no-movies` reaches Title without changing game state. | Opening playback completes before map construction; the order, one-reel-at-a-time skip contract, and failure cleanup are testable without SDL or proprietary data. |
-| New | Title New enters the existing party-creation screen; Enter activates the preloaded New Sorpigal session. | Destination and spawn match the observed record, but construction is not yet transactional. |
-| Load | Title Load immediately asks the current StarHaven slot to load. Invalid completion returns to Title. | A visible save-slot selector and per-slot validation are still missing. |
-| Loading | The map is prepared before title interaction, and no dedicated loading presentation owns the replacement. | This does not yet satisfy the target lifecycle even though the first location is playable. |
+| New | Title New opens party creation. Confirming enters loading. | A failed load preserves the draft for retry. |
+| Load | Title Load opens the nine-slot selector and validates each slot. | An invalid slot leaves the selector usable. |
+| Loading | Loading prepares the map memories, world and party before play begins. | A failed destination leaves the active world intact. |
 | Credits | The `credits` reel returns to Title on finish, skip, unavailable media, or Back. | This is a deliberate recoverable engine rule while the original return behavior remains unknown. |
 
 ## Testable requirements

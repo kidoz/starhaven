@@ -13,11 +13,13 @@ theme:
 nav:
   - Home: index.md
   - How-to guides:
+      - Build and test: how-to/build.md
       - Play StarHaven: how-to/play.md
   - Open-question register: open-questions.md
   - Contributing:
       - Documentation standard: contributing/documentation-standard.md
   - Explanations:
+      - Engine architecture: explanation/architecture.md
       - Startup journey: explanation/startup-journey.md
       - Campaign completion: explanation/campaign-completion.md
       - Event-script coverage: explanation/event-script-coverage.md

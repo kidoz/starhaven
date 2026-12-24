@@ -3,7 +3,7 @@ title: Play StarHaven
 summary: Launch the engine, recover a missing installation, reach the title screen, shape a party, and save through the player journey.
 doc_type: how-to
 status: verified
-last_updated: 2026-09-10
+last_updated: 2026-12-24
 tags:
   - starhaven
   - player
@@ -20,15 +20,14 @@ world still belong to their rights holders.
 
 ## Prerequisites
 
-- A built engine: `meson setup buildDir && meson compile -C buildDir` (the
-  README's Build section has the details).
+- A [built engine](build.md). The commands below use the release build.
 - Your own legally obtained MM6 installation, with `MM6.exe` and its `Data/`
   directory.
 
 ## Launch and first-run installation
 
 ```bash
-./buildDir/starhaven
+./buildRelease/starhaven
 ```
 
 With no arguments the engine opens on its own. The first launch asks for your
@@ -40,10 +39,10 @@ If the folder does not validate, the screen says which requirement is missing
 and lets you choose again or quit. The engine never writes into the game
 install.
 
-Command-line and scripted runs can point at an installation explicitly:
+Command-line and scripted runs can point at an installation explicitly.
 
 ```bash
-./buildDir/starhaven --game-dir /path/to/your/MM6/install
+./buildRelease/starhaven --game-dir /path/to/your/MM6/install
 export STARHAVEN_GAME_DIR=/path/to/your/MM6/install   # contains MM6.exe and Data/
 ```
 
@@ -98,9 +97,9 @@ valid save, or its status: `empty`, `corrupt`, `unsupported`, or
 
 The slot list refreshes every time the screen opens.
 
-A corrupt slot does not prevent using the remaining slots. Complete older
-StarHaven saves still load; saves made with this version are rejected by older
-engine builds.
+A corrupt slot leaves the remaining slots available. This engine reads complete
+StarHaven saves from versions 1–9 and writes version 9. Keep a copy of older
+saves if you plan to use them with an earlier engine build.
 
 ## The loading screen
 
@@ -116,6 +115,16 @@ world is live.
 - `F6` turns to the next slot and reports what it holds.
 - `F9` loads the current slot: the same map, the party, the position and the
   world's memory as saved.
+
+Slot 1 uses `starhaven.save` in the user settings directory. Slots 2–9 use
+`starhaven-2.save` through `starhaven-9.save`. If slot 1 is absent there, the
+game also looks for `starhaven.save` in the working directory.
+
+F5 verifies the new file before replacing a slot. When replacing an existing
+file in the settings directory, it keeps the previous file with a `.bak`
+suffix. To recover it, close the game, move the current file somewhere safe,
+then copy the backup to the original name, for example `starhaven.save.bak`
+to `starhaven.save`. Open **Load** and check the map and day.
 
 ## Recovery messages
 
@@ -134,18 +143,22 @@ or exposes a half-built world.
 
 ## Verify the journey
 
-The optional acceptance run drives a real installation through this whole
-journey and prints non-expressive PASS/FAIL lines per step:
+The optional acceptance run skips the movies, starts a party, walks, toggles
+turn mode, saves and reloads. It prints a result for each step.
 
 ```bash
 just smoke                                  # uses STARHAVEN_GAME_DIR
 just smoke --game-dir /path/to/your/MM6/install
 ```
 
+Both legs of `just smoke` share a temporary profile that the runner removes
+afterwards. Direct runs with `--smoke-new` and `--smoke-load` use a separate
+`acceptance` directory and never fall back to the player's working-directory save.
+
 ## See also
 
 - [Startup journey](../explanation/startup-journey.md) — the compatibility
   evidence behind the journey, tagged `observed`, `inferred` or `unknown`.
-- The repository README's Use section — developer flags and inspection tools.
+- [Build and test](build.md) covers developer flags and inspection tools.
 - [Campaign completion](../explanation/campaign-completion.md) — what the journal
   percentage measures and how older saves affect its history.

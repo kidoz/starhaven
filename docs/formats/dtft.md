@@ -3,10 +3,11 @@ title: "Texture frame table (DTFT.BIN)"
 summary: "Decoded texture-animation records and the remaining water-animation boundary in Might and Magic VI."
 doc_type: reference
 status: partial
-last_updated: 2026-09-10
+last_updated: 2026-12-24
 source_files:
   - src/core/world/texture_frame_table.hpp
-  - src/main.cpp
+  - src/presentation/world.cpp
+  - src/application/game_loop.cpp
 tags:
   - mm6
   - dtft

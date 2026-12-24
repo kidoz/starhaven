@@ -3,12 +3,15 @@ title: Campaign completion
 summary: How StarHaven records quest resolutions and measures its frozen journal manifest across saves.
 doc_type: explanation
 status: partial
-last_updated: 2026-09-17
+last_updated: 2026-12-24
 source_files:
   - src/game/completion.cpp
   - src/game/script_walk.hpp
   - src/game/save.cpp
   - src/game/map_memory.cpp
+  - src/game/game_session.cpp
+  - src/game/world_transition.cpp
+  - tests/test_game_session.cpp
   - tests/test_map_memory.cpp
   - tests/test_completion.cpp
   - tools/completion_census.cpp
@@ -83,8 +86,21 @@ map; versions 1–5 remain readable without inferring changes absent from the sa
 Version 7 additionally preserves persistent opcode-34 loot per remembered map,
 including motion and random state. Picked-up spawned loot stays absent; full
 packs leave it in the saved world. Versions 1–6 load with empty spawned-loot
-state. This does not extend persistence to the original placed-map objects.
-See [persistent event loot](../formats/map-events.md#persistent-event-loot).
+state. See [persistent event loot](../formats/map-events.md#persistent-event-loot).
+
+Version 8 records the world gate, picture changes and group flag masks.
+
+Version 9 records collected map objects by their original placement index.
+It stores the population seed, summons and next refill day so that the engine
+can rebuild the same population before applying defeated actor indices. A
+revisit after the map memory expires restores the original placements and
+population. A monster refill during a stay leaves collected items alone. Loading a
+snapshot restores its saved day and map history.
+
+The campaign also retains time awake, portal use, bounty progress, arena
+state and event random state. Earlier saves use defaults for data they never
+recorded. The engine cannot reconstruct which loose objects were collected
+before a version 1–8 save was written.
 
 [Opcode 33](../formats/map-events.md#opcode-33-displays-a-message-and-suspends-the-event)
 pauses an event for modal text. Save/load shortcuts are held until dismissal;

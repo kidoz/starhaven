@@ -3,7 +3,7 @@ title: "Map event scripts"
 summary: "Container framing, opcode semantics, and runtime joins for Might and Magic VI map scripts."
 doc_type: reference
 status: partial
-last_updated: 2026-11-23
+last_updated: 2026-12-24
 source_files:
   - src/core/world/collision.cpp
   - tests/test_collision.cpp
@@ -1847,7 +1847,8 @@ expires the snapshot, while loading an older saved day restores it unchanged.
 Versions 1–6 load with empty event-loot state. Invalid counts, missing fields,
 non-finite numbers and invalid record values reject the save atomically;
 missing resource joins reject destination preparation before replacing the world.
-Existing placed-map loot remains outside this new persistence slice.
+Version 9 separately records collected placed objects by their source index.
+Restoring a map removes those placements until the next refill.
 
 `evt_info --object-loot [PPM]` starts CD2 events 35/36 at entry with their default
 counter state. It applies ID 2081 and ID 1 together, checks motion, drawable

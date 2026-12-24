@@ -3,7 +3,7 @@ title: "StarHaven documentation"
 summary: "Entry point to StarHaven compatibility references, rendering explanations, and project documentation."
 doc_type: index
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - starhaven
   - documentation
@@ -23,9 +23,15 @@ behavior stays explicit in the open-question register.
 
 ## Explore the documentation
 
-- [Play StarHaven](how-to/play.md) walks the player journey: launch,
-  installation recovery, the title screen, party creation, saves, and what
-  each recovery message means.
+- [Build and test StarHaven](how-to/build.md) covers dependencies, builds,
+  automated tests and installation checks.
+- [Engine architecture](explanation/architecture.md) maps the source tree
+  to a frame, a map transition and a save.
+- [Campaign completion](explanation/campaign-completion.md) and
+  [event-script coverage](explanation/event-script-coverage.md) describe
+  what the tests establish and where gaps remain.
+- [Play StarHaven](how-to/play.md) covers launch, installation recovery,
+  party creation, saves and error messages.
 - [LOD archives](formats/lod.md) and
   [Games.lod](formats/games-lod.md) describe the game's resource containers.
 - [Outdoor maps](formats/odm.md), [terrain](formats/odm-terrain.md), and

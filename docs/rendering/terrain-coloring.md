@@ -3,8 +3,9 @@ title: "Terrain texturing"
 summary: "Implemented data path from Might and Magic VI outdoor tile identifiers to textured StarHaven terrain."
 doc_type: explanation
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 source_files:
+  - src/presentation/world.cpp
   - src/core/world/tile_table.cpp
   - src/core/world/map_session.cpp
   - src/core/render/terrain_mesh.cpp
@@ -35,7 +36,7 @@ keeps each stage separate:
 | Tile-table parser | `icons.lod/DTILE.BIN` | tile id to bitmap name and attributes | `src/core/world/tile_table.cpp` |
 | Archive and image decoder | named `BITMAPS.LOD` entry | RGBA bitmap | `src/core/world/map_session.cpp` |
 | Texture table | tile id and RGBA bitmap | dense 256-slot `render::TileSet` | `src/core/render/tile_set.cpp` |
-| Scene submission | triangle tile id | sampled terrain texture | `src/main.cpp` |
+| Scene submission | triangle tile id | sampled terrain texture | `src/presentation/world.cpp` |
 
 `load_ground_tiles` resolves only ids used by the loaded map. Empty
 `DTILE.BIN` names are reserved rows rather than parse errors; missing archive

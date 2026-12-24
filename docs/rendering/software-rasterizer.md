@@ -3,12 +3,17 @@ title: "Software rasterizer"
 summary: "Architecture, depth convention, scene pipeline, and SDL3 presentation path of the StarHaven software renderer."
 doc_type: explanation
 status: verified
-last_updated: 2026-09-20
+last_updated: 2026-12-24
 source_files:
   - src/core/render/math3d.hpp
   - src/core/render/rasterizer.cpp
   - src/core/render/scene.cpp
-  - src/main.cpp
+  - src/application/game_loop.cpp
+  - src/game/simulation.cpp
+  - src/game/simulation.hpp
+  - src/presentation/world.cpp
+  - src/presentation/ui.cpp
+  - src/presentation/services.cpp
 tags:
   - rendering
   - software-rasterizer
@@ -34,8 +39,9 @@ lighting, and depth-aware overlays share this path.
   billboards into the rasterizer's clipped, projected inputs for one camera.
 - `src/core/render/terrain_mesh.{hpp,cpp}` turns the 128×128 outdoor height
   grid into indexed triangles with normals, texture coordinates, and tile ids.
-- `src/main.cpp` resolves scene assets, submits world and interface layers,
-  and presents the framebuffer through SDL3.
+- `src/presentation/` draws world geometry, services and interface layers.
+- `src/application/game_loop.cpp` samples input, advances the active session,
+  orders drawing and presents the framebuffer through SDL3.
 
 ## Depth convention
 
@@ -52,7 +58,13 @@ in screen space and divides per fragment.
 
 ## Frame pipeline
 
-For each visible game frame, `src/main.cpp`:
+Interactive play uses a monotonic clock and fixed 1/60-second simulation
+steps. A frame can run zero or several steps. Catch-up stops at 250 ms,
+and inactive worlds and modal script messages discard elapsed time. Smoke
+runs and screenshots use one step per active frame. The session settles
+rewards independently of whether the HUD is visible.
+
+For each visible game frame the application
 
 1. updates the camera and calls `SceneRenderer::begin` to clear color and
    depth;
