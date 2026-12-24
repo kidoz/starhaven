@@ -26,13 +26,46 @@ just bench-all              # every map, slowest ten
 
 `--bench N` uses a still camera and reports the median and 95th percentile
 for geometry, billboards and their combined frame time. It uses the full
-640 × 480 buffer with fixed lighting. It excludes the gameplay sky pass,
+640 × 480 buffer with fixed lighting. It excludes the gameplay sky and haze passes,
 animated palette updates, the HUD, simulation and SDL presentation.
 
 For a local regression check, use [the graphics checks](../how-to/build.md#check-graphics).
 Use the same compiler, build type, system, installation and frame count.
 Repeat a timing failure on an idle machine before interpreting the result.
-The measurements below predate the current viewport and lighting changes.
+## Terrain and lighting comparison
+
+On 2026-12-24 the release builds used Apple Clang 21 on macOS arm64.
+Each run used the default camera and 120 frames per map at 640 × 480.
+The initial build was `ac0e8c6`. The updated build adds filtered terrain
+levels and interpolated terrain brightness. Times are in milliseconds.
+
+| Map | Initial median | Updated median | Initial p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `OutE3.Odm` | 7.76 | 7.75 | 7.96 | 7.98 |
+| `OutC2.Odm` | 9.55 | 9.52 | 9.85 | 9.81 |
+| `CD1.Blv` | 12.96 | 13.03 | 13.51 | 13.50 |
+| `Hive.Blv` | 2.98 | 3.01 | 3.43 | 3.50 |
+
+The largest median change was 0.07 ms. Run-to-run variation was of
+similar magnitude.
+
+To include sky, haze, water and interface work, a separate check timed
+the entire `--screenshot` process with the SDL dummy video and audio
+drivers, software presentation, `--no-music` and `--no-movies`. Each
+scene used the arguments in `tools/render_check.py`. Four runs per build
+alternated which executable ran first. Median elapsed time includes
+startup, loading, 90 frames and writing one PPM.
+
+| Scene | Initial seconds | Updated seconds | Change |
+| --- | ---: | ---: | ---: |
+| Day | 1.176 | 1.264 | +7.5% |
+| Coast | 0.909 | 1.005 | +10.5% |
+| Castle | 1.049 | 1.082 | +3.1% |
+| Town | 1.019 | 1.113 | +9.2% |
+
+The coast showed the largest increase. Neither check measures interactive
+frame pacing on a physical display. The older measurements below predate
+the current viewport and lighting changes.
 
 ## Build type matters more than anything here
 

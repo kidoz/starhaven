@@ -77,7 +77,7 @@ just smoke --no-music
 
 The first command after setup loads the maps and reports failures and
 placeholder rows separately. The second drives startup, party creation,
-movement, turn mode, saving and reloading in a temporary profile. It skips
+movement, directory input, a combat turn, saving and reloading in a temporary profile. It skips
 opening movies. Add `--smoke-event N` to check a particular starting-map
 event. An event that opens a building also exercises the establishment screen.
 
@@ -110,9 +110,11 @@ just graphics --record /tmp/starhaven-baseline.json
 just graphics --compare /tmp/starhaven-baseline.json
 ```
 
-The check captures ten scenes twice, including two indoor maps, day and
-night views, the coast and interface screens. It checks repeatability,
-daylight, the castle background and the creation screen's green mask.
+The check captures each scene twice, including indoor and outdoor views,
+day and night, a riverbank, shops, spell selection and equipment. It checks repeatability,
+daylight, the castle background, the creation mask, the camp landscape and
+the equipped portrait. It also compares mouse navigation at different
+window scales with direct views of the pack, spellbook and display settings.
 Temporary screenshots are deleted. The optional JSON contains pixel
 hashes, the frame count and stage timings. Keep the baseline local and
 compare with the same game data and build environment.
@@ -122,6 +124,16 @@ fails if any image changes or if a map's median or 95th percentile frame
 time increases by more than 25%. Set `--max-regression` to change the
 percentage. Use `--frames 0` on both runs for image checks alone.
 Inspect deliberate visual changes before recording a new baseline.
+
+To reproduce a mouse route locally, repeat `--click X,Y` with `--screenshot`.
+Coordinates refer to the 640 × 480 game image, starting at its top left.
+Each click runs on a separate frame. This example opens the first party
+member's pack from the character sheet at 3× scale.
+
+```sh
+./buildRelease/starhaven OutE3.Odm --no-music --no-movies --scale 3 --sheet 1 \
+  --click 336,61 --screenshot /tmp/starhaven-pack.ppm
+```
 
 ## Preview the documentation
 
