@@ -3,12 +3,13 @@ title: "Software rasterizer"
 summary: "Architecture, depth convention, scene pipeline, and SDL3 presentation path of the StarHaven software renderer."
 doc_type: explanation
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 source_files:
   - src/core/render/math3d.hpp
   - src/core/render/rasterizer.cpp
   - src/core/render/scene.cpp
   - src/application/game_loop.cpp
+  - src/presentation/world.cpp
   - src/game/simulation.cpp
   - src/game/simulation.hpp
   - src/presentation/world.cpp
@@ -104,6 +105,14 @@ their decoded texture names, and sprite-frame tables select directional
 billboards. Texture samples are modulated by daylight, the outdoor sun, indoor
 static lights, or per-object brightness before the fragment reaches the color
 buffer.
+
+When the eye is within the rendered height of a tree, the tree fades
+over the last 256 units outside its collision radius. Trees with events
+remain visible. The renderer draws faded trees from farthest to nearest
+after opaque sprites and blends only fragments that pass the depth test.
+The two triangles of a fading billboard share an edge with a single owner
+so that the diagonal blends once. The Mire scene in `tools/render_check.py`
+checks that the close trunk leaves landscape detail visible.
 
 The sky uses the world ray through each pixel center. Its horizontal
 coordinate repeats four times around the horizon. The vertical coordinate

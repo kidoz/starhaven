@@ -147,7 +147,7 @@ void SceneRenderer::draw_triangle(std::span<const Vec3, 3> world, std::span<cons
 
 void SceneRenderer::draw_lit_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv,
                                       const std::array<float, 3>& shades, const Texture& texture,
-                                      WrapMode wrap, bool cull_backfaces) {
+                                      WrapMode wrap, bool cull_backfaces, float opacity) {
     // Clip in view space, where u and v are still linear, then project. Doing
     // it the other way round would interpolate texture coordinates across the
     // near plane incorrectly.
@@ -180,13 +180,13 @@ void SceneRenderer::draw_lit_triangle(std::span<const Vec3, 3> world, std::span<
             framebuffer_.draw_triangle(screen[0], screen[1], screen[2], cull_backfaces);
         } else {
             framebuffer_.draw_triangle_textured(screen[0], screen[1], screen[2], texture, wrap,
-                                                cull_backfaces);
+                                                cull_backfaces, opacity);
         }
     }
 }
 
 void SceneRenderer::draw_billboard(Vec3 base, float width, float height, const Texture& texture,
-                                   float shade, bool mirror) {
+                                   float shade, bool mirror, float opacity) {
     if (texture.empty() || width <= 0.0f || height <= 0.0f) {
         return;
     }
@@ -201,11 +201,13 @@ void SceneRenderer::draw_billboard(Vec3 base, float width, float height, const T
     const float u1 = mirror ? 0.0f : 1.0f;
     const std::array<Vec3, 3> first = {tl, bl, br};
     const std::array<Vec2, 3> first_uv = {Vec2{u0, 0}, Vec2{u0, 1}, Vec2{u1, 1}};
-    draw_triangle(first, first_uv, shade, texture, WrapMode::Clamp, false);
+    draw_lit_triangle(first, first_uv, {shade, shade, shade}, texture, WrapMode::Clamp, false,
+                      opacity);
 
     const std::array<Vec3, 3> second = {tl, br, tr};
     const std::array<Vec2, 3> second_uv = {Vec2{u0, 0}, Vec2{u1, 1}, Vec2{u1, 0}};
-    draw_triangle(second, second_uv, shade, texture, WrapMode::Clamp, false);
+    draw_lit_triangle(second, second_uv, {shade, shade, shade}, texture, WrapMode::Clamp, false,
+                      opacity);
 }
 
 bool write_ppm(const std::string& path, const Framebuffer& fb) {

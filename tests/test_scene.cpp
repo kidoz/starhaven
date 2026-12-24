@@ -328,3 +328,19 @@ TEST_CASE("pointer regions are modal, half-open and paint ordered", "[scene]") {
     controls.reset(Panel::Book);
     CHECK_FALSE(controls.hit(Panel::Book, 9, 60));
 }
+
+TEST_CASE("a fading billboard blends with distant scenery and respects nearer depth", "[scene]") {
+    SceneRenderer scene(64, 64);
+    scene.begin(Camera{}, {0, 0, 200, 255});
+    Texture tree;
+    REQUIRE(Texture::create(1, 1, {200, 0, 0, 255}, tree));
+    const auto pixels = scene.framebuffer().color();
+    constexpr auto kCenter = 4 * (32 * 64 + 32);
+    scene.draw_billboard({0, -100, -200}, 200, 200, tree, 1, false, 0);
+    REQUIRE(scene.framebuffer().depth_at(32, 32) == 1);
+    scene.draw_billboard({0, -100, -200}, 200, 200, tree, 1, false, 0.5f);
+    REQUIRE(pixels[kCenter] == 100);
+    REQUIRE(pixels[kCenter + 2] == 100);
+    scene.draw_billboard({0, -100, -400}, 200, 200, tree);
+    REQUIRE(pixels[kCenter + 2] == 100);
+}

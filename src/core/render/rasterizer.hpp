@@ -103,7 +103,8 @@ public:
     // Drawing with an empty texture is a no-op rather than an error; callers
     // resolving textures from archives may legitimately not have one yet.
     void draw_triangle_textured(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
-                                const Texture& texture, WrapMode wrap, bool cull_backfaces);
+                                const Texture& texture, WrapMode wrap, bool cull_backfaces,
+                                float opacity = 1.0f);
 
     // Draw a z-tested line (wireframe) in the given color. Used for debugging
     // overlays such as model bounding boxes.
@@ -114,6 +115,10 @@ public:
     void draw_point(const ScreenVertex& p, Color color);
 
 private:
+    template <bool Blend>
+    void textured(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
+                  const Texture& texture, WrapMode wrap, bool cull_backfaces, float opacity);
+
     int width_;
     int height_;
     Viewport view_;

@@ -66,7 +66,7 @@ public:
 
     void draw_lit_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv,
                            const std::array<float, 3>& shades, const Texture& texture,
-                           WrapMode wrap, bool cull_backfaces);
+                           WrapMode wrap, bool cull_backfaces, float opacity = 1.0f);
 
     // Rasterize a camera-facing quad standing on `base`, `width` wide and
     // `height` tall. Fully transparent texels are skipped by the rasterizer,
@@ -74,7 +74,7 @@ public:
     // `mirror` flips the texture left to right, which is how a sprite with
     // five views covers the whole circle: see docs/formats/dsft.md.
     void draw_billboard(Vec3 base, float width, float height, const Texture& texture,
-                        float shade = 1.0f, bool mirror = false);
+                        float shade = 1.0f, bool mirror = false, float opacity = 1.0f);
 
     // Project a world point for overlay drawing (lines, points). Returns false
     // when the point is behind the camera.

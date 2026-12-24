@@ -90,11 +90,19 @@ void Framebuffer::draw_triangle(const ScreenVertex& v0, const ScreenVertex& seco
 
 void Framebuffer::draw_triangle_textured(const ScreenVertex& a, const ScreenVertex& b,
                                          const ScreenVertex& c, const Texture& texture,
-                                         WrapMode wrap, bool cull_backfaces) {
-    if (texture.empty()) {
-        return;  // nothing resolved for this surface yet
-    }
+                                         WrapMode wrap, bool cull_backfaces, float opacity) {
+    if (texture.empty() || !(opacity > 0.0f))
+        return;
+    if (opacity < 1.0f)
+        textured<true>(a, b, c, texture, wrap, cull_backfaces, opacity);
+    else
+        textured<false>(a, b, c, texture, wrap, cull_backfaces, 1.0f);
+}
 
+template <bool Blend>
+void Framebuffer::textured(const ScreenVertex& a, const ScreenVertex& b, const ScreenVertex& c,
+                           const Texture& texture, WrapMode wrap, bool cull_backfaces,
+                           float opacity) {
     float area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
     if (area == 0.0f) {
         return;  // degenerate
@@ -148,12 +156,22 @@ void Framebuffer::draw_triangle_textured(const ScreenVertex& a, const ScreenVert
         for (int x = x0; x <= x1; ++x) {
             const float px = static_cast<float>(x) + 0.5f;
             const float py = static_cast<float>(y) + 0.5f;
-            const float e0 = edge(v1.x, v1.y, v2.x, v2.y, px, py);
-            const float e1 = edge(v2.x, v2.y, v0.x, v0.y, px, py);
-            const float e2 = edge(v0.x, v0.y, v1.x, v1.y, px, py);
-            if (e0 < 0 || e1 < 0 || e2 < 0) {
+            // The two halves of a fading quad must agree on their shared
+            // edge. Evaluate it in one order and assign ties to one side.
+            const auto coverage = [px, py](const ScreenVertex& u, const ScreenVertex& v) {
+                if constexpr (Blend) {
+                    if (u.y > v.y || (u.y == v.y && u.x > v.x)) {
+                        const float e = -edge(v.x, v.y, u.x, u.y, px, py);
+                        return e == 0 ? -1.0f : e;
+                    }
+                }
+                return edge(u.x, u.y, v.x, v.y, px, py);
+            };
+            const float e0 = coverage(v1, v2);
+            const float e1 = coverage(v2, v0);
+            const float e2 = coverage(v0, v1);
+            if (e0 < 0 || e1 < 0 || e2 < 0)
                 continue;
-            }
 
             const float w0 = e0 * inv_area;
             const float w1 = e1 * inv_area;
@@ -185,14 +203,22 @@ void Framebuffer::draw_triangle_textured(const ScreenVertex& a, const ScreenVert
 
             // Interpolate lighting in the same space as the texture.
             const auto rgb = (rgb0 * w0 + rgb1 * w1 + rgb2 * w2) * w_recip;
+            // Partially faded sprites are submitted back to front after
+            // opaque geometry. Keep the depth test for foreground objects.
+            const auto channel = [=](std::uint8_t src, float shade, std::uint8_t dst) {
+                const float lit = std::clamp(static_cast<float>(src) * shade, 0.0f, 255.0f);
+                if constexpr (Blend) {
+                    const auto background = static_cast<float>(dst);
+                    return static_cast<std::uint8_t>(background + (lit - background) * opacity);
+                }
+                return static_cast<std::uint8_t>(lit);
+            };
             depth_[idx] = z;
-            color_[idx * 4 + 0] = static_cast<std::uint8_t>(
-                std::clamp(static_cast<float>(texel.r) * rgb.x, 0.0f, 255.0f));
-            color_[idx * 4 + 1] = static_cast<std::uint8_t>(
-                std::clamp(static_cast<float>(texel.g) * rgb.y, 0.0f, 255.0f));
-            color_[idx * 4 + 2] = static_cast<std::uint8_t>(
-                std::clamp(static_cast<float>(texel.b) * rgb.z, 0.0f, 255.0f));
-            color_[idx * 4 + 3] = texel.a;
+            const auto offset = static_cast<std::size_t>(idx) * 4;
+            color_[offset] = channel(texel.r, rgb.x, color_[offset]);
+            color_[offset + 1] = channel(texel.g, rgb.y, color_[offset + 1]);
+            color_[offset + 2] = channel(texel.b, rgb.z, color_[offset + 2]);
+            color_[offset + 3] = texel.a;
         }
     }
 }

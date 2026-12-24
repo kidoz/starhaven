@@ -3,7 +3,7 @@ title: Build and test StarHaven
 summary: Compile the engine, run its tests, check an installation and preview the documentation.
 doc_type: how-to
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 source_files:
   - meson.build
   - tests/meson.build
@@ -111,8 +111,9 @@ just graphics --compare /tmp/starhaven-baseline.json
 ```
 
 The check captures each scene twice, including indoor and outdoor views,
-day and night, a riverbank, shops, spell selection and equipment. It checks repeatability,
-daylight, the castle background, the creation mask, the camp landscape and
+day and night, a riverbank, a close tree, shops, spell selection and
+equipment. It checks repeatability, daylight, landscape detail behind the
+tree, the castle background, the creation mask, the camp landscape and
 the equipped portrait. It also compares mouse navigation at different
 window scales with direct views of the pack, spellbook and display settings.
 Temporary screenshots are deleted. The optional JSON contains pixel

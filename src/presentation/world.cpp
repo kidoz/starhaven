@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <functional>
+
 #include "core/lod/lod_archive.hpp"
 #include "game/completion.hpp"
 #include "game/enchant.hpp"
@@ -134,8 +137,8 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
                      SpriteLighting lighting, std::span<const ActorPose> poses) {
     const auto draw = [&](const std::string& animation, const render::Vec3& position, float scale,
                           game::SpriteView view = {},
-                          std::optional<std::uint32_t> animation_ticks = {},
-                          bool luminous = false) {
+                          std::optional<std::uint32_t> animation_ticks = {}, bool luminous = false,
+                          float opacity = 1.0f) {
         const game::SpriteChoice pick = game::choose_sprite(
             session.sprite_frames, animation, animation_ticks.value_or(ticks), view.index);
         if (pick.entry.empty() || pick.scale == 0) {
@@ -147,18 +150,38 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
         }
         const float size = scale * pick.scale;
         const float height = static_cast<float>(tex.height()) * size;
+        if (eye.y < position.y || eye.y > position.y + height)
+            opacity = 1.0f;
         const auto center = position + render::Vec3{0, height * 0.5f, 0};
         const float width = static_cast<float>(tex.width()) * size;
         if (!scene.might_see(center, 0.5f * (width + height)))
             return;
         scene.draw_billboard(position, width, height, tex, luminous ? 1.0f : lighting.at(center),
-                             view.mirror);
+                             view.mirror, opacity);
     };
 
+    struct NearTree {
+        const world::SessionDecoration* tree;
+        float distance;
+        float opacity;
+    };
+    std::vector<NearTree> near_trees;
     for (const auto& d : session.decorations) {
-        if (d.visible()) {
-            draw(session.decoration_animation(d), d.position, kDecorationScale);
+        if (!d.visible())
+            continue;
+        // A camera-facing trunk can fill the viewport even at the edge
+        // of its collision cylinder. Leave quest targets fully visible.
+        const auto* type = session.decoration_types.at(d.descriptor_id);
+        if (type != nullptr && type->group == "tree" && d.event_id == 0 && !d.event_value) {
+            const float distance = std::sqrt(game::flat_squared(eye, d.position));
+            const auto radius = static_cast<float>(d.radius);
+            if (distance < radius + 256) {
+                const float opacity = std::max(0.0f, (distance - radius) / 256.0f);
+                near_trees.push_back({&d, distance, opacity});
+                continue;
+            }
         }
+        draw(session.decoration_animation(d), d.position, kDecorationScale);
     }
     // A monster is drawn from the side you are standing on: the view is the
     // angle between where it faces and where you are.
@@ -187,6 +210,10 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
     for (const auto& l : launches) {
         draw(l.animation, l.position, kObjectScale, {}, l.animation_ticks, true);
     }
+    std::ranges::sort(near_trees, std::greater{}, &NearTree::distance);
+    for (const auto& t : near_trees)
+        draw(session.decoration_animation(*t.tree), t.tree->position, kDecorationScale, {}, {},
+             false, t.opacity);
 }
 
 void draw_boxes(render::SceneRenderer& scene, const world::MapSession& session) {

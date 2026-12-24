@@ -23,6 +23,8 @@ SCENES = {
               "--fly", "--time", "12"],
     "shore": ["OutE3.Odm", "--pos", "-20323,160,-10112", "--look", "-90,-21",
               "--fly", "--time", "9"],
+    "trunk": ["OutC3.Odm", "--pos", "-13575.7,338.408,-14684", "--look", "-17.43,0",
+              "--time", "8"],
     "castle": ["CD1.Blv"],
     "hive": ["Hive.Blv"],
     "creation": ["OutE3.Odm", "--create"],
@@ -107,6 +109,11 @@ def screenshots(binary):
         raise SystemExit("Different scenes produced identical frames")
     if sum(world(images["day"])) <= sum(world(images["night"])):
         raise SystemExit("Daylight should brighten the outdoor view")
+    # At this saved position a single trunk used to cover the entire patch
+    # with seven colors. Require visible landscape detail through the trunk.
+    patch = crop(images["trunk"], 215, 60, 440, 220)
+    if len(set(zip(patch[::3], patch[1::3], patch[2::3]))) < 100:
+        raise SystemExit("Close tree obscures the Mire view")
     clear = count_color(world(images["castle"]), bytes((16, 16, 24)))
     if clear > 460 * 344 * 0.01:
         raise SystemExit(f"Castle view has {clear} clear-color pixels")
