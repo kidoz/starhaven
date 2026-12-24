@@ -1,4 +1,5 @@
 #include "core/lod/lod_archive.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/io/byte_reader.hpp"
 
@@ -23,8 +24,6 @@ constexpr std::uint32_t kCountOffset = 0x11C;         // 284
 constexpr std::uint32_t kEntrySize = 32;
 constexpr std::uint32_t kEntryNameSize = 16;
 constexpr std::uint32_t kEntryAddrOffset = 16;
-constexpr std::uint32_t kEntrySizeFieldOffset = 20;
-constexpr std::uint32_t kEntryUnpackedOffset = 24;
 
 // Heroes III uses a version code <= 0xFFFF at offset 4; we only support MM6+.
 constexpr std::uint32_t kVersionCodeHeroes3Max = 0xFFFF;
@@ -59,7 +58,7 @@ constexpr std::uint32_t kVersionCodeHeroes3Max = 0xFFFF;
     }
     std::error_code ec;
     auto size = std::filesystem::file_size(path, ec);
-    if (ec) {
+    if (ec || size > io::kMaxArchiveBytes) {
         return LodError::Io;
     }
     out.resize(static_cast<std::size_t>(size));

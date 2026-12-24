@@ -1,4 +1,5 @@
 #include "core/image/bitmap.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/image/zlib_util.hpp"
 #include "core/io/byte_reader.hpp"
@@ -35,17 +36,19 @@ BitmapError decode_bitmap_impl(std::span<const std::byte> entry, int cycle_lo, i
     }
 
     io::ByteReader r{entry};
-    r.seek(0x10);
+    if (!r.seek(0x10))
+        return BitmapError::TooSmall;
     const std::uint32_t size = r.read_u32_le();
     const std::uint32_t data_size = r.read_u32_le();
     const std::uint16_t width = r.read_u16_le();
     const std::uint16_t height = r.read_u16_le();
     // Skip widthLn2/heightLn2/widthMinus1/heightMinus1/paletteId/anotherPaletteId.
-    r.seek(0x28);
+    if (!r.seek(0x28))
+        return BitmapError::TooSmall;
     const std::uint32_t decompressed_size = r.read_u32_le();
     const std::uint32_t flags = r.read_u32_le();
 
-    if (width == 0 || height == 0) {
+    if (!io::valid_image_size(width, height)) {
         return BitmapError::BadDimensions;
     }
     if (static_cast<std::uint64_t>(width) * height != size) {

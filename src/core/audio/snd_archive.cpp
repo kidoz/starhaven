@@ -1,4 +1,5 @@
 #include "core/audio/snd_archive.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/image/zlib_util.hpp"
 #include "core/io/byte_reader.hpp"
@@ -99,7 +100,7 @@ SndError SndArchive::open(const std::filesystem::path& path, SndArchive& out) {
         return SndError::BadCount;
     }
     const std::uint64_t dir_end = 4 + static_cast<std::uint64_t>(count) * kSndEntrySize;
-    if (dir_end > file_size) {
+    if (dir_end > file_size || dir_end > io::kMaxResourceBytes) {
         return SndError::BadCount;
     }
 
@@ -152,6 +153,8 @@ SndError SndArchive::read(std::size_t index, std::vector<std::uint8_t>& out) {
     }
     const SndEntry& e = entries_[index];
 
+    if (e.packed_size > io::kMaxResourceBytes || e.unpacked_size > io::kMaxResourceBytes)
+        return SndError::BadOffset;
     std::vector<std::byte> stored(e.packed_size);
     if (in_memory_) {
         if (e.offset + e.packed_size > memory_.size()) {

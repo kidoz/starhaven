@@ -1,4 +1,5 @@
 #include "core/image/sprite.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/image/zlib_util.hpp"
 #include "core/io/byte_reader.hpp"
@@ -13,7 +14,6 @@ using detail::inflate_all;
 namespace {
 
 // Header field offsets (see docs/formats/sprite.md).
-constexpr std::uint32_t kNameSize = 12;
 constexpr std::uint32_t kDataSizeOff = 0x0C;
 constexpr std::uint32_t kWidthOff = 0x10;
 constexpr std::uint32_t kHeightOff = 0x12;
@@ -30,18 +30,23 @@ SpriteError read_sprite_header(std::span<const std::byte> entry, SpriteHeader& o
     }
 
     io::ByteReader r{entry};
-    r.seek(kDataSizeOff);
+    if (!r.seek(kDataSizeOff))
+        return SpriteError::TooSmall;
     out.data_size = r.read_u32_le();
-    r.seek(kWidthOff);
+    if (!r.seek(kWidthOff))
+        return SpriteError::TooSmall;
     out.width = r.read_u16_le();
-    r.seek(kHeightOff);
+    if (!r.seek(kHeightOff))
+        return SpriteError::TooSmall;
     out.height = r.read_u16_le();
-    r.seek(kPaletteIdOff);
+    if (!r.seek(kPaletteIdOff))
+        return SpriteError::TooSmall;
     out.palette_id = r.read_u16_le();
-    r.seek(kDecompressedOff);
+    if (!r.seek(kDecompressedOff))
+        return SpriteError::TooSmall;
     out.decompressed_size = r.read_u32_le();
 
-    if (out.width == 0 || out.height == 0) {
+    if (!io::valid_image_size(out.width, out.height) || out.data_size > io::kMaxResourceBytes) {
         return SpriteError::BadDimensions;
     }
 
@@ -59,7 +64,8 @@ SpriteError read_sprite_header(std::span<const std::byte> entry, SpriteHeader& o
     for (std::uint16_t y = 0; y < out.height; ++y) {
         const std::uint64_t off = static_cast<std::uint64_t>(kSpriteHeaderSize) +
                                   static_cast<std::uint64_t>(y) * kSpriteLineSize;
-        r.seek(static_cast<std::size_t>(off));
+        if (!r.seek(static_cast<std::size_t>(off)))
+            return SpriteError::LineTableTruncated;
         SpriteLine line;
         // Line record: begin(i16), end(i16), offset(u32) = 8 bytes total.
         line.begin = static_cast<std::int16_t>(r.read_u16_le());

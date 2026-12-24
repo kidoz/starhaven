@@ -10,9 +10,11 @@ namespace {
 
 // Shared inflate loop. `window_bits` selects the header mode.
 [[nodiscard]] bool inflate_with(std::span<const std::byte> src, std::vector<std::uint8_t>& dst,
-                                int window_bits) {
+                                int window_bits, std::size_t limit) {
     dst.clear();
 
+    if (src.size() > io::kMaxResourceBytes || limit > io::kMaxResourceBytes)
+        return false;
     z_stream zs{};
     zs.next_in = reinterpret_cast<Bytef*>(const_cast<std::byte*>(src.data()));
     zs.avail_in = static_cast<uInt>(src.size());
@@ -29,6 +31,10 @@ namespace {
         zs.avail_out = static_cast<uInt>(buf.size());
         const int rc = ::inflate(&zs, Z_NO_FLUSH);
         const std::size_t produced = buf.size() - zs.avail_out;
+        if (produced > limit - dst.size()) {
+            ok = false;
+            break;
+        }
         dst.insert(dst.end(), buf.data(), buf.data() + produced);
         if (rc == Z_STREAM_END) {
             break;
@@ -44,14 +50,17 @@ namespace {
         }
     }
     inflateEnd(&zs);
+    if (!ok)
+        dst.clear();
     return ok;
 }
 
 }  // namespace
 
-bool inflate_all(std::span<const std::byte> src, std::vector<std::uint8_t>& dst) {
+bool inflate_all(std::span<const std::byte> src, std::vector<std::uint8_t>& dst,
+                 std::size_t limit) {
     // windowBits = 15 + 32 asks zlib to auto-detect zlib or gzip headers.
-    return inflate_with(src, dst, 15 + 32);
+    return inflate_with(src, dst, 15 + 32, limit);
 }
 
 bool inflate_raw(std::span<const std::byte> src, std::vector<std::uint8_t>& dst) {
@@ -61,7 +70,7 @@ bool inflate_raw(std::span<const std::byte> src, std::vector<std::uint8_t>& dst)
     if (src.size() < 2) {
         return false;
     }
-    return inflate_with(src.subspan(2), dst, -15);
+    return inflate_with(src.subspan(2), dst, -15, io::kMaxResourceBytes);
 }
 
 }  // namespace starhaven::image::detail

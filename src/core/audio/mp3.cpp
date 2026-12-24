@@ -1,4 +1,5 @@
 #include "core/audio/mp3.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +17,7 @@ namespace starhaven::audio {
 
 Mp3Error decode_mp3(std::span<const std::uint8_t> data, WavAudio& out) {
     out = WavAudio{};
-    if (data.empty()) {
+    if (data.empty() || data.size() > io::kMaxResourceBytes) {
         return Mp3Error::NotMp3;
     }
 
@@ -46,6 +47,11 @@ Mp3Error decode_mp3(std::span<const std::uint8_t> data, WavAudio& out) {
         decoded_any = true;
         channels = info.channels;
         rate = info.hz;
+        if (out.samples.size() + static_cast<std::size_t>(samples * info.channels) >
+            io::kMaxResourceBytes / sizeof(std::int16_t)) {
+            out = {};
+            return Mp3Error::BadFormat;
+        }
         out.samples.insert(out.samples.end(), frame.begin(),
                            frame.begin() + static_cast<std::ptrdiff_t>(samples * info.channels));
     }
@@ -69,7 +75,7 @@ Mp3Error decode_mp3_file(const std::filesystem::path& path, WavAudio& out) {
     }
     file.seekg(0, std::ios::end);
     const std::streamoff end = file.tellg();
-    if (end <= 0) {
+    if (end <= 0 || static_cast<std::uintmax_t>(end) > io::kMaxResourceBytes) {
         return Mp3Error::Io;
     }
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(end));

@@ -13,6 +13,7 @@
 #include <zlib.h>
 
 #include "core/image/bitmap.hpp"
+#include "core/image/zlib_util.hpp"
 
 using namespace starhaven::image;
 
@@ -194,4 +195,16 @@ TEST_CASE("corrupt zlib pixel data is rejected", "[bitmap]") {
     }
     Bitmap b;
     REQUIRE(decode_bitmap(v, b) == BitmapError::InflateFailed);
+}
+
+TEST_CASE("shared inflate limit accepts an exact fit and discards a partial result", "[bitmap]") {
+    const std::vector<std::uint8_t> pixels(18500, 42);
+    std::vector<std::uint8_t> compressed;
+    REQUIRE(zlib_compress(pixels, compressed));
+    const auto source = std::as_bytes(std::span(compressed));
+    std::vector<std::uint8_t> out;
+    REQUIRE(starhaven::image::detail::inflate_all(source, out, pixels.size()));
+    REQUIRE(out == pixels);
+    REQUIRE_FALSE(starhaven::image::detail::inflate_all(source, out, pixels.size() - 1));
+    REQUIRE(out.empty());
 }

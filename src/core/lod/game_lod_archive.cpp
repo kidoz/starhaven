@@ -1,4 +1,5 @@
 #include "core/lod/game_lod_archive.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/io/byte_reader.hpp"
 
@@ -28,7 +29,6 @@ constexpr std::uint32_t kHdrDescriptionSize = 80;
 constexpr std::uint32_t kHdrNumDirsOff = 0xAC;
 
 constexpr std::uint32_t kEntryDataOff = 0x10;
-constexpr std::uint32_t kEntryDataSize = 0x14;
 constexpr std::uint32_t kEntryNumItemsOff = 0x1C;
 
 [[nodiscard]] GameLodError read_file(const std::filesystem::path& path,
@@ -39,7 +39,7 @@ constexpr std::uint32_t kEntryNumItemsOff = 0x1C;
     }
     std::error_code ec;
     auto size = std::filesystem::file_size(path, ec);
-    if (ec) {
+    if (ec || size > io::kMaxArchiveBytes) {
         return GameLodError::Io;
     }
     out.resize(static_cast<std::size_t>(size));

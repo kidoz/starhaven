@@ -1,4 +1,5 @@
 #include "core/video/vid_archive.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/io/byte_reader.hpp"
 
@@ -109,7 +110,7 @@ VidError VidArchive::open(const std::filesystem::path& path, VidArchive& out) {
         return VidError::BadCount;
     }
     const std::uint64_t dir_end = 4 + static_cast<std::uint64_t>(count) * kVidEntrySize;
-    if (dir_end > file_size) {
+    if (dir_end > file_size || dir_end > io::kMaxResourceBytes) {
         return VidError::BadCount;
     }
 
@@ -162,7 +163,7 @@ bool VidArchive::read(std::size_t index, std::vector<std::byte>& out) {
         return false;
     }
     const VidEntry& e = entries_[index];
-    if (e.offset + e.size > file_size_) {
+    if (e.size > io::kMaxResourceBytes || e.offset + e.size > file_size_) {
         return false;
     }
     const auto size = static_cast<std::size_t>(e.size);

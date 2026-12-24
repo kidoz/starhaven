@@ -1,6 +1,7 @@
 #ifndef STARHAVEN_CORE_IMAGE_ZLIB_UTIL_HPP
 #define STARHAVEN_CORE_IMAGE_ZLIB_UTIL_HPP
 
+#include "core/io/resource_limits.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -10,7 +11,8 @@ namespace starhaven::image::detail {
 
 // zlib-inflate src into dst. Returns false on any zlib error. Uses auto-detect
 // header mode (zlib or gzip). Shared by the bitmap and sprite decoders.
-[[nodiscard]] bool inflate_all(std::span<const std::byte> src, std::vector<std::uint8_t>& dst);
+[[nodiscard]] bool inflate_all(std::span<const std::byte> src, std::vector<std::uint8_t>& dst,
+                               std::size_t limit = io::kMaxResourceBytes);
 
 // Inflate a zlib stream as raw deflate, skipping its 2-byte header and
 // ignoring the trailing Adler-32 checksum.

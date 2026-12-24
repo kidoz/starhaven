@@ -1,4 +1,5 @@
 #include "core/image/pcx.hpp"
+#include "core/io/resource_limits.hpp"
 
 #include "core/image/zlib_util.hpp"
 #include "core/io/byte_reader.hpp"
@@ -43,11 +44,14 @@ BitmapError decode_pcx_entry(std::span<const std::byte> entry, Bitmap& out) {
     }
 
     io::ByteReader r{entry};
-    r.seek(0x14);
+    if (!r.seek(0x14))
+        return BitmapError::TooSmall;
     const std::uint32_t data_size = r.read_u32_le();
-    r.seek(0x28);
+    if (!r.seek(0x28))
+        return BitmapError::TooSmall;
     const std::uint32_t decompressed_size = r.read_u32_le();
-    if (static_cast<std::uint64_t>(kHeaderSize) + data_size > entry.size()) {
+    if (data_size > io::kMaxResourceBytes ||
+        static_cast<std::uint64_t>(kHeaderSize) + data_size > entry.size()) {
         return BitmapError::BadDataSize;
     }
 
@@ -74,7 +78,8 @@ BitmapError decode_pcx_entry(std::span<const std::byte> entry, Bitmap& out) {
     const std::uint8_t bits = file[3];
     const std::uint8_t planes = file[65];
     const std::uint32_t bytes_per_line = u16(66);
-    if (width == 0 || height == 0 || bits != 8 || (planes != 1 && planes != 3)) {
+    if (!io::valid_image_size(width, height) || bytes_per_line < width || bits != 8 ||
+        (planes != 1 && planes != 3)) {
         return BitmapError::BadDimensions;
     }
 
