@@ -1,0 +1,103 @@
+#ifndef STARHAVEN_GAME_GAME_SESSION_HPP
+#define STARHAVEN_GAME_GAME_SESSION_HPP
+#include "core/data/npc_stats.hpp"
+#include "core/render/scene.hpp"
+#include "game/clock.hpp"
+#include "game/combat.hpp"
+#include "game/hire.hpp"
+#include "game/map_memory.hpp"
+#include "game/monster_ai.hpp"
+#include "game/new_game.hpp"
+#include "game/script_object_effects.hpp"
+#include "game/script_walk.hpp"
+#include "game/shop.hpp"
+#include "game/simulation.hpp"
+
+namespace starhaven::game {
+struct TravelCost {
+    int fare = 0;
+    int days = 0;
+};
+
+// One owner for mutable world and party state. Views and input bindings never
+// own copies of campaign data. A SaveState is a detached, versioned snapshot.
+struct GameSession {
+    render::Camera camera;
+    world::MapSession session;
+    struct Beacon {
+        std::string map;
+        render::Vec3 at{};
+        std::int64_t until = 0;
+    };
+    std::array<Character, 4> party{};
+    PartyBuffs party_buffs;
+    std::array<Pack, 4> packs;
+    int gold = kStartingGold;
+    int bank_gold = 0;
+    int party_food = kStartingFood;
+    std::vector<Hireling> hirelings;
+    std::int64_t next_wage_day = 7;
+    std::set<int> promoted_awards;
+    std::array<int, 4> readied{};
+    std::array<int, 4> quick{};
+    std::int64_t fly_until = 0;
+    std::int64_t torch_until = 0;
+    std::int64_t eye_until = 0;
+    int eye_rank = 0;
+    std::vector<Beacon> beacons;
+    std::vector<std::string> visited_towns;
+    std::int64_t portal_used_day = -1;
+    int reputation = 0;
+    int party_deaths = 0;
+    int prison_terms = 0;
+    std::set<int> greeted_npcs;
+    GameClock clock;
+    int hours_awake = 0;
+    std::int64_t fatigue_hour = 0;
+    std::int64_t last_poison_hour = 0;
+    std::int64_t last_hire_day = 0;
+    Mm6Random arena_random{20260730};
+    Mm6Random misc_random{0xA1C4E317u};
+    std::set<int> kills_this_month;
+    std::int64_t bounty_month_paid = -1;
+    WalkState script_state;
+    ScriptItemState script_item_state;
+    FaceChanges face_changes;
+    PictureChanges picture_changes;
+    DecorationChanges decoration_changes;
+    MapMemories map_memory;
+    std::set<int> opened_chests;
+    ScriptLootState script_loot;
+    Mob mob;
+    Battle battle;
+    std::vector<world::MonsterAnimation> shown_kind;
+    float party_recovery = 0.0f;
+    bool pending_round = false;
+    bool turn_based = false;
+    int hourglass_turn = 0;
+    int striker = 0;
+    float fall_speed = 0.0f;
+    std::vector<ActiveLaunch> launches;
+    ScriptObjectEffects script_object_effects;
+
+    std::int64_t kill_month = 0;
+    [[nodiscard]] SaveState snapshot() const;
+    void apply_party(const SaveState& pending_load, const data::NpcProfessionTable& professions);
+    void initialize_timers();
+    void update_month();
+    void tick_conditions();
+    [[nodiscard]] std::string update_hirelings();
+    [[nodiscard]] bool refill_if_due(const data::MonsterStatsTable& monster_stats,
+                                     assets::AssetCache& cache);
+    [[nodiscard]] SimulationResult advance(const MoveInput& in, bool fly,
+                                           const data::MonsterStatsTable& monster_stats,
+                                           const data::SpellStatsTable& spell_stats);
+    [[nodiscard]] std::string settle_rewards();
+
+    // A non-null snapshot replaces the campaign's map memories on success.
+    [[nodiscard]] bool enter_map(world::MapSession&& next, const data::MonsterStatsTable& monsters,
+                                 const data::ItemStatsTable& items, assets::AssetCache& cache,
+                                 MapMemories* snapshot_maps = nullptr, TravelCost cost = {});
+};
+}  // namespace starhaven::game
+#endif

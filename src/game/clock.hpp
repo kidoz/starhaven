@@ -97,6 +97,8 @@ public:
         }
     }
 
+    void advance_minutes(int minutes) noexcept { minute_ += minutes; }
+
     void advance_hours(int hours) noexcept {
         minute_ += static_cast<std::int64_t>(hours) * kMinutesPerHour;
     }

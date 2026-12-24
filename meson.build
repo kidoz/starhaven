@@ -90,6 +90,10 @@ starhaven_core_sources = files(
   'src/game/new_game.cpp',
   'src/game/loading_plan.cpp',
   'src/game/map_memory.cpp',
+  'src/game/game_session.cpp',
+  'src/game/equipment.cpp',
+  'src/game/simulation.cpp',
+  'src/game/world_transition.cpp',
   'src/game/party_event.cpp',
   'src/game/completion.cpp',
   'src/game/script_coverage.cpp',
@@ -125,7 +129,9 @@ sdl3_dep = dependency('sdl3')
 
 # The engine itself: loads any map and renders it as a walkable world. The
 # SDL-dependent parts live under src/game; everything below it is SDL-free.
-executable('starhaven', 'src/main.cpp', 'src/game/install_prompt.cpp',
+executable('starhaven', 'src/main.cpp', 'src/application/game_loop.cpp',
+  'src/presentation/world.cpp', 'src/presentation/ui.cpp', 'src/presentation/services.cpp',
+  'src/game/install_prompt.cpp',
   'src/game/startup_media_player.cpp',
   dependencies : [starhaven_dep, sdl3_dep],
   install : true,

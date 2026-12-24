@@ -1,0 +1,197 @@
+#include "core/lod/lod_archive.hpp"
+#include "game/completion.hpp"
+#include "game/enchant.hpp"
+#include "game/inspect.hpp"
+#include "game/interiors.hpp"
+#include "game/sprites.hpp"
+#include "game/temple.hpp"
+#include "game/text.hpp"
+#include "game/training.hpp"
+#include "presentation/views.hpp"
+namespace starhaven::presentation {
+// Sprite pixels are not world units and no table states the absolute scale, so
+// these are calibrated by eye against the models. The frame table's per-sprite
+// multiplier is applied on top (see docs/formats/dsft.md). `inferred`
+constexpr float kDecorationScale = 4.0f;
+constexpr float kActorScale = 1.2f;
+constexpr float kObjectScale = 2.0f;
+
+// The sky behind the world: the header's own texture where the map names
+// one, and the day's rolled sky where it does not — the original's picker
+// at 0x46df60 re-rolls once per game day, 80% from the nine fair skies
+// {1,3,6,7,8,9,12,14,15}, 20% from the seven others {2,5,10,13,16,18,19},
+// its own tables at 0x4c1874/0x4c1898, with "sky01" the fallback. Wrapped
+// as a cylinder around the camera's yaw and dimmed with the daylight; the
+// projection is the engine's. `observed` for the roll and the tables.
+void draw_sky(render::SceneRenderer& scene, assets::AssetCache& cache,
+              const world::MapSession& session, float yaw, float pitch, float level,
+              const std::string& rolled) {
+    const std::string name =
+        session.odm.header.sky_name.empty() ? rolled : session.odm.header.sky_name;
+    const render::Texture& sky = cache.bitmap(name);
+    if (sky.empty()) {
+        return;
+    }
+    auto pixels = scene.framebuffer().color();
+    const auto source = sky.pixels();
+    const int tw = static_cast<int>(sky.width());
+    const int th = static_cast<int>(sky.height());
+    constexpr float kFov = 1.0472f;  // 60 degrees, the projection's own
+    for (int y = 0; y < kHeight; ++y) {
+        // The row's world pitch: negative looks above the horizon.
+        const float row = (static_cast<float>(y) / kHeight - 0.5f) * kFov + pitch;
+        const int tv =
+            ((static_cast<int>((row + 1.6f) * static_cast<float>(th) * 0.6f) % th) + th) % th;
+        for (int x = 0; x < kWidth; ++x) {
+            const float column = yaw + (static_cast<float>(x) / kWidth - 0.5f) * kFov;
+            const int tu =
+                ((static_cast<int>(column / 6.2832f * static_cast<float>(tw) * 4.0f) % tw) + tw) %
+                tw;
+            const auto si = (static_cast<std::size_t>(tv) * static_cast<std::size_t>(tw) +
+                             static_cast<std::size_t>(tu)) *
+                            4;
+            const auto di =
+                (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
+            pixels[di] = static_cast<std::uint8_t>(static_cast<float>(source[si]) * level);
+            pixels[di + 1] = static_cast<std::uint8_t>(static_cast<float>(source[si + 1]) * level);
+            pixels[di + 2] = static_cast<std::uint8_t>(static_cast<float>(source[si + 2]) * level);
+        }
+    }
+}
+
+void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session,
+                  assets::AssetCache& cache, const render::Vec3& sun, float level,
+                  std::uint32_t ticks) {
+    const auto& mesh = session.terrain_mesh;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        std::array<render::Vec3, 3> w{};
+        std::array<render::Vec2, 3> uv{};
+        for (int k = 0; k < 3; ++k) {
+            const std::uint32_t vi = mesh.indices[i + static_cast<std::size_t>(k)];
+            w[static_cast<std::size_t>(k)] = mesh.vertices[vi];
+            uv[static_cast<std::size_t>(k)] = mesh.uvs[vi];
+        }
+        const render::Vec3 n =
+            render::normalize((mesh.normals[mesh.indices[i]] + mesh.normals[mesh.indices[i + 1]] +
+                               mesh.normals[mesh.indices[i + 2]]) *
+                              (1.0f / 3.0f));
+        const float lambert = (std::clamp(render::dot(n, sun), 0.0f, 1.0f) * 0.8f + 0.2f) * level;
+        // UVs are in cell units, so Repeat lays one tile per cell.
+        scene.draw_triangle(w, uv, lambert, session.tiles.texture_for(mesh.tile_ids[i / 3]),
+                            render::WrapMode::Repeat, true);
+    }
+
+    // Backfaces are not culled: the MM6->renderer axis swap mirrors the space,
+    // so on-disk winding no longer predicts screen winding, and the z-buffer
+    // resolves the overdraw either way.
+    for (const auto& m : session.meshes) {
+        for (const auto& f : m.facets) {
+            if (f.vertex_count < 3) {
+                continue;
+            }
+            const render::Vec3 n = render::normalize(render::Vec3{f.nx(), f.nz(), f.ny()});
+            const float lambert =
+                (std::clamp(std::abs(render::dot(n, sun)), 0.0f, 1.0f) * 0.8f + 0.2f) * level;
+            const render::Texture& tex = cache.bitmap(
+                world::texture_frame_name(f.texture_name, session.texture_animations, ticks, true));
+            const float inv_w = tex.width() > 0 ? 1.0f / static_cast<float>(tex.width()) : 0.0f;
+            const float inv_h = tex.height() > 0 ? 1.0f / static_cast<float>(tex.height()) : 0.0f;
+            for (std::size_t k = 1; k + 1 < f.vertex_count; ++k) {
+                const std::size_t idx[3] = {0, k, k + 1};
+                std::array<render::Vec3, 3> w{};
+                std::array<render::Vec2, 3> uv{};
+                for (int c = 0; c < 3; ++c) {
+                    const auto& v = m.vertices[f.vertex_ids[idx[c]]];
+                    w[static_cast<std::size_t>(c)] = world::to_render_space(v.x, v.y, v.z);
+                    uv[static_cast<std::size_t>(c)] = {static_cast<float>(f.u[idx[c]]) * inv_w,
+                                                       static_cast<float>(f.v[idx[c]]) * inv_h};
+                }
+                scene.draw_triangle(w, uv, lambert, tex, render::WrapMode::Repeat, false);
+            }
+        }
+    }
+}
+
+// Decorations, monsters and loot are all camera-facing billboards that pick
+// their current picture out of the sprite frame table.
+// `shown` is the animation each actor is currently in, which the fight
+// changes: a monster flinches when hit and keeps its death picture after.
+void draw_billboards(render::SceneRenderer& scene, const world::MapSession& session,
+                     assets::AssetCache& cache, std::uint32_t ticks, const game::Mob& mob,
+                     const render::Vec3& eye, const std::vector<std::string>& shown,
+                     const std::vector<game::ActiveLaunch>& launches, const game::Battle* battle) {
+    auto draw = [&](const std::string& animation, const render::Vec3& position, float scale,
+                    game::SpriteView view = {}, std::optional<std::uint32_t> animation_ticks = {}) {
+        const game::SpriteChoice pick = game::choose_sprite(
+            session.sprite_frames, animation, animation_ticks.value_or(ticks), view.index);
+        if (pick.entry.empty() || pick.scale == 0) {
+            return;
+        }
+        const render::Texture& tex = cache.sprite(pick.entry, pick.palette);
+        if (tex.empty()) {
+            return;
+        }
+        const float size = scale * pick.scale;
+        scene.draw_billboard(position, static_cast<float>(tex.width()) * size,
+                             static_cast<float>(tex.height()) * size, tex, 1.0f, view.mirror);
+    };
+
+    for (const auto& d : session.decorations) {
+        if (d.visible()) {
+            draw(session.decoration_animation(d), d.position, kDecorationScale);
+        }
+    }
+    // A monster is drawn from the side you are standing on: the view is the
+    // angle between where it faces and where you are.
+    for (std::size_t i = 0; i < session.actors.size(); ++i) {
+        const auto& a = session.actors[i];
+        const float to_eye = std::atan2(eye.z - a.position.z, eye.x - a.position.x);
+        draw(shown[i].empty() ? a.animation : shown[i], a.position, kActorScale,
+             game::sprite_view(mob.facing(i), to_eye),
+             battle != nullptr ? battle->event_reaction_ticks(i) : std::nullopt);
+    }
+    for (const auto& o : session.objects) {
+        const auto* descriptor = session.object_descriptors.at(o.descriptor_index);
+        if (descriptor == nullptr ||
+            descriptor->sprite_frame_index >= session.sprite_frames.size()) {
+            continue;
+        }
+        const auto& frame = session.sprite_frames.frames()[descriptor->sprite_frame_index];
+        if (frame.group_name.empty()) {
+            continue;
+        }
+        draw(frame.group_name, o.position, kObjectScale);
+    }
+    // What a script launched, mid-flight.
+    for (const auto& l : launches) {
+        draw(l.animation, l.position, kObjectScale, {}, l.animation_ticks);
+    }
+}
+
+void draw_boxes(render::SceneRenderer& scene, const world::MapSession& session) {
+    const render::Color box_color{255, 220, 0, 255};
+    for (const auto& m : session.models) {
+        std::array<render::ScreenVertex, 8> c{};
+        const int corners[8][3] = {{m.min_x, m.min_y, m.min_z}, {m.max_x, m.min_y, m.min_z},
+                                   {m.max_x, m.max_y, m.min_z}, {m.min_x, m.max_y, m.min_z},
+                                   {m.min_x, m.min_y, m.max_z}, {m.max_x, m.min_y, m.max_z},
+                                   {m.max_x, m.max_y, m.max_z}, {m.min_x, m.max_y, m.max_z}};
+        bool ok = true;
+        for (int k = 0; k < 8 && ok; ++k) {
+            ok = scene.project_point(
+                world::to_render_space(corners[k][0], corners[k][1], corners[k][2]),
+                c[static_cast<std::size_t>(k)]);
+        }
+        if (!ok) {
+            continue;
+        }
+        const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+                                  {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        for (const auto& e : edges) {
+            scene.framebuffer().draw_line(c[static_cast<std::size_t>(e[0])],
+                                          c[static_cast<std::size_t>(e[1])], box_color);
+        }
+    }
+}
+
+}  // namespace starhaven::presentation

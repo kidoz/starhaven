@@ -552,3 +552,8 @@ test('script_loot',
   executable('test_script_loot', 'test_script_loot.cpp',
     dependencies: [starhaven_dep, catch2_main, zlib_dep]),
 )
+
+test('game_session',
+  executable('test_game_session', 'test_game_session.cpp',
+    dependencies: [starhaven_dep, catch2_main]),
+)

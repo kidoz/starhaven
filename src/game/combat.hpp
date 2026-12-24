@@ -402,6 +402,11 @@ public:
     void reset(const world::MapSession& session, const data::MonsterStatsTable& monsters,
                std::uint32_t seed) {
         random_ = Mm6Random{seed};
+        noises_.clear();
+        shots_.clear();
+        casts_.clear();
+        kills_.clear();
+        stolen_ = 0;
         experience_ = 0;
         gold_ = 0;
         loot_.clear();
@@ -712,7 +717,7 @@ public:
     // from that skill's own SKILLDES.TXT lines by the caller, who holds the
     // table: the attack bonus, any damage, the Dagger's triple chance, the
     // Mace's stun, the Bow's second arrow.
-    std::string strike(std::size_t actor, Character& who, const Pack& pack,  // NOLINT
+    std::string strike(std::size_t actor, Character& who, const Pack&,
                        const world::MapSession& session, const data::MonsterStatsTable& monsters,
                        const data::ItemStatsTable& items, const data::RandomItemTable& random_items,
                        const data::StandardBonusTable& standard_bonuses,

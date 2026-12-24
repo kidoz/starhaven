@@ -1,0 +1,244 @@
+#include "game/game_session.hpp"
+
+#include "game/equipment.hpp"
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cmath>
+#include <utility>
+
+using namespace starhaven;
+using namespace starhaven::game;
+
+namespace {
+world::MapSession destination(std::string name) {
+    world::MapSession map;
+    map.file_name = std::move(name);
+    map.kind = world::MapKind::Indoor;
+    map.refill_days = 7;
+    map.objects.push_back({1, "First", 1, {}, 0});
+    map.objects.push_back({2, "Second", 2, {}, 1});
+    return map;
+}
+}  // namespace
+
+TEST_CASE("ten real seconds produce the same movement and clock at different frame rates",
+          "[session]") {
+    for (const int fps : {30, 60, 120, 144}) {
+        CAPTURE(fps);
+        GameSession live;
+        live.clock = GameClock{0};
+        live.camera.position = {};
+        FixedSteps steps;
+        MoveInput input;
+        input.forward = true;
+        input.dt = FixedSteps::kStep;
+        const data::MonsterStatsTable monsters;
+        const data::SpellStatsTable spells;
+        int ticks = 0;
+        for (int frame = 0; frame <= 10 * fps; ++frame) {
+            const auto time = FixedSteps::Clock::time_point{} +
+                              std::chrono::duration_cast<FixedSteps::Clock::duration>(
+                                  std::chrono::nanoseconds{1000000000LL * frame / fps});
+            const int count = steps.advance(time, true, false);
+            ticks += count;
+            for (int i = 0; i < count; ++i)
+                (void)live.advance(input, true, monsters, spells);
+        }
+        REQUIRE(ticks == 600);
+        REQUIRE(live.clock.minutes() == 5);
+        REQUIRE(std::abs(std::hypot(live.camera.position.x, live.camera.position.z) - 4000) < 0.1);
+    }
+}
+
+TEST_CASE("pauses discard wall time and deterministic frames advance exactly once", "[session]") {
+    using namespace std::chrono_literals;
+    FixedSteps steps;
+    const auto t = FixedSteps::Clock::time_point{};
+    REQUIRE(steps.advance(t, true, false) == 0);
+    REQUIRE(steps.advance(t + 2s, true, false) == 15);
+    REQUIRE(steps.advance(t + 3s, false, false) == 0);
+    REQUIRE(steps.advance(t + 10s, true, false) == 0);
+    REQUIRE(steps.advance(t + 10s, true, true) == 1);
+    REQUIRE(steps.advance(t + 10s, false, true) == 0);
+    GameSession live;
+    live.turn_based = true;
+    live.pending_round = true;
+    REQUIRE(live.advance({}, true, {}, {}).elapsed == 1);
+    REQUIRE(live.advance({}, true, {}, {}).elapsed == 0);
+    REQUIRE(live.hourglass_turn == 1);
+}
+
+TEST_CASE("equipment swaps keep the old item and stats intact on failure", "[session]") {
+    Pack pack;
+    Character who;
+    who.equipped[0] = 9;
+    who.worn_special[0] = 7;
+    who.equipped_broken[0] = true;
+    who.max_hit_points = who.hit_points = 50;
+    EnchantPower old;
+    old.hit_points = 5;
+    for (int i = 0; i < kPackWidth * kPackHeight; ++i)
+        REQUIRE(pack.add(1, 1, 1));
+    REQUIRE_FALSE(equip(who, pack, Slot::Weapon, 0, 0, 2, 2, old, {}));
+    REQUIRE(who.equipped[0] == 9);
+    REQUIRE(who.hit_points == 50);
+    REQUIRE(pack.size() == static_cast<std::size_t>(kPackWidth) * kPackHeight);
+    pack.remove(1, 0);
+    pack.remove(1, 1);
+    pack.remove(0, 1);
+    REQUIRE(equip(who, pack, Slot::Weapon, 0, 0, 2, 2, old, {}));
+    REQUIRE(who.hit_points == 45);
+    REQUIRE_FALSE(who.equipped_broken[0]);
+    REQUIRE(pack.at(0, 0)->item_id == 9);
+    REQUIRE(pack.at(0, 0)->broken);
+    REQUIRE(pack.at(0, 0)->special_bonus == 7);
+    REQUIRE(equip(who, pack, Slot::Weapon, 0, 0, 1, 1, {}, old, 12));
+    REQUIRE(who.worn_charges[0] == 0);
+    REQUIRE(who.equipped_broken[0]);
+}
+
+TEST_CASE("a failed destination preserves the departure, gold, time and world memory",
+          "[session]") {
+    GameSession live;
+    assets::AssetCache cache;
+    live.session = destination("A.blv");
+    live.gold = 50;
+    live.clock = GameClock{0};
+    live.map_memory["b.blv"].progress.summons.push_back({42, {}});
+    REQUIRE_FALSE(live.enter_map(destination("B.blv"), {}, {}, cache, nullptr, {20, 2}));
+    REQUIRE(live.gold == 50);
+    REQUIRE(live.clock.day() == 0);
+    REQUIRE(live.session.file_name == "A.blv");
+    REQUIRE_FALSE(live.map_memory.contains("a.blv"));
+    live.map_memory.clear();
+    live.session.progress.collected.insert(0);
+    REQUIRE(live.enter_map(destination("B.blv"), {}, {}, cache, nullptr, {20, 2}));
+    REQUIRE(live.gold == 30);
+    REQUIRE(live.clock.day() == 2);
+    REQUIRE(live.map_memory.at("a.blv").remembered_day == 0);
+    REQUIRE(live.enter_map(destination("a.blv"), {}, {}, cache));
+    REQUIRE(live.session.objects.size() == 1);
+    REQUIRE(live.session.objects.front().source_index == 1);
+    REQUIRE(live.enter_map(destination("B.blv"), {}, {}, cache));
+    REQUIRE(live.enter_map(destination("A.blv"), {}, {}, cache, nullptr, {0, 7}));
+    REQUIRE(live.session.objects.size() == 2);
+}
+
+TEST_CASE("earlier snapshot restores campaign counters and reanchors hourly effects", "[session]") {
+    GameSession live;
+    live.session = destination("A.blv");
+    live.session.progress.next_refill = 6;
+    live.session.progress.collected.insert(1);
+    live.clock = GameClock{4LL * kMinutesPerDay};
+    live.initialize_timers();
+    live.bounty_month_paid = 0;
+    live.kills_this_month.insert(5);
+    live.portal_used_day = 4;
+    live.hours_awake = 3;
+    live.party[0].hit_points = 20;
+    live.party[0].poisoned = 2;
+    live.party[0].derived_bonus[2] = 6;
+    live.script_state.timers[2] = 71;
+    live.script_state.character_bits.insert(3);
+    live.script_state.luck = 1234;
+    live.greeted_npcs.insert(1);
+    REQUIRE(live.packs[0].add(1, 1, 1, true, 0, 0, 0, 0, true, true));
+    SaveState restored;
+    REQUIRE(parse_save(save_text(live.snapshot()), restored));
+    live.clock.advance_hours(40 * kHoursPerDay);
+    live.update_month();
+    REQUIRE(live.kills_this_month.empty());
+    live.initialize_timers();
+    assets::AssetCache cache;
+    auto memories = load_map_memories(restored.remembered);
+    REQUIRE(live.enter_map(destination("A.blv"), {}, {}, cache, &memories));
+    live.apply_party(restored, {});
+    REQUIRE(live.session.objects.size() == 1);
+    REQUIRE(live.session.objects.front().source_index == 0);
+    REQUIRE(live.session.progress.next_refill == 6);
+    REQUIRE(live.kills_this_month.contains(5));
+    REQUIRE(live.bounty_month_paid == 0);
+    REQUIRE(live.portal_used_day == 4);
+    REQUIRE(live.hours_awake == 3);
+    REQUIRE(live.party[0].derived_bonus[2] == 6);
+    REQUIRE(live.script_state.timers[2] == 71);
+    REQUIRE(live.script_state.character_bits.contains(3));
+    REQUIRE(live.script_state.luck == 1234);
+    REQUIRE(live.greeted_npcs.contains(1));
+    REQUIRE(live.packs[0].at(0, 0)->broken);
+    live.tick_conditions();
+    REQUIRE(live.party[0].hit_points == 20);
+    live.clock.advance_hours(1);
+    live.tick_conditions();
+    REQUIRE(live.party[0].hit_points == 18);
+}
+
+TEST_CASE("population seed, summons and arena rank survive serialization", "[session]") {
+    GameSession live;
+    live.session = destination("ZArena.blv");
+    auto& progress = live.session.progress;
+    progress.population_seed = 0xffffffffU;
+    progress.summons.push_back({22, {1, 2, 3}});
+    progress.arena_rank = 2;
+    SaveState restored;
+    REQUIRE(parse_save(save_text(live.snapshot()), restored));
+    auto memories = load_map_memories(restored.remembered);
+    const auto& saved = memories.at("zarena.blv").progress;
+    REQUIRE(saved.population_seed == progress.population_seed);
+    REQUIRE(saved.summons.size() == 1);
+    REQUIRE(saved.summons[0].position.z == 3);
+    REQUIRE(saved.arena_rank == 2);
+}
+
+TEST_CASE("rewards settle once without any HUD interaction", "[session]") {
+    GameSession live;
+    live.session = destination("ZArena.blv");
+    live.session.progress.arena_rank = 1;
+    for (int id = 79; id <= 93; ++id)
+        live.script_state.autonotes.insert(id);
+    const int start = live.gold;
+    REQUIRE_FALSE(live.settle_rewards().empty());
+    REQUIRE(live.script_state.awards.contains(62));
+    REQUIRE(live.script_state.awards.contains(85));
+    REQUIRE(live.gold == start + 500);
+    REQUIRE(live.settle_rewards().empty());
+    REQUIRE(live.gold == start + 500);
+}
+
+TEST_CASE("version eight map records default to the installed population", "[session]") {
+    SaveState state;
+    state.map_file = "A.blv";
+    auto text = save_text(state);
+    text.replace(0, text.find('\n'), "starhaven-save\t8");
+    text.erase(text.find("campaign\t"), text.find("character\t") - text.find("campaign\t"));
+    text.insert(text.find("end\n"), "recall\tA.blv\t2\t0\t0\t1\t5\t1\t0\t0\n");
+    SaveState restored;
+    REQUIRE(parse_save(text, restored));
+    REQUIRE(restored.remembered.size() == 1);
+    REQUIRE_FALSE(restored.remembered.front().progress.population_seed);
+    REQUIRE(restored.remembered.front().progress.next_refill == -1);
+    REQUIRE(restored.remembered.front().dead.front() == 5);
+}
+
+TEST_CASE("daily services, wages and map refill settle only once when due", "[session]") {
+    GameSession live;
+    live.session = destination("A.blv");
+    live.initialize_timers();
+    live.gold = 20;
+    live.party_food = 0;
+    auto& hire = live.hirelings.emplace_back();
+    hire.weekly_cost = 7;
+    hire.benefit.food_per_day = 1;
+    hire.benefit.food_cap = 5;
+    assets::AssetCache cache;
+    REQUIRE_FALSE(live.refill_if_due({}, cache));
+    live.clock.advance_hours(7 * kHoursPerDay);
+    REQUIRE(live.refill_if_due({}, cache));
+    REQUIRE_FALSE(live.refill_if_due({}, cache));
+    REQUIRE(live.session.progress.next_refill == 14);
+    REQUIRE_FALSE(live.update_hirelings().empty());
+    REQUIRE(live.update_hirelings().empty());
+    REQUIRE(live.party_food == 1);
+    REQUIRE(live.gold == 13);
+    REQUIRE(live.next_wage_day == 14);
+}

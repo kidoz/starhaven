@@ -62,18 +62,18 @@ struct Speech {
     // At a counter: what is being handled and for how much. `"This %24 is of
     // the finest quality... for %27 gold"` and `"Ordinarily I sell things like
     // this %24 for %25"` are what name them. `inferred`
-    std::string item;   // %24
-    std::string title;  // %28, the shopkeeper's own trade
-    int asking = 0;     // %25, the ordinary price
-    int offered = 0;    // %27, the one actually named
+    std::string item{};   // %24
+    std::string title{};  // %28, the shopkeeper's own trade
+    int asking = 0;       // %25, the ordinary price
+    int offered = 0;      // %27, the one actually named
 
     // Pinned by the census of every %NN across the shipped prose: "Your
     // reputation is %11" names the standing's own word, "takes %17
     // percent" the profession's cut, "what it is for %29 gold" the
     // identify price. `inferred` from the sentences around them.
-    std::string reputation;  // %11
-    int percent = 0;         // %17
-    int naming = 0;          // %29
+    std::string reputation{};  // %11
+    int percent = 0;           // %17
+    int naming = 0;            // %29
 };
 
 // Replace the placeholders a line carries. Anything not known is left as it
