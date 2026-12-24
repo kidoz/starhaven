@@ -12,6 +12,7 @@
 #include <zlib.h>
 
 #include "core/image/font.hpp"
+#include "game/text.hpp"
 
 using namespace starhaven::image;
 
@@ -163,4 +164,19 @@ TEST_CASE("malformed entries are rejected", "[font]") {
     // A height of zero would make every glyph empty.
     auto body = make_body(kSample, 0, 'A', 'C');
     REQUIRE(Font::parse(wrap(body), f) == FontError::BadHeader);
+}
+
+TEST_CASE("bitmap wrapping respects pixel widths, word boundaries and line limits", "[font]") {
+    using starhaven::game::wrap_text;
+    auto glyphs = kSample;
+    glyphs[' '] = {0, 2, 0};
+    glyphs['.'] = {0, 1, 0};
+    Font f;
+    REQUIRE(Font::parse(wrap(make_body(glyphs, 17, ' ', 'C')), f) == FontError::None);
+    CHECK(wrap_text(f, "A B C", 16, 2) == std::vector<std::string>{"A B", "C"});
+    CHECK(wrap_text(f, "A B C", 16, 1) == std::vector<std::string>{"A..."});
+    CHECK(wrap_text(f, "A\nBC", 16, 2) == std::vector<std::string>{"A", "BC"});
+    CHECK(wrap_text(f, "AAA", 16, 2) == std::vector<std::string>{"AA", "A"});
+    CHECK(wrap_text(f, "ABC", 2, 1) == std::vector<std::string>{""});
+    CHECK(wrap_text(f, "ABC", 16, 0).empty());
 }

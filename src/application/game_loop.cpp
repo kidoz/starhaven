@@ -5642,12 +5642,13 @@ int run(int argc, char** argv) {
             } else if (shop.type == "Town Hall" || shop.type == "City Council") {
                 dress_service(scene, font, cache, shop);
                 const auto* head = bounty_of();
-                if (live.council_event(shop.id))
+                const bool oracle = live.council_event(shop.id).has_value();
+                if (oracle)
                     game::draw_text(scene.framebuffer(), font, 184, 275, "Enter   Visit the Oracle",
                                     {245, 220, 150, 255}, {0, 0, 0, 255});
                 const int line2 = font.height() + 2;
                 int y = 44;
-                if (head != nullptr) {
+                if (!oracle && head != nullptr) {
                     const int purse = head->level * 100;
                     game::draw_text(scene.framebuffer(), font, 190, y,
                                     "This month's bounty: " + data::cp1252_to_utf8(head->name) +
@@ -5666,7 +5667,8 @@ int run(int argc, char** argv) {
                                     render::Color{200, 200, 200, 255}, render::Color{0, 0, 0, 255});
                 }
                 game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
-                                "Enter claims a taken bounty, T talk, B closes",
+                                oracle ? "Enter visits the Oracle, T talk, B closes"
+                                       : "Enter claims a taken bounty, T talk, B closes",
                                 render::Color{170, 170, 170, 255}, render::Color{0, 0, 0, 255});
             } else if (game::is_temple(shop)) {
                 draw_temple(scene, font, cache, shop, party, gold, shop_said);
@@ -5677,6 +5679,12 @@ int run(int argc, char** argv) {
             } else if (game::is_travel(shop)) {
                 draw_travel(scene, font, cache, shop, game::routes_of(shop, map_stats),
                             game::fare_of(shop), clock, gold, shop_said);
+            } else if (shop.type == "Throne" || shop.type == "Library" || shop.type == "Hermit" ||
+                       shop.type == "The Oracle" || shop.type == "The Seer" ||
+                       (shop_stock.empty() && shop.type != "Weapon Shop" &&
+                        shop.type != "Armor Shop" && shop.type != "Magic Shop" &&
+                        shop.type != "General Store" && !shop.type.ends_with("Guild"))) {
+                draw_audience(scene, font, cache, shop, people_of(shop));
             } else {
                 draw_shop(scene, font, cache, shop, shop_stock, item_stats, merchant_words, gold,
                           shop_said, shop_pick);
@@ -5713,8 +5721,11 @@ int run(int argc, char** argv) {
         // A face with a script on it names itself, which the inspect panel
         // shows the same way it names a monster. An establishment's door
         // names the establishment, from the design table's own row.
-        if (aimed.found() && !aimed_decoration && shown_member < 0 && shown_pack < 0 &&
-            open_shop < 0) {
+        const bool showing_world = startup.world_active() && shown_member < 0 && shown_pack < 0 &&
+                                   open_shop < 0 && !show_journal && book_member < 0 && !show_map &&
+                                   !rest_screen && !show_directory && !show_victory &&
+                                   overland.empty() && !script_message.active();
+        if (showing_world && aimed.found() && !aimed_decoration) {
             std::string named;
             if (const std::uint32_t row = session.script.building_of(aimed.event_id); row != 0) {
                 for (const auto* shop : shops_here) {
@@ -5728,14 +5739,17 @@ int run(int argc, char** argv) {
                 named = game::face_name(session, aimed.event_id);
             }
             if (!named.empty()) {
-                game::draw_text(scene.framebuffer(), font, kWidth / 2 - font.text_width(named) / 2,
-                                kHeight / 2 + 16, named, render::Color{225, 220, 190, 255},
-                                render::Color{0, 0, 0, 255});
+                named = game::fit_text(font, named, kWorldView.width - 4);
+                game::draw_text(scene.framebuffer(), font,
+                                kWorldView.center_x() - font.text_width(named) / 2,
+                                kWorldView.center_y() + 16, named,
+                                render::Color{225, 220, 190, 255}, render::Color{0, 0, 0, 255});
             }
         }
-        draw_panel(scene, font,
-                   game::inspect(session, monster_stats, item_stats, spell_stats, camera.position,
-                                 camera.forward(), visible));
+        if (showing_world)
+            draw_panel(scene, font,
+                       game::inspect(session, monster_stats, item_stats, spell_stats,
+                                     camera.position, camera.forward(), visible));
 
         // Wizard Eye's automap, "in the upper right corner ... while
         // outdoors": dots in a north-up window. The window's reach and the
@@ -5746,7 +5760,7 @@ int run(int argc, char** argv) {
             session.outdoor() && (clock.minutes() < eye_until ||
                                   std::any_of(hirelings.begin(), hirelings.end(),
                                               [](const auto& h) { return h.benefit.wizard_eye; }));
-        if (eye_open) {
+        if (eye_open && showing_world) {
             const int rank = std::any_of(hirelings.begin(), hirelings.end(),
                                          [](const auto& h) { return h.benefit.wizard_eye; })
                                  ? std::max(eye_rank, 1)
@@ -5962,13 +5976,13 @@ int run(int argc, char** argv) {
         } else if (startup.state() == game::StartupState::LoadingWorld) {
             draw_loading(scene, font, cache, load_plan);
         }
-        if (SDL_GetTicks() < media_warning_until && font.glyph_count() > 0) {
+        if (frame_ms < media_warning_until && font.glyph_count() > 0) {
             game::draw_text(scene.framebuffer(), font, 24, 390, media_warning,
                             render::Color{245, 205, 135, 255}, render::Color{0, 0, 0, 255});
         }
         // The map's name, drawn with the game's own font, inside the
         // viewport's frame rather than across it.
-        if (font.glyph_count() > 0 && startup.world_active() && !show_journal && book_member < 0) {
+        if (font.glyph_count() > 0 && showing_world) {
             game::draw_text(scene.framebuffer(), font, 12, 12, session.title(),
                             render::Color{255, 236, 170, 255}, render::Color{0, 0, 0, 255});
         }

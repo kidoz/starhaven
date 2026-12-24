@@ -114,6 +114,14 @@ const render::Texture& AssetCache::icon(const std::string& name) {
         // bitmap reader rejects them by their zeroed dimensions.
         if (image::decode_bitmap(raw, bmp) == image::BitmapError::None ||
             image::decode_pcx_entry(raw, bmp) == image::BitmapError::None) {
+            // The creation panel uses an opaque green key over MAKESKY.
+            // Other icons can legitimately use that color.
+            if (name == "MAKETOP") {
+                for (std::size_t i = 0; i < bmp.rgba.size(); i += 4) {
+                    if (bmp.rgba[i] == 0 && bmp.rgba[i + 1] == 255 && bmp.rgba[i + 2] == 0)
+                        bmp.rgba[i + 3] = 0;
+                }
+            }
             (void)render::Texture::create(bmp.width, bmp.height, std::move(bmp.rgba), texture);
         }
     }

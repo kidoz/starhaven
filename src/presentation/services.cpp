@@ -1,3 +1,5 @@
+#include <utility>
+
 #include "core/lod/lod_archive.hpp"
 #include "game/completion.hpp"
 #include "game/enchant.hpp"
@@ -10,58 +12,68 @@
 #include "presentation/views.hpp"
 namespace starhaven::presentation {
 
-// A temple's counter: the two verbs its margin notes name, at its own Val.
-// The service screens' shared dressing: the darkened room, `BACKEVT`'s
-// marble panel on the left with the establishment's name, trade and
-// proprietor written down it, and the footer strip carrying the keys.
-// The words keep to the panel's right.
+// Keep names and controls below the animated room, away from service actions.
 void dress_service(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const data::BuildingStatsEntry& shop) {
-    auto pixels = scene.framebuffer().color();
-    for (int y = 0; y < kHeight; ++y) {
-        for (int x = 0; x < kWidth; ++x) {
-            const auto i = (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-            pixels[i] = static_cast<std::uint8_t>(pixels[i] / 6);
-            pixels[i + 1] = static_cast<std::uint8_t>(pixels[i + 1] / 6);
-            pixels[i + 2] = static_cast<std::uint8_t>(pixels[i + 2] / 6);
-        }
-    }
-    // The establishment's own room, when the Picture column's video is in
-    // the install: its first frame fills the viewport, dimmed to half so
-    // the words read over it. Without it, the marble panel as before.
-    const std::string_view video = game::interior_video(shop.picture);
-    const render::Texture& room =
-        video.empty() ? cache.interior(std::string()) : cache.interior(std::string(video));
-    const int line = font.height() + 2;
+                   const data::BuildingStatsEntry& shop, bool dim) {
+    auto& fb = scene.framebuffer();
+    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
+    const auto video = game::interior_video(shop.picture);
+    const auto& room = cache.interior(std::string(video));
     if (!room.empty()) {
-        blit(scene.framebuffer(), room, 8, 8);
-        for (int y = 8; y < 352; ++y) {
-            for (int x = 8; x < 468; ++x) {
-                const auto i =
-                    (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-                pixels[i] = static_cast<std::uint8_t>(pixels[i] / 2);
-                pixels[i + 1] = static_cast<std::uint8_t>(pixels[i + 1] / 2);
-                pixels[i + 2] = static_cast<std::uint8_t>(pixels[i + 2] / 2);
+        blit(fb, room, kWorldView.x, kWorldView.y);
+        if (dim) {
+            const auto pixels = fb.color();
+            for (int y = kWorldView.y; y < kWorldView.bottom(); ++y) {
+                for (int x = kWorldView.x; x < kWorldView.right(); ++x) {
+                    const auto i = static_cast<std::size_t>(y * kWidth + x) * 4;
+                    for (std::size_t c = 0; c < 3; ++c)
+                        pixels[i + c] /= 2;
+                }
             }
         }
-        int y = 44;
-        for (const std::string& text : {data::cp1252_to_utf8(shop.name), std::string(shop.type),
-                                        data::cp1252_to_utf8(shop.proprietor)}) {
-            game::draw_text(scene.framebuffer(), font, 26, y, text,
-                            render::Color{225, 220, 195, 255}, render::Color{0, 0, 0, 255});
-            y += line + 2;
-        }
     } else {
-        blit(scene.framebuffer(), cache.icon("BACKEVT"), 16, 40);
-        int y = 56;
-        for (const std::string& text : {data::cp1252_to_utf8(shop.name), std::string(shop.type),
-                                        data::cp1252_to_utf8(shop.proprietor)}) {
-            game::draw_text(scene.framebuffer(), font, 26, y, text,
-                            render::Color{225, 220, 195, 255}, render::Color{0, 0, 0, 255});
-            y += line + 2;
+        blit(fb, cache.icon("BACKEVT"), 16, 40);
+    }
+    draw_border(fb, 7, 7, 462, 346, {107, 94, 73, 255});
+    const render::Color shadow{0, 0, 0, 255};
+    game::draw_text(fb, font, 20, 367, game::fit_text(font, data::cp1252_to_utf8(shop.name), 600),
+                    {244, 210, 137, 255}, shadow);
+    const auto proprietor = data::cp1252_to_utf8(shop.proprietor);
+    game::draw_text(
+        fb, font, 20, 392,
+        game::fit_text(font, shop.type + (proprietor.empty() ? "" : "    " + proprietor), 600),
+        {189, 197, 202, 255}, shadow);
+    fill_rect(fb, 0, kHeight - 26, kWidth, 26, {10, 18, 30, 255});
+    fill_rect(fb, 0, kHeight - 26, kWidth, 1, {107, 94, 73, 255});
+}
+
+void draw_audience(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
+                   const data::BuildingStatsEntry& shop,
+                   const std::vector<world::SessionNpc>& people) {
+    dress_service(scene, font, cache, shop, false);
+    auto& fb = scene.framebuffer();
+    const render::Color shadow{0, 0, 0, 255};
+    const render::Color gold{244, 210, 137, 255};
+    int y = 24;
+    if (!people.empty()) {
+        game::draw_text(fb, font, 483, y, "Present", gold, shadow);
+        y += 32;
+        for (const auto& person : people) {
+            if (y + 2 * font.height() + 4 > 350)
+                break;
+            for (const auto& name : game::wrap_text(font, person.name, 145, 2)) {
+                game::draw_text(fb, font, 483, y, name, {230, 230, 230, 255}, shadow);
+                y += font.height() + 2;
+            }
+            y += 8;
         }
     }
-    blit(scene.framebuffer(), cache.icon("FOOTER"), 0, kHeight - 24);
+    std::string_view hint = "B    Leave";
+    if (people.size() == 1)
+        hint = "T    Talk       B    Leave";
+    else if (people.size() > 1)
+        hint = "T    Talk       Left / Right    Change speaker in conversation       B    Leave";
+    game::draw_text(fb, font, 12, kHeight - 21, hint, gold, shadow);
 }
 
 void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
@@ -120,7 +132,7 @@ void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::
         game::draw_text(scene.framebuffer(), font, 190, y, said, render::Color{235, 225, 170, 255},
                         shadow);
     }
-    game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
+    game::draw_text(scene.framebuffer(), font, 12, kHeight - 21,
                     "1-4 heal a character, 5 donate, T talk, B closes", dim, shadow);
 }
 
@@ -155,7 +167,7 @@ void draw_bank(render::SceneRenderer& scene, const image::Font& font, assets::As
         game::draw_text(scene.framebuffer(), font, 190, y, said, render::Color{235, 225, 170, 255},
                         shadow);
     }
-    game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
+    game::draw_text(scene.framebuffer(), font, 12, kHeight - 21,
                     "T talk to whoever is here, B closes", dim, shadow);
 }
 
@@ -203,7 +215,7 @@ void draw_training(render::SceneRenderer& scene, const image::Font& font, assets
         game::draw_text(scene.framebuffer(), font, 190, y, said, render::Color{235, 225, 170, 255},
                         shadow);
     }
-    game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
+    game::draw_text(scene.framebuffer(), font, 12, kHeight - 21,
                     "1-4 train a character, T talk to whoever is here, B closes", dim, shadow);
 }
 
@@ -255,7 +267,7 @@ void draw_travel(render::SceneRenderer& scene, const image::Font& font, assets::
         game::draw_text(scene.framebuffer(), font, 190, y, said, render::Color{235, 225, 170, 255},
                         shadow);
     }
-    game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
+    game::draw_text(scene.framebuffer(), font, 12, kHeight - 21,
                     "1-3 ride, T talk to whoever is here, B closes", dim, shadow);
 }
 
@@ -274,36 +286,11 @@ void draw_shop(render::SceneRenderer& scene, const image::Font& font, assets::As
     const render::Color dim{165, 165, 165, 255};
     const render::Color shadow{0, 0, 0, 255};
     const int line = font.height() + 2;
-    int y = 44;
-    game::draw_text(scene.framebuffer(), font, 190, y, "you have " + std::to_string(gold) + " gold",
-                    dim, shadow);
-    y += line * 2;
-
-    // The goods themselves, laid out on the room in a grid: each item's
-    // own picture, its price under it, the arrows walking the shelf and
-    // Enter buying what the gold border holds. The grid's spacing is the
-    // engine's own.
+    const render::Color mark{244, 210, 137, 255};
+    game::draw_text(scene.framebuffer(), font, 483, 22, std::to_string(gold) + " gold", mark,
+                    shadow);
+    // Keep prices in their own column so tall weapons never obscure them.
     const std::size_t shown = std::min<std::size_t>(stock.size(), 9);
-    auto pixels = scene.framebuffer().color();
-    const auto box = [&](int x0, int y0, int w, int h, render::Color c) {
-        for (int by = y0; by < y0 + h; ++by) {
-            for (int bx = x0; bx < x0 + w; ++bx) {
-                if (by > y0 + 1 && by < y0 + h - 2 && bx > x0 + 1 && bx < x0 + w - 2) {
-                    continue;
-                }
-                if (bx < 8 || bx >= 468 || by < 8 || by >= 352) {
-                    continue;
-                }
-                const auto i =
-                    (static_cast<std::size_t>(by) * kWidth + static_cast<std::size_t>(bx)) * 4;
-                pixels[i] = c.r;
-                pixels[i + 1] = c.g;
-                pixels[i + 2] = c.b;
-            }
-        }
-    };
-    // A rack, not a table: the art hangs at its full length in narrow
-    // slots, the way the game's own shelves overlap their goods.
     const int pitch = shown > 0 ? std::min<int>(120, 420 / static_cast<int>(shown)) : 0;
     for (std::size_t i = 0; i < shown; ++i) {
         const auto* row = items.at(static_cast<std::size_t>(stock[i].item_id));
@@ -315,36 +302,38 @@ void draw_shop(render::SceneRenderer& scene, const image::Font& font, assets::As
         if (!picture.empty()) {
             blit(scene.framebuffer(), picture, cx, 64);
         }
-        game::draw_text(scene.framebuffer(), font, cx, 300 + (static_cast<int>(i) % 2) * 14,
-                        std::to_string(i + 1) + " " + std::to_string(stock[i].price) + "g",
+        const int price_y = 62 + static_cast<int>(i) * (line + 10);
+        game::draw_text(scene.framebuffer(), font, 489, price_y,
+                        std::to_string(i + 1) + "    " + std::to_string(stock[i].price) + "g",
                         stock[i].price <= gold ? white : dim, shadow);
         if (static_cast<int>(i) == pick) {
-            box(cx - 4, 58, pitch, 256, render::Color{200, 160, 40, 255});
+            draw_border(scene.framebuffer(), cx - 4, 56, pitch, 296, mark);
+            draw_border(scene.framebuffer(), 480, price_y - 3, 148, line + 5, mark);
         }
     }
-    if (!stock.empty() && pick >= 0 && static_cast<std::size_t>(pick) < shown) {
+    if (said.empty() && pick >= 0 && std::cmp_less(pick, shown)) {
         if (const auto* row =
                 items.at(static_cast<std::size_t>(stock[static_cast<std::size_t>(pick)].item_id));
             row != nullptr) {
-            game::draw_text(scene.framebuffer(), font, 190, y,
+            game::draw_text(scene.framebuffer(), font, 20, 421,
                             data::cp1252_to_utf8(row->name) + "  " +
                                 std::to_string(stock[static_cast<std::size_t>(pick)].price) +
                                 " gold",
                             white, shadow);
         }
     }
-    if (stock.empty()) {
-        game::draw_text(scene.framebuffer(), font, 190, y, "The shelves are bare.", dim, shadow);
+    if (stock.empty() && said.empty()) {
+        game::draw_text(scene.framebuffer(), font, 20, 421, "The shelves are bare.", dim, shadow);
     }
 
     // The shopkeeper's own words, from Merchant.txt.
     if (!said.empty()) {
-        game::draw_text(scene.framebuffer(), font, 36, 330, said, render::Color{235, 225, 170, 255},
-                        shadow);
+        game::draw_text(scene.framebuffer(), font, 20, 421, game::fit_text(font, said, 600),
+                        render::Color{235, 225, 170, 255}, shadow);
     }
-    game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
-                    "arrows pick, Enter buys, 1-9 too, S sell, F repair, T talk, B closes", dim,
-                    shadow);
+    game::draw_text(scene.framebuffer(), font, 12, kHeight - 21,
+                    "Arrows Select   Enter Buy   1-9 Buy   S Sell   F Repair   T Talk   B Leave",
+                    dim, shadow);
 }
 
 // Somebody in an establishment, and what they have to say.
@@ -408,46 +397,34 @@ void draw_conversation(render::SceneRenderer& scene, const image::Font& font,
         std::snprintf(plate, sizeof(plate), "NPC%03d", npc_id);
         blit(scene.framebuffer(), cache.icon(plate), 60, 64);
     }
-    game::draw_text(scene.framebuffer(), font, 28, 150, talk.who, white, shadow);
-
+    int name_y = 150;
+    for (const auto& row : game::wrap_text(font, talk.who, 148, 4)) {
+        game::draw_text(scene.framebuffer(), font, 24, name_y, row, white, shadow);
+        name_y += line;
+    }
     constexpr int kTalkLeft = 190;
     int y = 44;
+    const auto block = [&](std::string_view text, int rows, render::Color color) {
+        for (const auto& row :
+             game::wrap_text(font, text, kWidth - kTalkLeft - 24,
+                             std::min(rows, (kHeight - line * 2 - 12 - y) / line))) {
+            game::draw_text(scene.framebuffer(), font, kTalkLeft, y, row, color, shadow);
+            y += line;
+        }
+    };
     if (!talk.greeting.empty()) {
-        game::draw_text(scene.framebuffer(), font, kTalkLeft, y, talk.greeting, said, shadow);
-        y += line * 2;
+        block(talk.greeting, 3, said);
+        y += 5;
     }
     if (!talk.today.empty()) {
-        game::draw_text(scene.framebuffer(), font, kTalkLeft, y, "today: " + talk.today, dim,
-                        shadow);
-        y += line * 2;
+        block("Today: " + talk.today, 2, dim);
+        y += 5;
     }
-    for (std::size_t i = 0; i < talk.topics.size(); ++i) {
-        game::draw_text(scene.framebuffer(), font, kTalkLeft, y,
-                        std::to_string(i + 1) + "  " + talk.topics[i], white, shadow);
-        y += line;
-    }
+    for (std::size_t i = 0; i < talk.topics.size(); ++i)
+        block(std::to_string(i + 1) + "  " + talk.topics[i], 2, white);
     if (!answer.empty()) {
         y += line;
-        // The answers run long, so they wrap.
-        std::string word;
-        int x = 190;
-        for (std::size_t i = 0; i <= answer.size(); ++i) {
-            const char ch = i < answer.size() ? answer[i] : ' ';
-            if (ch != ' ') {
-                word += ch;
-                continue;
-            }
-            const int width = font.text_width(word + " ");
-            if (x + width > kWidth - 24) {
-                x = 190;
-                y += line;
-            }
-            if (y < kHeight - line * 3) {
-                game::draw_text(scene.framebuffer(), font, x, y, word, said, shadow);
-            }
-            x += width;
-            word.clear();
-        }
+        block(answer, kHeight / line, said);
     }
     if (!talk.approaches.empty()) {
         std::string how = "you could ";

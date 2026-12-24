@@ -106,7 +106,10 @@ void draw_directory(render::SceneRenderer& scene, const image::Font& font,
                     const world::MapSession& session, const game::GameClock& clock,
                     const data::ProfessionTextTable& trade_talk);
 void dress_service(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const data::BuildingStatsEntry& shop);
+                   const data::BuildingStatsEntry& shop, bool dim = true);
+void draw_audience(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
+                   const data::BuildingStatsEntry& shop,
+                   const std::vector<world::SessionNpc>& people);
 void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
                  const data::BuildingStatsEntry& shop, const std::array<game::Character, 4>& party,
                  int gold, const std::string& said);
