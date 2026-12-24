@@ -130,6 +130,7 @@ struct MapActor {
     std::uint8_t monster_id = 0;
     std::uint8_t variant = 0;
     std::int16_t x = 0, y = 0, z = 0;
+    std::int32_t carried_item = 0;
 };
 
 constexpr std::size_t kActorNameOffset = 0x00;
@@ -137,6 +138,7 @@ constexpr std::size_t kActorNameSize = 32;
 constexpr std::size_t kActorMonsterIdOffset = 0x34;
 constexpr std::size_t kActorVariantOffset = 0x35;
 constexpr std::size_t kActorPositionOffset = 0x7E;
+constexpr std::size_t kActorItemOffset = 0xA4;
 
 // Returns no records when the outdoor section layout is malformed.
 [[nodiscard]] std::vector<MapActor> extract_actors(const MapEventFile& file,

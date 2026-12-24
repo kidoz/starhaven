@@ -206,6 +206,8 @@ std::vector<MapActor> extract_actors(const MapEventFile& file, std::size_t max_r
         actor.x = i16_at(file.payload, base + kActorPositionOffset);
         actor.y = i16_at(file.payload, base + kActorPositionOffset + 2);
         actor.z = i16_at(file.payload, base + kActorPositionOffset + 4);
+        actor.carried_item =
+            static_cast<std::int32_t>(u32_at(file.payload, base + kActorItemOffset));
         out.push_back(std::move(actor));
     }
     return out;

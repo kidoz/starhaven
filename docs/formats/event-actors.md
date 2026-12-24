@@ -3,7 +3,7 @@ title: "Event actors in DDM and DLV data"
 summary: "Record layout, runtime behavior, and evidence boundaries for actors stored in Might and Magic VI event data."
 doc_type: reference
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - mm6
   - actors
@@ -59,6 +59,14 @@ indoor maps they total 76. `observed`
 | `+0x20C` | 4 | object ref | summoner | observed |
 | `+0x210` | 4 | object ref | last attacker | observed |
 | remaining | 16 | bytes | reserved/runtime tail | observed |
+
+### Carried items
+
+The placed Devil Outpost actor holds 506 at `+0xA4`. Two placed actors in
+the Superior Temple hold 567 and 492. These are valid quest item IDs in the
+local installation (`observed`). StarHaven delivers a valid carried item
+alongside the ordinary loot when a killing blow lands. Restoring a saved
+death gives no additional reward. Automatic collection is engine policy.
 
 ### `monster_id` is 1-based
 

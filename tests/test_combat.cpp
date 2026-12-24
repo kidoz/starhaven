@@ -984,3 +984,22 @@ TEST_CASE("event hurt clocks restart and an accepted 8080 response cancels them"
     REQUIRE(battle.animation_of(0) == world::MonsterAnimation::Death);
     REQUIRE_FALSE(battle.event_reaction_ticks(0));
 }
+
+TEST_CASE("a placed enemy drops its carried item exactly once", "[combat]") {
+    auto session = with_monster({});
+    session.actors[0].carried_item = 2;
+    const auto table = monsters("1", "0", "1d4");
+    Battle battle;
+    battle.reset(session, table, 5);
+    Character who = fighter();
+    Pack pack;
+    for (int i = 0; i < 40; ++i)
+        (void)battle.strike(0, who, pack, session, table, items(), {}, {}, {});
+    const auto loot = battle.take_loot();
+    REQUIRE(loot.size() == 1);
+    REQUIRE(loot.front().item_id == 2);
+    battle.reset(session, table, 5);
+    battle.kill(0);
+    REQUIRE(battle.take_loot().empty());
+    REQUIRE(battle.take_kills().empty());
+}

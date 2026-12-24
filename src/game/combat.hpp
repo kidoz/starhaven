@@ -858,8 +858,8 @@ public:
             who.hit_points = std::min(who.max_hit_points, who.hit_points + drained);
             flourish += ", drinking deep";
         }
-        std::string what = land(actor, damage, monster, who.name, items, random_items,
-                                standard_bonuses, special_bonuses);
+        std::string what = land(actor, damage, monster, session.actors[actor].carried_item,
+                                who.name, items, random_items, standard_bonuses, special_bonuses);
         return flourish.empty() ? what : what + flourish;
     }
 
@@ -936,8 +936,8 @@ public:
             damage += roll_range(per_skill);
         }
         damage = after_resistance(damage < 1 ? 1 : damage, resistance_to(monster, element));
-        return land(actor, damage < 1 ? 1 : damage, monster, caster, items, random_items,
-                    standard_bonuses, special_bonuses);
+        return land(actor, damage < 1 ? 1 : damage, monster, session.actors[actor].carried_item,
+                    caster, items, random_items, standard_bonuses, special_bonuses);
     }
 
     // The monsters take their turn. Anything alive and in reach swings at a
@@ -1053,8 +1053,8 @@ private:
     // A landed blow, whoever struck it: the wound, the flinch, and on a kill
     // the experience and the treasure code's payout.
     std::string land(std::size_t actor, int damage, const data::MonsterStatsEntry& monster,
-                     const std::string& attacker, const data::ItemStatsTable& items,
-                     const data::RandomItemTable& random_items,
+                     int carried_item, const std::string& attacker,
+                     const data::ItemStatsTable& items, const data::RandomItemTable& random_items,
                      const data::StandardBonusTable& standard_bonuses,
                      const data::SpecialBonusTable& special_bonuses) {
         Combatant& target = combatants_[actor];
@@ -1072,6 +1072,11 @@ private:
             target.wince = 0.0f;
             noises_.push_back({actor, 1});
             kills_.push_back(monster.id);
+            if (carried_item > 0 && items.at(static_cast<std::size_t>(carried_item)) != nullptr) {
+                data::GeneratedItem item;
+                item.item_id = carried_item;
+                loot_.push_back(item);
+            }
             experience_ += monster.experience;
             // And whatever its treasure code leaves behind: one roll against
             // the chance, then the gold and the item the code names.

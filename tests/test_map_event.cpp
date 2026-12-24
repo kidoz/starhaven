@@ -230,8 +230,11 @@ TEST_CASE("actors use the counted array and corrected field offsets", "[map_even
             {"Goblin", 17, 3, -13632, 18976, -64},
         },
         {})};
+    put_u32(file.payload, kOutdoorActorArrayOffset + 0xA4, 506);
     const auto actors = extract_actors(file);
     REQUIRE(actors.size() == 2);
+    REQUIRE(actors[0].carried_item == 506);
+    REQUIRE(actors[1].carried_item == 0);
     REQUIRE(actors[0].name == "Peasant");
     REQUIRE(actors[0].monster_id == 133);
     REQUIRE(actors[0].variant == 2);

@@ -434,7 +434,7 @@ void load_placed_things(const lod::GameLodArchive& archive, const std::filesyste
             name = monster_stats.entries()[actor.monster_id - 1].name;
         }
         out.actors.push_back({std::move(animation), data::cp1252_to_utf8(name), actor.monster_id,
-                              to_render_space(actor.x, actor.y, actor.z)});
+                              to_render_space(actor.x, actor.y, actor.z), actor.carried_item});
     }
     for (const auto& object : extract_sprite_objects(file)) {
         std::string name;

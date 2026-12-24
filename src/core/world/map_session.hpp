@@ -63,6 +63,7 @@ struct SessionActor {
     std::string name;       // the MONSTERS.TXT name for the actor's monster id
     int monster_id = 0;     // 1-based; indexes MONSTERS.TXT directly
     render::Vec3 position;
+    int carried_item = 0;  // Authored quest loot, in addition to the random treasure roll.
 };
 
 // One establishment the design table places on this map: a shop, temple,
