@@ -68,3 +68,19 @@ TEST_CASE("an indoor map has no heightfield to sample", "[map_session]") {
     session.kind = MapKind::Indoor;
     REQUIRE(session.terrain_height_at(1234.0f, -5678.0f) == 0.0f);
 }
+
+TEST_CASE("outdoor walking and ground use the same north-facing grid as rendering",
+          "[map_session]") {
+    MapSession map;
+    map.kind = MapKind::Outdoor;
+    constexpr int kDim = OdmTerrain::kGridDim;
+    map.terrain.heightmap[63 * kDim + 65] = 16;
+    map.terrain.tilemap[63 * kDim + 65] = 2;
+    map.tile_grounds[2] = "Road";
+    REQUIRE(map.terrain_height_at(512, 512) == 512);
+    REQUIRE(map.terrain_height_at(512, -512) == 0);
+    REQUIRE(map.ground_at(520, 508) == "Road");
+    // On the diagonal between the other two vertices the peak contributes zero.
+    REQUIRE(map.terrain_height_at(768, 256) == 0);
+    REQUIRE(map.terrain_height_at(640, 384) == 256);
+}

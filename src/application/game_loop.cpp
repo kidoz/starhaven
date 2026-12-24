@@ -434,7 +434,7 @@ int run(int argc, char** argv) {
                          static_cast<float>(game::kFacingTurn);
             camera.pitch = 0.0f;
         } else if (session.outdoor()) {
-            camera.position = {0, 32.0f * 30.0f, 0};
+            live.arrive_at_start();
             camera.yaw = 0.6f;
             camera.pitch = -0.3f;
         } else {
@@ -3263,7 +3263,7 @@ int run(int argc, char** argv) {
                             }
                             const int days = std::max(1, route.days - shaved);
                             if (open_map(route.map_file, true, {fare, days})) {
-                                camera.position = {0, 32.0f * 30.0f, 0};
+                                live.arrive_at_start();
                                 camera.yaw = 0.6f;
                                 camera.pitch = -0.3f;
                                 pick_up_message = "After " + std::to_string(days) +
@@ -3611,7 +3611,7 @@ int run(int argc, char** argv) {
                                 pick_up_message = "The portal opens";
                                 pick_up_shown = SDL_GetTicks();
                                 if (open_map(town)) {
-                                    camera.position = {0, 32.0f * 30.0f, 0};
+                                    live.arrive_at_start();
                                     camera.yaw = 0.6f;
                                     camera.pitch = -0.3f;
                                 }
@@ -4110,7 +4110,7 @@ int run(int argc, char** argv) {
                     pick_up_message = "The portal opens";
                     pick_up_shown = SDL_GetTicks();
                     if (open_map(town)) {
-                        camera.position = {0, 32.0f * 30.0f, 0};
+                        live.arrive_at_start();
                         camera.yaw = 0.6f;
                         camera.pitch = -0.3f;
                     }
@@ -4388,7 +4388,7 @@ int run(int argc, char** argv) {
                     pick_up_shown = SDL_GetTicks();
                     if (!visited_towns.empty() && visited_towns.back() != session.file_name) {
                         if (open_map(visited_towns.back())) {
-                            camera.position = {0, 32.0f * 30.0f, 0};
+                            live.arrive_at_start();
                             camera.yaw = 0.6f;
                             camera.pitch = -0.3f;
                         }

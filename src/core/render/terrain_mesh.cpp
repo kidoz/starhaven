@@ -81,7 +81,7 @@ TerrainMesh build_terrain_mesh(const world::OdmTerrain& terrain, TerrainScale sc
     mesh.indices.reserve(static_cast<std::size_t>(dim - 1) * (dim - 1) * 6);
     mesh.tile_ids.reserve(static_cast<std::size_t>(dim - 1) * (dim - 1) * 2);
 
-    const float half = (dim - 1) * scale.cell_size * 0.5f;
+    const float half = scale.origin();
 
     auto height_at = [&](int x, int y) {
         const std::size_t idx = static_cast<std::size_t>(y) * dim + x;
@@ -89,7 +89,7 @@ TerrainMesh build_terrain_mesh(const world::OdmTerrain& terrain, TerrainScale sc
     };
 
     auto world_pos = [&](int x, int y) {
-        return Vec3{x * scale.cell_size - half, height_at(x, y), y * scale.cell_size - half};
+        return Vec3{x * scale.cell_size - half, height_at(x, y), half - y * scale.cell_size};
     };
 
     // Vertices, and texture coordinates in cell units (see TerrainMesh::uvs).
@@ -117,7 +117,7 @@ TerrainMesh build_terrain_mesh(const world::OdmTerrain& terrain, TerrainScale sc
             // world slopes are dhdx*height_scale/cell_size.
             const float sx = (dhdx * scale.height_scale) / scale.cell_size;
             const float sz = (dhdz * scale.height_scale) / scale.cell_size;
-            mesh.normals.push_back(normalize(Vec3{-sx, 1.0f, -sz}));
+            mesh.normals.push_back(normalize(Vec3{-sx, 1.0f, sz}));
         }
     }
 
@@ -137,11 +137,11 @@ TerrainMesh build_terrain_mesh(const world::OdmTerrain& terrain, TerrainScale sc
             // front-facing. Emitting world-space CCW here instead would make
             // backface culling discard the entire terrain.
             mesh.indices.push_back(a);
-            mesh.indices.push_back(b);
             mesh.indices.push_back(d);
             mesh.indices.push_back(b);
+            mesh.indices.push_back(b);
+            mesh.indices.push_back(d);
             mesh.indices.push_back(c);
-            mesh.indices.push_back(d);
 
             // Both triangles of the cell take the cell's own tile index, read
             // at its top-left corner — the same convention build_terrain_colors

@@ -3,7 +3,7 @@ title: "Collision and movement"
 summary: "Engine-side collision queries, swept movement, controls, and known limitations for StarHaven map traversal."
 doc_type: explanation
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - rendering
   - collision
@@ -62,13 +62,17 @@ Player proportions, in MM6 world units (a terrain cell is 512 across):
 | Constant | Value | Why |
 | --- | --- | --- |
 | body radius | 64 | under a third of a cell, so doorways are passable |
-| body height | 320 | |
-| eye height | 280 | |
+| body height | 192 | fits the 256-unit chamber at Castle Alamos |
+| eye height | 160 | keeps the crystal in sight below the ceiling |
 | step height | 96 | stairs and kerbs this tall are walked up, not blocked |
 | gravity | −2400 /s² | tuned for the scale, not taken from the game |
 
 These are engine choices, chosen to feel right at MM6's scale. The original's
 values are unknown.
+
+Indoor floors can lie below zero. Only outdoor movement adds a
+[terrain surface](../formats/odm-terrain.md) to the polygon query.
+Over a gap in an indoor mesh the party keeps its last foot height.
 
 ## Where this lives
 

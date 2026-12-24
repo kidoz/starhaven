@@ -242,3 +242,45 @@ TEST_CASE("daily services, wages and map refill settle only once when due", "[se
     REQUIRE(live.gold == 13);
     REQUIRE(live.next_wage_day == 14);
 }
+
+TEST_CASE("an indoor floor below zero supports the walking party", "[session]") {
+    GameSession live;
+    live.session = destination("Below.blv");
+    const std::array<render::Vec3, 4> quad = {
+        {
+            {-512, -900, -512},
+            {512, -900, -512},
+            {512, -900, 512},
+            {-512, -900, 512},
+        },
+    };
+    live.session.collision.add_polygon(quad, {0, 1, 0});
+    live.camera.position = {0, -700 + kEyeHeight, 0};
+    MoveInput input;
+    input.dt = 1.0f / 60;
+    input.forward = true;
+    input.speed = 80;
+    for (int i = 0; i < 60; ++i)
+        (void)live.advance(input, false, {}, {});
+    REQUIRE(live.camera.position.y == -900 + kEyeHeight);
+    REQUIRE(std::abs(live.camera.position.z) > 70);
+    REQUIRE(live.fall_speed == 0);
+}
+
+TEST_CASE("outdoor arrivals use an authored platform or a dry fallback", "[session]") {
+    GameSession live;
+    live.session.kind = world::MapKind::Outdoor;
+    live.session.terrain.heightmap.fill(2);
+    live.session.terrain.tilemap.fill(1);
+    live.session.water_tile[1] = true;
+    live.session.terrain.tilemap[64 * 128 + 65] = 0;
+    live.arrive_at_start();
+    REQUIRE(live.camera.position.x == 768);
+    REQUIRE(live.camera.position.z == -256);
+    REQUIRE(live.camera.position.y == 64 + kEyeHeight);
+    live.session.decorations.push_back({"Party Start", {100, 180, 200}});
+    live.arrive_at_start();
+    REQUIRE(live.camera.position.x == 100);
+    REQUIRE(live.camera.position.y == 180 + kEyeHeight);
+    REQUIRE(live.camera.position.z == 200);
+}

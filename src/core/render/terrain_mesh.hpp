@@ -9,9 +9,8 @@
 
 namespace starhaven::render {
 
-// A terrain mesh built from an ODM heightmap. Vertices are positioned in world
-// space as (cell_x * cell_size, height * height_scale, cell_y * cell_size),
-// centered on the origin so the camera starts over the map middle.
+// The map origin is the sample at (64,64). Columns advance east and
+// rows south, opposite to the renderer's Z axis.
 struct TerrainMesh {
     std::vector<Vec3> vertices;
     std::vector<Vec3> normals;           // per-vertex, normalized
@@ -45,12 +44,17 @@ struct TerrainMesh {
 // map respectively), and it makes the world exactly 128 * 512 = 65536 units
 // across. `observed`
 //
-// height_scale is weaker: 16 and 32 fit model base elevations about equally
-// well (mean error 758 vs 767 world units), because models are not flush with
-// the ground. 32 is retained pending better evidence. `inferred`
+// The installed decoration placement survey supports 32 height units per
+// sample. See docs/formats/odm-terrain.md.
 struct TerrainScale {
     float cell_size = 512.0f;
     float height_scale = 32.0f;
+
+    [[nodiscard]] constexpr float origin() const {
+        return world::OdmTerrain::kGridDim * 0.5f * cell_size;
+    }
+    [[nodiscard]] constexpr float column(float x) const { return (origin() + x) / cell_size; }
+    [[nodiscard]] constexpr float row(float z) const { return (origin() - z) / cell_size; }
 };
 
 // Build a terrain mesh from an ODM heightmap. Produces (dim-1)*(dim-1)*2

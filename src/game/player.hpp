@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include "core/platform/paths.hpp"
@@ -21,8 +22,10 @@ namespace starhaven::game {
 // Player proportions, in MM6 world units. A terrain cell is 512 across, so a
 // body a little under a third of a cell wide walks through doorways.
 inline constexpr float kBodyRadius = 64.0f;
-inline constexpr float kBodyHeight = 320.0f;
-inline constexpr float kEyeHeight = 280.0f;
+// Leave clearance in 256-unit rooms such as the Alamos crystal chamber.
+// An eye above that ceiling cannot see or use the decoration below it.
+inline constexpr float kBodyHeight = 192.0f;
+inline constexpr float kEyeHeight = 160.0f;
 inline constexpr float kStepHeight = 96.0f;  // stairs this tall are walked up
 
 // How fast the feet rise onto a ledge, in units per second. A 96-unit step
@@ -53,7 +56,7 @@ struct MoveInput {
 // body is slid against the world and pulled down by gravity.
 //
 // `ground_extra` lets the outdoor walker add its heightfield, which is not part
-// of the collision polygons.
+// of the collision polygons. Indoor maps supply no heightfield.
 template <typename GroundFn>
 void step_player(render::Camera& camera, float& fall_speed, bool fly, const MoveInput& in,
                  const world::CollisionWorld& collision, GroundFn ground_extra) {
@@ -106,9 +109,12 @@ void step_player(render::Camera& camera, float& fall_speed, bool fly, const Move
     // A destination whose ground is more than a step above the current one is
     // refused, and the move is retried along each axis so a cliff can be
     // walked along rather than only away from.
-    const float ground_here = ground_extra(feet_from.x, feet_from.z);
-    const float rise_limit = std::max(feet_from.y, ground_here) + kStepHeight;
-    auto walkable = [&](const render::Vec3& p) { return ground_extra(p.x, p.z) <= rise_limit; };
+    const std::optional<float> ground_here = ground_extra(feet_from.x, feet_from.z);
+    const float rise_limit = std::max(feet_from.y, ground_here.value_or(feet_from.y)) + kStepHeight;
+    const auto walkable = [&](const render::Vec3& p) {
+        const std::optional<float> terrain = ground_extra(p.x, p.z);
+        return !terrain || *terrain <= rise_limit;
+    };
 
     render::Vec3 feet = sweep(feet_from, feet_to);
     if (!walkable(feet)) {
@@ -126,10 +132,13 @@ void step_player(render::Camera& camera, float& fall_speed, bool fly, const Move
     fall_speed += kGravity * in.dt;
     feet.y += fall_speed * in.dt;
 
-    float ground = ground_extra(feet.x, feet.z);
+    // A dungeon can extend below zero. Only outdoor terrain competes
+    // with its polygon floors. Keep the last height over gaps in the mesh.
+    const std::optional<float> terrain = ground_extra(feet.x, feet.z);
+    float ground = terrain.value_or(feet_from.y);
     float from_polygons = 0.0f;
-    if (collision.floor_below({feet.x, feet.y + kStepHeight, feet.z}, from_polygons)) {
-        ground = std::max(ground, from_polygons);
+    if (collision.floor_below({feet.x, feet_from.y + kStepHeight, feet.z}, from_polygons)) {
+        ground = terrain ? std::max(*terrain, from_polygons) : from_polygons;
     }
     if (feet.y <= ground) {
         // Rise onto the surface at a limited rate rather than snapping, so a

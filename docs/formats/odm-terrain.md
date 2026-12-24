@@ -3,7 +3,7 @@ title: "ODM terrain maps"
 summary: "Height-map and tile-map grid layouts for Might and Magic VI outdoor terrain."
 doc_type: reference
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - mm6
   - odm
@@ -61,8 +61,18 @@ one byte per tile, laid out row-major (y × 128 + x). `observed`.
 - `Outb1.odm`: range 0–111.
 - `Outc2.odm`: range 0–96 (flatter terrain).
 
-Heights are small non-negative integers. The exact vertical scale (units per
-height step) is `unknown` in this slice.
+Heights are small non-negative integers. StarHaven uses 32 world units
+per height step. The origin is sample (64, 64). World X increases with
+the column and world Y decreases with the row. Each step spans 512 units.
+In renderer coordinates this gives `column = 64 + x / 512` and
+`row = 64 - z / 512`.
+
+The transform is `inferred` from placement data. Comparing 5,572 outdoor
+decorations with nonzero elevation against the terrain at their positions
+gave a median absolute error of zero world units. The earlier centered grid
+with rows increasing along Z gave 196 units. The renderer, feet, projectiles
+and map markers share the grid. Walking and projectile sweeps use the same
+two triangles per cell as the mesh.
 
 ## Tile-type map
 
@@ -103,4 +113,4 @@ bounds:
 
 - The exact meaning and order of the remaining attribute grids after 0x80B0.
 - The vertex/facet/model geometry section layout (the bulk of the payload).
-- The vertical scale of heightmap values and the tile-index-to-graphic mapping.
+- Exact interpolation at tile boundaries in the original executable.

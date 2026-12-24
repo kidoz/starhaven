@@ -185,7 +185,7 @@ struct PreciseSweepHit {
     return hit;
 }
 
-// The renderer splits a cell into (a,b,d) and (b,c,d). Reconstruct only
+// The renderer splits a cell into (a,d,b) and (b,d,c). Reconstruct only
 // candidate cells instead of copying the whole landscape into every query.
 [[nodiscard]] std::optional<PreciseSweepHit> sweep_terrain(const OdmTerrain& terrain,
                                                            SweepVector from, SweepVector to,
@@ -194,12 +194,13 @@ struct PreciseSweepHit {
     constexpr int kDim = OdmTerrain::kGridDim;
     constexpr render::TerrainScale kScale{};
     constexpr double kCell = kScale.cell_size;
-    constexpr double kHalf = (kDim - 1) * kCell * 0.5;
+    constexpr double kHalf = kScale.origin();
+    constexpr double kLast = kHalf - kCell;
     const double lo_x = std::min(from.x, to.x) - radius;
     const double hi_x = std::max(from.x, to.x) + radius;
-    const double lo_z = std::min(from.z, to.z) - radius;
-    const double hi_z = std::max(from.z, to.z) + radius;
-    if (hi_x < -kHalf || lo_x > kHalf || hi_z < -kHalf || lo_z > kHalf)
+    const double lo_z = -std::max(from.z, to.z) - radius;
+    const double hi_z = -std::min(from.z, to.z) + radius;
+    if (hi_x < -kHalf || lo_x > kLast || hi_z < -kHalf || lo_z > kLast)
         return std::nullopt;
     const auto cell_at = [](double coordinate, bool lower = false) {
         const double grid = (coordinate + kHalf) / kCell;
@@ -215,7 +216,7 @@ struct PreciseSweepHit {
         return Vec3{
             static_cast<float>(x * kCell - kHalf),
             y,
-            static_cast<float>(z * kCell - kHalf),
+            static_cast<float>(kHalf - z * kCell),
         };
     };
     const auto drop_cell = [&](int x, int z) {
@@ -227,11 +228,11 @@ struct PreciseSweepHit {
     };
     // A buried starting center must emerge above the landscape, not collide
     // with its underside. Recovery is vertical; subsequent sweeps use slopes.
-    if (from.x >= -kHalf && from.x <= kHalf && from.z >= -kHalf && from.z <= kHalf) {
+    if (from.x >= -kHalf && from.x <= kLast && from.z >= -kLast && from.z <= kHalf) {
         const int x = cell_at(from.x);
-        const int z = cell_at(from.z);
+        const int z = cell_at(-from.z);
         const double fx = (from.x + kHalf) / kCell - x;
-        const double fz = (from.z + kHalf) / kCell - z;
+        const double fz = (kHalf - from.z) / kCell - z;
         const bool drop = drop_cell(x, z);
         const double a = vertex(x, z, drop).y;
         const double b = vertex(x + 1, z, drop).y;
@@ -268,8 +269,8 @@ struct PreciseSweepHit {
             const auto b = vertex(x + 1, z, drop);
             const auto c = vertex(x + 1, z + 1, drop);
             const auto d = vertex(x, z + 1, drop);
-            triangle(a, b, d);
-            triangle(b, c, d);
+            triangle(a, d, b);
+            triangle(b, d, c);
         }
     }
     return nearest;

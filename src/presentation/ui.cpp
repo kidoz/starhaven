@@ -360,7 +360,7 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
                 const auto tile = session.terrain.tilemap[static_cast<std::size_t>(gz) * dim + gx];
                 const render::Color c = tile_colors[tile];
                 const int x = left + gx * kCell;
-                const int y = top + (dim - 1 - gz) * kCell;
+                const int y = top + gz * kCell;
                 for (int oy = 0; oy < kCell; ++oy) {
                     for (int ox = 0; ox < kCell; ++ox) {
                         put(x + ox, y + oy, c);
@@ -369,18 +369,13 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
             }
         }
         const render::TerrainScale scale{};
-        const float half = (dim - 1) * scale.cell_size * 0.5f;
         const auto to_screen = [&](const render::Vec3& at, int& sx, int& sy) {
-            sx = left +
-                 static_cast<int>((at.x + half) / scale.cell_size * static_cast<float>(kCell));
-            sy = top + static_cast<int>(
-                           (static_cast<float>(dim) - 1.0f - (at.z + half) / scale.cell_size) *
-                           static_cast<float>(kCell));
+            sx = left + static_cast<int>(scale.column(at.x) * kCell);
+            sy = top + static_cast<int>(scale.row(at.z) * kCell);
         };
         draw_map_eyes(session, battle, eye_rank, to_screen, put);
-        px = static_cast<float>(left) + (party.x + half) / scale.cell_size * kCell;
-        py = static_cast<float>(top) +
-             (static_cast<float>(dim) - 1.0f - (party.z + half) / scale.cell_size) * kCell;
+        px = static_cast<float>(left) + scale.column(party.x) * kCell;
+        py = static_cast<float>(top) + scale.row(party.z) * kCell;
     } else {
         // The floor plan: every face that looks up, drawn edge by edge.
         float low_x = 1e9f, low_z = 1e9f, high_x = -1e9f, high_z = -1e9f;

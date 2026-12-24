@@ -40,15 +40,15 @@ TEST_CASE("flat terrain has upward normals", "[terrain_mesh]") {
     }
 }
 
-TEST_CASE("mesh is centered on the origin", "[terrain_mesh]") {
-    auto mesh = build_terrain_mesh(flat_terrain(), TerrainScale{64.0f, 32.0f});
-    // The (0,0) corner and the (127,127) corner are symmetric about the origin
-    // in X and Z (both flat in Y).
-    const auto& v00 = mesh.vertices.front();
-    const auto& vNN = mesh.vertices.back();
-    REQUIRE(v00.x == Approx(-vNN.x).margin(1e-3f));
-    REQUIRE(v00.z == Approx(-vNN.z).margin(1e-3f));
-    REQUIRE(v00.y == Approx(vNN.y).margin(1e-3f));
+TEST_CASE("terrain origin coincides with sample 64 and rows run south", "[terrain_mesh]") {
+    const auto mesh = build_terrain_mesh(flat_terrain());
+    const auto& origin = mesh.vertices[64 * 128 + 64];
+    REQUIRE(origin.x == 0);
+    REQUIRE(origin.z == 0);
+    REQUIRE(mesh.vertices.front().x == -32768);
+    REQUIRE(mesh.vertices.front().z == 32768);
+    REQUIRE(mesh.vertices.back().x == 32256);
+    REQUIRE(mesh.vertices.back().z == -32256);
 }
 
 TEST_CASE("height scale is applied to vertex Y", "[terrain_mesh]") {

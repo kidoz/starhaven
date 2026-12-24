@@ -11,7 +11,11 @@ SimulationResult GameSession::advance(const MoveInput& in, bool fly,
     // own words keep it outdoors.
     const bool fly_now = fly || (session.outdoor() && clock.minutes() < fly_until);
     game::step_player(camera, fall_speed, fly_now, in, session.collision,
-                      [&](float x, float z) { return session.terrain_height_at(x, z); });
+                      [&](float x, float z) -> std::optional<float> {
+                          if (!session.outdoor())
+                              return std::nullopt;
+                          return session.terrain_height_at(x, z);
+                      });
 
     // And monsters block the party, the way the party blocks them.
     if (!fly_now) {

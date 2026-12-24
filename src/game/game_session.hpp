@@ -85,6 +85,7 @@ struct GameSession {
     void apply_party(const SaveState& pending_load, const data::NpcProfessionTable& professions);
     void initialize_timers();
     void update_month();
+    void arrive_at_start();
     void tick_conditions();
     [[nodiscard]] std::string update_hirelings();
     [[nodiscard]] bool refill_if_due(const data::MonsterStatsTable& monster_stats,

@@ -639,9 +639,8 @@ std::string_view MapSession::ground_at(float x, float z) const {
     }
     constexpr int dim = OdmTerrain::kGridDim;
     const render::TerrainScale scale{};
-    const float half = (dim - 1) * scale.cell_size * 0.5f;
-    const int gx = std::clamp(static_cast<int>((x + half) / scale.cell_size), 0, dim - 1);
-    const int gz = std::clamp(static_cast<int>((z + half) / scale.cell_size), 0, dim - 1);
+    const int gx = std::clamp(static_cast<int>(scale.column(x)), 0, dim - 1);
+    const int gz = std::clamp(static_cast<int>(scale.row(z)), 0, dim - 1);
     const auto tile = terrain.tilemap[static_cast<std::size_t>(gz) * dim + gx];
     const std::string& kind = tile_grounds[tile];
     return kind.empty() ? std::string_view("Dirt") : std::string_view(kind);
@@ -653,9 +652,8 @@ float MapSession::terrain_height_at(float x, float z) const {
     }
     constexpr int dim = OdmTerrain::kGridDim;
     const render::TerrainScale scale{};
-    const float half = (dim - 1) * scale.cell_size * 0.5f;
-    const float gx = (x + half) / scale.cell_size;
-    const float gz = (z + half) / scale.cell_size;
+    const float gx = scale.column(x);
+    const float gz = scale.row(z);
 
     const int x0 = std::clamp(static_cast<int>(std::floor(gx)), 0, dim - 1);
     const int z0 = std::clamp(static_cast<int>(std::floor(gz)), 0, dim - 1);
@@ -668,9 +666,10 @@ float MapSession::terrain_height_at(float x, float z) const {
         const std::size_t index = static_cast<std::size_t>(cz) * dim + cx;
         return static_cast<float>(terrain.heightmap[index]) * scale.height_scale;
     };
-    const float top = at(x0, z0) + (at(x1, z0) - at(x0, z0)) * fx;
-    const float bottom = at(x0, z1) + (at(x1, z1) - at(x0, z1)) * fx;
-    return top + (bottom - top) * fz;
+    // Use the same diagonal as the two visible triangles and projectile sweeps.
+    const float a = at(x0, z0), b = at(x1, z0), c = at(x1, z1), d = at(x0, z1);
+    return fx + fz <= 1 ? a + (b - a) * fx + (d - a) * fz
+                        : c + (d - c) * (1 - fx) + (b - c) * (1 - fz);
 }
 
 MapSessionError load_map_session(const std::filesystem::path& games_lod,

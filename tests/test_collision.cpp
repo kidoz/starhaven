@@ -66,31 +66,22 @@ TEST_CASE("a water tile sits 60 below the same heightmap sample", "[collision][t
     OdmTerrain terrain;
     terrain.heightmap.fill(4);
     constexpr int kDim = OdmTerrain::kGridDim;
-    const auto cell_of = [](float coordinate) {
-        constexpr float kCell = 512.0f;
-        constexpr float kHalf = (kDim - 1) * kCell * 0.5f;
-        return static_cast<int>(std::floor((coordinate + kHalf) / kCell));
-    };
-    const int water_cell = cell_of(0);
-    const int solid_cell = cell_of(-8000);
-    REQUIRE(water_cell != solid_cell);
-    terrain.tilemap[static_cast<std::size_t>(water_cell) * kDim +
-                    static_cast<std::size_t>(water_cell)] = 1;
-    terrain.tilemap[static_cast<std::size_t>(solid_cell) * kDim +
-                    static_cast<std::size_t>(solid_cell)] = 2;
+    // Within cell 64,64, away from seams shared with solid neighbors.
+    terrain.tilemap[64 * kDim + 64] = 1;
+    terrain.tilemap[79 * kDim + 48] = 2;
     std::array<bool, 256> water{};
     water[1] = true;
     const CollisionWorld world;
     const auto solid = require_hit(
         world.sweep_sphere({-8000, 1000, -8000}, {-8000, -1000, -8000}, 16, &terrain, &water));
-    const auto wet =
-        require_hit(world.sweep_sphere({0, 1000, 0}, {0, -1000, 0}, 16, &terrain, &water));
+    const auto wet = require_hit(
+        world.sweep_sphere({256, 1000, -256}, {256, -1000, -256}, 16, &terrain, &water));
     REQUIRE(solid.terrain);
     REQUIRE(wet.terrain);
     REQUIRE(solid.position.y == Catch::Approx(144));
     REQUIRE(wet.position.y == Catch::Approx(84));
     const auto unmarked =
-        require_hit(world.sweep_sphere({0, 1000, 0}, {0, -1000, 0}, 16, &terrain));
+        require_hit(world.sweep_sphere({256, 1000, -256}, {256, -1000, -256}, 16, &terrain));
     REQUIRE(unmarked.position.y == Catch::Approx(144));
 }
 
@@ -99,7 +90,7 @@ TEST_CASE("terrain uses rendered triangles and chooses the earlier model contact
     OdmTerrain terrain;
     // One non-planar cell: bilinear interpolation would put its center at
     // height 128, but the renderer's diagonal puts it at height zero.
-    terrain.heightmap[64 * OdmTerrain::kGridDim + 64] = 16;
+    terrain.heightmap[65 * OdmTerrain::kGridDim + 65] = 16;
     const auto mesh = starhaven::render::build_terrain_mesh(terrain);
     CollisionWorld rendered;
     for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
@@ -113,6 +104,7 @@ TEST_CASE("terrain uses rendered triangles and chooses the earlier model contact
     }
     CollisionWorld world;
     for (const auto target : {
+             Vec3{512, -1000, -512},
              Vec3{-100, -1000, -100},
              Vec3{100, -1000, 100},
              Vec3{0, -1000, 0},
@@ -124,7 +116,8 @@ TEST_CASE("terrain uses rendered triangles and chooses the earlier model contact
         REQUIRE(actual.fraction == Catch::Approx(expected.fraction));
         REQUIRE(actual.position.y == Catch::Approx(expected.position.y));
     }
-    const auto diagonal = require_hit(world.sweep_sphere({0, 1000, 0}, {0, -1000, 0}, 0, &terrain));
+    const auto diagonal =
+        require_hit(world.sweep_sphere({256, 1000, -256}, {256, -1000, -256}, 0, &terrain));
     REQUIRE(diagonal.position.y == Catch::Approx(0));
     const std::array platform{
         Vec3{-100, 300, -100},
