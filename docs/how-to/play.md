@@ -3,7 +3,7 @@ title: Play StarHaven
 summary: Launch the engine, recover a missing installation, reach the title screen, shape a party, and save through the player journey.
 doc_type: how-to
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 tags:
   - starhaven
   - player
@@ -135,6 +135,13 @@ let enemies move without attacking, press `.` or click **Wait** or
 **Recover** with the pointer released. The inspection panel shows a
 monster's current and maximum HP. A retreating enemy may leave melee
 range even while its health bar remains visible.
+
+Use the opening second of an encounter to turn, move or switch to turn
+mode. Enemies stagger their first attacks. Archers can hold their distance,
+and a hit interrupts an enemy's movement while it flinches. Follow a
+retreating enemy or use a ranged weapon. Walls, closed doors and ridges
+can block attacks in either direction. Move until you can see the target's
+torso.
 
 After a party defeat, a week passes and each member wakes with one hit
 point. StarHaven uses the last town on the party's list. If the list is

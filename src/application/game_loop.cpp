@@ -5397,9 +5397,9 @@ int run(int argc, char** argv) {
                 if (const std::size_t target =
                         game::aimed_actor(session, battle, camera.position, forward, longest);
                     target != game::kNoActor) {
-                    const float dx = session.actors[target].position.x - camera.position.x;
-                    const float dz = session.actors[target].position.z - camera.position.z;
-                    const float away = std::sqrt(dx * dx + dz * dz);
+                    const auto& actor = session.actors[target];
+                    const float away = std::sqrt(game::body_range_squared(
+                        camera.position, actor.position, game::actor_body(session, actor).height));
                     for (int tries = 0; tries < 4; ++tries) {
                         const auto who = static_cast<std::size_t>(striker);
                         striker = (striker + 1) % static_cast<int>(party.size());

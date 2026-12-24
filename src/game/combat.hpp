@@ -34,6 +34,7 @@
 #include "game/inventory.hpp"
 #include "game/party.hpp"
 #include "game/skills.hpp"
+#include "game/spatial.hpp"
 #include "game/weapon_specials.hpp"
 
 namespace starhaven::game {
@@ -181,6 +182,7 @@ struct Combatant {
     float wince = 0.0f;              // seconds left of flinching
     float event_wince_elapsed = -1;  // nonnegative only for a timed object reaction
     bool alive = true;
+    bool first_attack = true;
 
     // What the party's spells laid on it, in seconds of the fight's clock,
     // each by its spell's own words: fear flees and breaks on damage, slow
@@ -516,6 +518,7 @@ public:
             c.wince = 0.0f;
             c.event_wince_elapsed = -1;
             c.recovery = 0.0f;
+            c.first_attack = true;
         }
     }
 
@@ -610,10 +613,10 @@ public:
         return true;
     }
 
-    // Whether a monster may move at all: a paralyzed one is held where it
-    // stands, in its spell's own words.
+    // A hit interrupts movement while the hurt pose is showing.
     [[nodiscard]] bool can_move(std::size_t actor) const noexcept {
-        return actor >= combatants_.size() || combatants_[actor].paralyzed <= 0.0f;
+        return actor >= combatants_.size() ||
+               (combatants_[actor].paralyzed <= 0.0f && combatants_[actor].wince <= 0.0f);
     }
 
     // The noises the fight made since last asked: a session actor and which
@@ -976,7 +979,6 @@ public:
             const auto& actor = session.actors[i];
             const float dx = actor.position.x - eye.x;
             const float dz = actor.position.z - eye.z;
-            const float range2 = dx * dx + dz * dz;
             // **The awareness cut comes first.** The decision routine tests
             // the distance against 5120 before it considers anything else,
             // and idles outright beyond it. `observed`
@@ -987,7 +989,7 @@ public:
                 c.disposition = 0;
                 continue;
             }
-            c.recovery -= dt;
+            tick(c.recovery);
             if (c.recovery > 0.0f) {
                 continue;
             }
@@ -1001,21 +1003,33 @@ public:
                 continue;
             }
             const auto& monster = monsters.entries()[id - 1];
-            // Past arm's reach, only a monster whose Miss column names a
-            // missile attacks — and its shot is reported for the caller to
-            // fly.
-            // Past arm's reach the missile band serves whoever can use
-            // it: a Miss-column shooter, or a caster with a spell to throw.
+            if (monster.hostility <= 0)
+                continue;
+            const auto body = actor_body(session, actor);
+            const float range2 = body_range_squared(eye, actor.position, body.height);
             const bool in_melee = range2 <= kMeleeRange * kMeleeRange;
-            if (!in_melee && (range2 > kMissileRange * kMissileRange ||
-                              (!has_missile(monster) && monster.spell_percent == 0))) {
+            const bool can_cast =
+                monster.spell_percent > 0 && !monster.spells.empty() && monster.spells != "0";
+            if (!in_melee &&
+                (range2 > kMissileRange * kMissileRange || (!has_missile(monster) && !can_cast))) {
+                continue;
+            }
+            if (!clear_sight(session, eye, actor.position, body.height)) {
+                c.recovery = 0.2f;  // Recheck cover without testing every polygon every frame.
+                continue;
+            }
+            // Give the party time to react on first contact. Spread the opening
+            // volley without consuming a combat roll. StarHaven timing policy.
+            if (c.first_attack) {
+                c.first_attack = false;
+                c.recovery = 1.0f + 0.2f * static_cast<float>(i % 5);
                 continue;
             }
             // Slow "doubles the recovery rate of a single monster".
             c.recovery = recovery_seconds(monster.recovery) * (c.slowed > 0.0f ? 2.0f : 1.0f);
 
             cast_id_ = 0;
-            if (std::string what = swing(monster, spells, party, now); !what.empty()) {
+            if (std::string what = swing(monster, spells, party, in_melee, now); !what.empty()) {
                 noises_.push_back({i, 0});
                 if (cast_id_ > 0) {
                     casts_.push_back({i, cast_id_});
@@ -1103,9 +1117,8 @@ private:
     // One monster's blow at whoever in the party is not yet dead — the
     // unconscious can still be hit, and a blow that lands on one kills them.
     // `inferred`
-    std::string swing(const data::MonsterStatsEntry& monster,
-                      const data::SpellStatsTable& spells,  // NOLINT
-                      std::array<Character, 4>& party, std::int64_t now = 0) {
+    std::string swing(const data::MonsterStatsEntry& monster, const data::SpellStatsTable& spells,
+                      std::array<Character, 4>& party, bool in_melee, std::int64_t now) {
         std::vector<std::size_t> standing;
         for (std::size_t i = 0; i < party.size(); ++i) {
             if (!party[i].dead()) {
@@ -1187,7 +1200,8 @@ private:
         for (const auto& attack :
              {use_second ? monster.attacks[1] : monster.attacks[0], monster.attacks[0]}) {
             const data::Dice& dice = attack.damage_dice;
-            if (dice.empty()) {
+            // A failed spell roll cannot turn a claw into a projectile.
+            if (dice.empty() || (!in_melee && !attack.flies)) {
                 continue;
             }
             // And the same rule the other way: the monster's own level
@@ -1332,25 +1346,17 @@ private:
                                              float reach) {
     constexpr float kSlack = 12.0f;
     std::size_t best = kNoActor;
-    float best_distance = 0.0f;
+    float best_squared = 0.0f;
     for (std::size_t i = 0; i < session.actors.size(); ++i) {
         if (!battle.alive(i)) {
             continue;
         }
         const render::Vec3& at = session.actors[i].position;
-        const render::Vec3 d{at.x - eye.x, at.y - eye.y, at.z - eye.z};
-        const float distance = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-        if (distance > reach || distance <= 0.001f) {
+        const auto [radius, height] = actor_body(session, session.actors[i]);
+        const float squared = body_range_squared(eye, at, height);
+        if (squared > reach * reach || squared <= 0.001f || reach <= 0)
             continue;
-        }
-        float radius = 48.0f;
-        float height = 160.0f;
-        const auto id = static_cast<std::size_t>(session.actors[i].monster_id);
-        if (const auto* body = id > 0 ? session.monsters.at(id - 1) : nullptr;
-            body != nullptr && body->radius > 0) {
-            radius = static_cast<float>(body->radius);
-            height = static_cast<float>(body->height);
-        }
+        const render::Vec3 d = at - eye;
         // The ray's closest approach, split into floor plan and height.
         const float along = d.x * forward.x + d.y * forward.y + d.z * forward.z;
         if (along <= 0.0f) {
@@ -1363,9 +1369,9 @@ private:
         if (flat > radius + kSlack || !tall) {
             continue;
         }
-        if (best == kNoActor || distance < best_distance) {
+        if ((best == kNoActor || squared < best_squared) && clear_sight(session, eye, at, height)) {
             best = i;
-            best_distance = distance;
+            best_squared = squared;
         }
     }
     return best;

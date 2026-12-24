@@ -18,14 +18,16 @@ namespace {
 // One MONSTERS.TXT row, with the combat columns under test.
 data::MonsterStatsTable monsters(const char* hp, const char* ac, const char* damage,
                                  const char* cold = "0", const char* treasure = "0",
-                                 const char* use_percent = "0", const char* spells = "0") {
+                                 const char* use_percent = "0", const char* spells = "0",
+                                 const char* hostility = "4") {
     std::string body =
         "#\tPicture\tName\tLVL\tHP\tAC\tEXP\tTreasure\tQuest\tFly\tMove\tAI Type\tHst\tSpd\tRec"
         "\tPref\tBonus\tType\tDamage\tMiss\tAtt%\tType\tDamage\tMiss\tUse%\tSpells\tFire\tElec"
         "\tCold\tPois\tPhys\tMag\tSpecial\r\n";
     body += std::string("1\tRatA\tCommon Rat\t2\t") + hp + "\t" + ac + "\t24\t" + treasure +
-            "\t0\tN\tMed\tAggress\t4\t200\t100\t0\t0\tCold\t" + damage + "\t0\t100\t0\t0\t0\t" +
-            use_percent + "\t" + spells + "\t0\t0\t" + cold + "\t0\t0\t0\t0\r\n";
+            "\t0\tN\tMed\tAggress\t" + hostility + "\t200\t100\t0\t0\tCold\t" + damage +
+            "\t0\t100\t0\t0\t0\t" + use_percent + "\t" + spells + "\t0\t0\t" + cold +
+            "\t0\t0\t0\t0\r\n";
     data::TextTable table;
     REQUIRE(data::TextTable::parse_body(body, table) == data::TextTableError::None);
     data::MonsterStatsTable out;
@@ -317,7 +319,9 @@ TEST_CASE("a flinch passes", "[combat]") {
         (void)battle.strike(0, who, pack, session, table, items(), {}, {}, {});
     }
     std::array<Character, 4> party{fighter(), fighter(), fighter(), fighter()};
+    REQUIRE_FALSE(battle.can_move(0));
     (void)battle.update(kWinceSeconds * 2.0f, session, table, {}, party, {0, 0, 0});
+    REQUIRE(battle.can_move(0));
     REQUIRE(battle.animation_of(0) == world::MonsterAnimation::Stand);
 }
 
@@ -1002,4 +1006,72 @@ TEST_CASE("a placed enemy drops its carried item exactly once", "[combat]") {
     battle.kill(0);
     REQUIRE(battle.take_loot().empty());
     REQUIRE(battle.take_kills().empty());
+}
+
+TEST_CASE("first contact staggers attackers and cover blocks both directions", "[combat]") {
+    auto session = with_monster({0, 0, -250});
+    session.actors.push_back({"ratA", "Common Rat", 1, {20, 0, -250}});
+    const auto table = monsters("20", "0", "1d4");
+    std::array<Character, 4> party{fighter(), fighter(), fighter(), fighter()};
+    Battle battle;
+    battle.reset(session, table, 5);
+    const render::Vec3 eye{0, 100, 0};
+    const auto update = [&](float dt) { return battle.update(dt, session, table, {}, party, eye); };
+    const auto aim = [&] { return aimed_actor(session, battle, eye, {0, 0, -1}, kPartyReach); };
+    const std::array<render::Vec3, 4> door{
+        {
+            {-200, 0, -120},
+            {200, 0, -120},
+            {200, 200, -120},
+            {-200, 200, -120},
+        },
+    };
+    session.collision.add_polygon(door, {0, 0, 1});
+    REQUIRE(aim() == kNoActor);
+    for (int i = 0; i < 10; ++i)
+        REQUIRE(update(0.5f).empty());
+    session.collision = {};
+    REQUIRE(aim() == 0);
+    REQUIRE(update(0.25f).empty());
+    REQUIRE(update(0.75f).empty());
+    REQUIRE_FALSE(update(0.25f).empty());
+    REQUIRE_FALSE(update(0.25f).empty());
+    session.collision.add_polygon(door, {0, 0, 1});
+    REQUIRE(update(3.0f).empty());
+}
+
+TEST_CASE("melee cannot reach another floor or substitute for a failed ranged spell", "[combat]") {
+    auto session = with_monster({0, 900, 0});
+    std::array<Character, 4> party{fighter(), fighter(), fighter(), fighter()};
+    Battle battle;
+    const auto melee = monsters("20", "0", "1d4");
+    battle.reset(session, melee, 5);
+    for (int i = 0; i < 10; ++i)
+        REQUIRE(battle.update(1, session, melee, {}, party, {0, 100, 0}).empty());
+    session.actors[0].position = {1200, 0, 0};
+    const auto caster = monsters("20", "0", "1d4", "0", "0", "100", "Unknown,N,1");
+    battle.reset(session, caster, 5);
+    for (int i = 0; i < 10; ++i)
+        REQUIRE(battle.update(1, session, caster, {}, party, {0, 100, 0}).empty());
+    REQUIRE(battle.take_shots().empty());
+}
+
+TEST_CASE("terrain crests hide the target until the party gains elevation", "[combat]") {
+    auto session = with_monster({512, 0, 0});
+    session.kind = world::MapKind::Outdoor;
+    session.terrain.heightmap[64 * world::OdmTerrain::kGridDim + 64] = 10;
+    REQUIRE_FALSE(clear_sight(session, {-512, 160, 0}, session.actors[0].position, 160));
+    REQUIRE(clear_sight(session, {-512, 800, 0}, session.actors[0].position, 160));
+}
+
+TEST_CASE("neutral actors can be addressed at eye level without attacking", "[combat]") {
+    const auto session = with_monster({0, 0, -395});
+    const auto table = monsters("20", "0", "1d4", "0", "0", "0", "0", "0");
+    std::array<Character, 4> party{fighter(), fighter(), fighter(), fighter()};
+    Battle battle;
+    battle.reset(session, table, 5);
+    const render::Vec3 eye{0, kEyeHeight, 0};
+    REQUIRE(aimed_actor(session, battle, eye, {0, 0, -1}, kPartyReach) == 0);
+    for (int i = 0; i < 10; ++i)
+        REQUIRE(battle.update(1, session, table, {}, party, eye).empty());
 }

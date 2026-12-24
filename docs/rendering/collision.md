@@ -3,7 +3,7 @@ title: "Collision and movement"
 summary: "Engine-side collision queries, swept movement, controls, and known limitations for StarHaven map traversal."
 doc_type: explanation
 status: partial
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 tags:
   - rendering
   - collision
@@ -76,10 +76,10 @@ Over a gap in an indoor mesh the party keeps its last foot height.
 
 ## Where this lives
 
-`CollisionWorld` is engine code in `src/core/world/`. The player's proportions
-and the movement step are viewer policy, so they sit in `src/game/player.hpp`
-alongside the argument helpers — shared by both walkers without pretending they
-are engine behaviour.
+`CollisionWorld` in `src/core/world/` owns polygon and terrain queries.
+`src/game/spatial.hpp` defines body dimensions, sight lines and decoration
+clearance. The player movement step lives in `src/game/player.hpp`. The
+live simulation in `src/game/simulation.cpp` supplies the map's obstacles.
 
 Rendering is shared too: `render::SceneRenderer` owns the transform, near-clip
 and projection sequence, and `assets::AssetCache` resolves texture and sprite
@@ -101,16 +101,12 @@ and misrepresents where a player actually stands.
 
 ## Terrain has a rise limit
 
-Terrain is sampled rather than collided, so nothing stops the player being
-placed at whatever height the destination has. Until this was fixed, walking
-into a vertical cliff **teleported the player to the top of it** — not "steep
-slopes are climbable", as an earlier revision of this page put it, but no rise
-limit at all, at any speed.
-
-A destination whose ground stands more than `kStepHeight` above the current
-one is refused. The move is then retried along each axis separately, so a cliff
-can be walked *along* rather than only away from — refusing the whole move
-would pin the player against it.
+Each horizontal movement piece checks the sampled terrain against the
+party's foot height plus the 96-unit step allowance. This limits how far
+the terrain can rise ahead of the camera on a sustained uphill run. If
+the ground already exceeds that allowance, the player can still move
+level or downhill. A blocked diagonal is retried along each
+axis so the party can walk alongside a cliff.
 
 ## The step up is smoothed
 
@@ -126,11 +122,36 @@ piece by piece. Testing only the endpoints lets a fast step straddle a thin
 wall completely: at 20,000 units per second a single frame covers 333 units,
 which is wider than most walls are thick.
 
+## Scenery and combat
+
+The party and nearby monsters slide around active, blocking decorations
+using the [descriptor dimensions](../formats/odm-decorations.md). Actors
+at different heights only push each other apart if their bodies overlap
+vertically. An old save inside a trunk can move out without a camera jump.
+The [renderer](software-rasterizer.md#textures-and-lighting) fades nearby
+trees separately from collision.
+
+StarHaven checks the line from the party's eye to the middle of the
+actor's body against terrain and collision polygons. Aiming and incoming
+attacks check the current geometry, including moving doors. Pursuing
+monsters refresh their view every quarter second. A blocked attacker
+retries after 0.2 seconds. On first clear contact in range, hostile actors
+wait 1.0 to 1.8 simulation seconds according to their index. Subsequent
+attacks use the table's recovery time.
+
+A melee pursuer closes to 200 units. Missile users stop closing within
+1,024 units. A fleeing monster stops retreating at 750 units. One turn
+uses multiple movement pieces to avoid skipping a trunk. An enemy that
+meets a trunk head-on tries a sideways step. These distances and timings
+are StarHaven choices. The synthetic checks are in `tests/test_monster_ai.cpp`,
+`tests/test_combat.cpp`, `tests/test_collision.cpp` and `tests/test_game_session.cpp`.
+
 ## Known limitations
 
-- The rise limit uses the sampled height at the destination, so a thin spike
-  between two walkable points is not seen.
-- Vertical movement is not swept; only the horizontal component is.
+- A terrain spike narrower than a movement piece can fall between samples.
+- Only horizontal movement is swept.
+- Sight checks use solid geometry and terrain. Decorative sprites provide
+  no cover. Local steering can still get stuck in a concave obstacle.
 
 ## Bounds, and who gets tested
 
