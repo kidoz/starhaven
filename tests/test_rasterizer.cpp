@@ -330,3 +330,56 @@ TEST_CASE("the depth buffer can be read back", "[rasterizer]") {
     fb.draw_triangle(a, b, c, false);
     REQUIRE(fb.depth_at(0, 0) < 1.0f);
 }
+
+TEST_CASE("near clipping preserves area, winding and attributes for every outside corner",
+          "[rasterizer]") {
+    for (int outside = 0; outside < 3; ++outside) {
+        CAPTURE(outside);
+        std::array<ViewVertex, 3> triangle = {{{-1, 0, -5}, {1, 0, -5}, {0, 1, -5}}};
+        triangle[outside].z = -0.5f;
+        triangle[outside].u = 1;
+        std::vector<ViewVertex> out;
+        clip_near(triangle.data(), -1, out);
+        REQUIRE(out.size() == 6);
+        float area = 0;
+        for (std::size_t i = 0; i < 6; i += 3) {
+            const auto& a = out[i];
+            const auto& b = out[i + 1];
+            const auto& c = out[i + 2];
+            const float part = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 0.5f;
+            REQUIRE(part > 0);
+            area += part;
+        }
+        REQUIRE(area == Catch::Approx(80.0 / 81.0));
+        for (const auto& v : out) {
+            REQUIRE(v.z <= -1);
+            REQUIRE(v.u == Catch::Approx(v.z == -5 ? 0.0 : 8.0 / 9.0));
+        }
+    }
+}
+
+TEST_CASE("both triangle paths interpolate shade at perspective depth and cover the last pixel",
+          "[rasterizer]") {
+    Framebuffer fb(6, 6, {1, 1, 4, 4});
+    Texture white;
+    REQUIRE(Texture::create(1, 1, {255, 255, 255, 255}, white));
+    for (bool textured : {false, true}) {
+        const auto draw = [&](ScreenVertex a, ScreenVertex b, ScreenVertex c) {
+            fb.clear({0, 0, 0, 255});
+            fb.clear_depth(1);
+            if (textured)
+                fb.draw_triangle_textured(a, b, c, white, WrapMode::Clamp, false);
+            else
+                fb.draw_triangle(a, b, c, false);
+        };
+        ScreenVertex dark{1, 1, 0.2f, 0, 0, 0};
+        dark.inv_w = 0.25f;
+        draw(dark, {5, 1, 0.2f}, {1, 5, 0.2f});
+        // At (1.5,1.5) the dark corner weighs 3/4 in screen space,
+        // or 3/7 after dividing each weight by its clip-space w.
+        CHECK(pixel_at(fb, 1, 1).r == 145);
+        draw({4.25f, 4.25f, 0.5f}, {6, 4.25f, 0.5f}, {4.25f, 6, 0.5f});
+        CHECK(is_filled(fb, 4, 4));
+        CHECK_FALSE(is_filled(fb, 5, 4));
+    }
+}

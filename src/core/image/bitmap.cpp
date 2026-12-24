@@ -14,21 +14,21 @@ using detail::inflate_all;
 
 namespace {
 BitmapError decode_bitmap_impl(std::span<const std::byte> entry, int cycle_lo, int cycle_len,
-                               int shift, Bitmap& out);
+                               int shift, Bitmap& out, std::uint8_t blend);
 }
 
 BitmapError decode_bitmap(std::span<const std::byte> entry, Bitmap& out) {
-    return decode_bitmap_impl(entry, 0, 0, 0, out);
+    return decode_bitmap_impl(entry, 0, 0, 0, out, 0);
 }
 
 BitmapError decode_bitmap_cycled(std::span<const std::byte> entry, int cycle_lo, int cycle_len,
-                                 int shift, Bitmap& out) {
-    return decode_bitmap_impl(entry, cycle_lo, cycle_len, shift, out);
+                                 int shift, Bitmap& out, std::uint8_t blend) {
+    return decode_bitmap_impl(entry, cycle_lo, cycle_len, shift, out, blend);
 }
 
 namespace {
 BitmapError decode_bitmap_impl(std::span<const std::byte> entry, int cycle_lo, int cycle_len,
-                               int shift, Bitmap& out) {
+                               int shift, Bitmap& out, std::uint8_t blend) {
     out = Bitmap{};
 
     if (entry.size() < kHeaderSize) {
@@ -89,6 +89,22 @@ BitmapError decode_bitmap_impl(std::span<const std::byte> entry, int cycle_lo, i
     std::array<std::uint8_t, kPaletteSize> palette{};
     std::memcpy(palette.data(), palette_span.data(), kPaletteSize);
 
+    // Rotate colors once per palette. Keep the original index for the
+    // transparency test, including when a ring crosses index zero.
+    if (cycle_lo >= 0 && cycle_lo < 256 && cycle_len > 1 && cycle_len <= 256 - cycle_lo) {
+        const auto original = palette;
+        const int offset = (shift % cycle_len + cycle_len) % cycle_len;
+        for (int i = 0; i < cycle_len; ++i) {
+            const auto dst = static_cast<std::size_t>(cycle_lo + i) * 3;
+            const auto a = static_cast<std::size_t>(cycle_lo + (i + offset) % cycle_len) * 3;
+            const auto b = static_cast<std::size_t>(cycle_lo + (i + offset + 1) % cycle_len) * 3;
+            for (std::size_t j = 0; j < 3; ++j) {
+                palette[dst + j] = static_cast<std::uint8_t>(
+                    (original[a + j] * (256 - blend) + original[b + j] * blend + 128) / 256);
+            }
+        }
+    }
+
     // Two colorkey conventions share the flags word: icons.lod UI art marks
     // transparency with 0x0200, while BITMAPS.LOD world textures carry
     // 0x0001 exactly where index-0 pixels exist (1,085 of 1,085 against
@@ -99,10 +115,7 @@ BitmapError decode_bitmap_impl(std::span<const std::byte> entry, int cycle_lo, i
     out.height = height;
     out.rgba.assign(static_cast<std::size_t>(size) * 4, 0);
     for (std::size_t i = 0; i < size; ++i) {
-        std::uint8_t idx = pixels[i];
-        if (cycle_len > 0 && idx >= cycle_lo && idx < cycle_lo + cycle_len) {
-            idx = static_cast<std::uint8_t>(cycle_lo + (idx - cycle_lo + shift) % cycle_len);
-        }
+        const std::uint8_t idx = pixels[i];
         const std::size_t p = static_cast<std::size_t>(idx) * 3;
         std::uint8_t* px = &out.rgba[i * 4];
         px[0] = palette[p + 0];  // R

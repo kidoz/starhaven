@@ -29,59 +29,39 @@ inline float edge(float ax, float ay, float bx, float by, float px, float py) {
 
 }  // namespace
 
-void Framebuffer::draw_triangle(const ScreenVertex& v0, const ScreenVertex& v1,
-                                const ScreenVertex& v2, bool cull_backfaces) {
-    // Screen-space signed area; sign tells winding. CCW (positive) = front.
-    const float area = edge(v0.x, v0.y, v1.x, v1.y, v2.x, v2.y);
-    if (area == 0.0f) {
-        return;  // degenerate
-    }
-    if (cull_backfaces && area < 0.0f) {
-        return;  // back face
-    }
+void Framebuffer::draw_triangle(const ScreenVertex& v0, const ScreenVertex& second,
+                                const ScreenVertex& third, bool cull_backfaces) {
+    const float signed_area = edge(v0.x, v0.y, second.x, second.y, third.x, third.y);
+    if (signed_area == 0.0f || (cull_backfaces && signed_area < 0))
+        return;
+    const auto& v1 = signed_area < 0 ? third : second;
+    const auto& v2 = signed_area < 0 ? second : third;
+    const float area = std::abs(signed_area);
 
     // Bounding box clipped to the screen.
-    const float minx = std::max(0.0f, std::min({v0.x, v1.x, v2.x}));
-    const float maxx = std::min(static_cast<float>(width_ - 1), std::max({v0.x, v1.x, v2.x}));
-    const float miny = std::max(0.0f, std::min({v0.y, v1.y, v2.y}));
-    const float maxy = std::min(static_cast<float>(height_ - 1), std::max({v0.y, v1.y, v2.y}));
+    const float minx = std::max(static_cast<float>(view_.x), std::min({v0.x, v1.x, v2.x}));
+    const float maxx = std::min(static_cast<float>(view_.right()), std::max({v0.x, v1.x, v2.x}));
+    const float miny = std::max(static_cast<float>(view_.y), std::min({v0.y, v1.y, v2.y}));
+    const float maxy = std::min(static_cast<float>(view_.bottom()), std::max({v0.y, v1.y, v2.y}));
     if (maxx < minx || maxy < miny) {
         return;
     }
 
     const float inv_area = 1.0f / area;
     const int x0 = static_cast<int>(std::floor(minx));
-    const int x1 = static_cast<int>(std::ceil(maxx));
+    const int x1 = std::min(view_.right() - 1, static_cast<int>(std::floor(maxx)));
     const int y0 = static_cast<int>(std::floor(miny));
-    const int y1 = static_cast<int>(std::ceil(maxy));
-
-    // Top-left fill rule: a pixel center is inside if all edge functions are
-    // >= 0, treating exactly-on-top-edge and exactly-on-left-edge as inside.
-    auto on_edge = [](float e, float dx, float dy) {
-        // top edge: horizontal, pointing right (dy==0, dx>0)
-        // left edge: pointing down (dy>0)
-        if (e == 0.0f) {
-            return (dy == 0.0f && dx > 0.0f) || (dy > 0.0f);
-        }
-        return e > 0.0f;
-    };
+    const int y1 = std::min(view_.bottom() - 1, static_cast<int>(std::floor(maxy)));
 
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
-            const float px = x + 0.5f;
-            const float py = y + 0.5f;
+            const float px = static_cast<float>(x) + 0.5f;
+            const float py = static_cast<float>(y) + 0.5f;
             const float e0 = edge(v1.x, v1.y, v2.x, v2.y, px, py);
             const float e1 = edge(v2.x, v2.y, v0.x, v0.y, px, py);
             const float e2 = edge(v0.x, v0.y, v1.x, v1.y, px, py);
-            // Inside test (all edges positive for the chosen winding).
-            if (e0 < 0 || e1 < 0 || e2 < 0) {
-                // Could be the other winding; recheck with on_edge for fill rule.
-                if (!(on_edge(e0, v2.x - v1.x, v2.y - v1.y) &&
-                      on_edge(e1, v0.x - v2.x, v0.y - v2.y) &&
-                      on_edge(e2, v1.x - v0.x, v1.y - v0.y))) {
-                    continue;
-                }
-            }
+            if (e0 < 0 || e1 < 0 || e2 < 0)
+                continue;
             // Barycentric weights (proportional to edge functions).
             const float w0 = e0 * inv_area;
             const float w1 = e1 * inv_area;
@@ -89,10 +69,16 @@ void Framebuffer::draw_triangle(const ScreenVertex& v0, const ScreenVertex& v1,
             const float z = w0 * v0.z + w1 * v1.z + w2 * v2.z;
             const int idx = y * width_ + x;
             if (z >= 0.0f && z <= 1.0f && z < depth_[idx]) {
+                const float a0 = w0 * v0.inv_w;
+                const float a1 = w1 * v1.inv_w;
+                const float a2 = w2 * v2.inv_w;
+                const float total = a0 + a1 + a2;
+                if (total == 0)
+                    continue;
                 depth_[idx] = z;
-                const float r = w0 * v0.r + w1 * v1.r + w2 * v2.r;
-                const float g = w0 * v0.g + w1 * v1.g + w2 * v2.g;
-                const float b = w0 * v0.b + w1 * v1.b + w2 * v2.b;
+                const float r = (a0 * v0.r + a1 * v1.r + a2 * v2.r) / total;
+                const float g = (a0 * v0.g + a1 * v1.g + a2 * v2.g) / total;
+                const float b = (a0 * v0.b + a1 * v1.b + a2 * v2.b) / total;
                 color_[idx * 4 + 0] = static_cast<std::uint8_t>(std::clamp(r, 0.0f, 1.0f) * 255.0f);
                 color_[idx * 4 + 1] = static_cast<std::uint8_t>(std::clamp(g, 0.0f, 1.0f) * 255.0f);
                 color_[idx * 4 + 2] = static_cast<std::uint8_t>(std::clamp(b, 0.0f, 1.0f) * 255.0f);
@@ -131,19 +117,19 @@ void Framebuffer::draw_triangle_textured(const ScreenVertex& a, const ScreenVert
     const ScreenVertex& v1 = *pv1;
     const ScreenVertex& v2 = *pv2;
 
-    const float minx = std::max(0.0f, std::min({v0.x, v1.x, v2.x}));
-    const float maxx = std::min(static_cast<float>(width_ - 1), std::max({v0.x, v1.x, v2.x}));
-    const float miny = std::max(0.0f, std::min({v0.y, v1.y, v2.y}));
-    const float maxy = std::min(static_cast<float>(height_ - 1), std::max({v0.y, v1.y, v2.y}));
+    const float minx = std::max(static_cast<float>(view_.x), std::min({v0.x, v1.x, v2.x}));
+    const float maxx = std::min(static_cast<float>(view_.right()), std::max({v0.x, v1.x, v2.x}));
+    const float miny = std::max(static_cast<float>(view_.y), std::min({v0.y, v1.y, v2.y}));
+    const float maxy = std::min(static_cast<float>(view_.bottom()), std::max({v0.y, v1.y, v2.y}));
     if (maxx < minx || maxy < miny) {
         return;
     }
 
     const float inv_area = 1.0f / area;
     const int x0 = static_cast<int>(std::floor(minx));
-    const int x1 = static_cast<int>(std::ceil(maxx));
+    const int x1 = std::min(view_.right() - 1, static_cast<int>(std::floor(maxx)));
     const int y0 = static_cast<int>(std::floor(miny));
-    const int y1 = static_cast<int>(std::ceil(maxy));
+    const int y1 = std::min(view_.bottom() - 1, static_cast<int>(std::floor(maxy)));
 
     // Perspective-correct interpolation works on u/w, v/w and 1/w, all of
     // which vary linearly in screen space. Precompute the per-vertex numerators
@@ -154,6 +140,9 @@ void Framebuffer::draw_triangle_textured(const ScreenVertex& a, const ScreenVert
     const float vw0 = v0.v * v0.inv_w;
     const float vw1 = v1.v * v1.inv_w;
     const float vw2 = v2.v * v2.inv_w;
+    const Vec3 rgb0 = Vec3{v0.r, v0.g, v0.b} * v0.inv_w;
+    const Vec3 rgb1 = Vec3{v1.r, v1.g, v1.b} * v1.inv_w;
+    const Vec3 rgb2 = Vec3{v2.r, v2.g, v2.b} * v2.inv_w;
 
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
@@ -194,19 +183,15 @@ void Framebuffer::draw_triangle_textured(const ScreenVertex& a, const ScreenVert
                 continue;
             }
 
-            // Modulate by the interpolated vertex color so existing Lambert
-            // shading composes with the texture.
-            const float r = w0 * v0.r + w1 * v1.r + w2 * v2.r;
-            const float g = w0 * v0.g + w1 * v1.g + w2 * v2.g;
-            const float b = w0 * v0.b + w1 * v1.b + w2 * v2.b;
-
+            // Interpolate lighting in the same space as the texture.
+            const auto rgb = (rgb0 * w0 + rgb1 * w1 + rgb2 * w2) * w_recip;
             depth_[idx] = z;
             color_[idx * 4 + 0] = static_cast<std::uint8_t>(
-                std::clamp(static_cast<float>(texel.r) * r, 0.0f, 255.0f));
+                std::clamp(static_cast<float>(texel.r) * rgb.x, 0.0f, 255.0f));
             color_[idx * 4 + 1] = static_cast<std::uint8_t>(
-                std::clamp(static_cast<float>(texel.g) * g, 0.0f, 255.0f));
+                std::clamp(static_cast<float>(texel.g) * rgb.y, 0.0f, 255.0f));
             color_[idx * 4 + 2] = static_cast<std::uint8_t>(
-                std::clamp(static_cast<float>(texel.b) * b, 0.0f, 255.0f));
+                std::clamp(static_cast<float>(texel.b) * rgb.z, 0.0f, 255.0f));
             color_[idx * 4 + 3] = texel.a;
         }
     }
@@ -229,7 +214,7 @@ void Framebuffer::draw_line(const ScreenVertex& a, const ScreenVertex& b, Color 
 
     int safety = 0;
     for (int i = 0;; ++i) {
-        if (x0 >= 0 && x0 < width_ && y0 >= 0 && y0 < height_) {
+        if (view_.contains(x0, y0)) {
             const float t = static_cast<float>(i) * inv_steps;
             const float z = a.z + (b.z - a.z) * t;
             const int idx = y0 * width_ + x0;
@@ -265,7 +250,7 @@ void Framebuffer::draw_point(const ScreenVertex& p, Color color) {
         for (int dx = -1; dx <= 1; ++dx) {
             const int x = cx + dx;
             const int y = cy + dy;
-            if (x < 0 || x >= width_ || y < 0 || y >= height_)
+            if (!view_.contains(x, y))
                 continue;
             const int idx = (y * width_ + x) * 4;
             color_[idx + 0] = color.r;
@@ -336,9 +321,15 @@ void clip_near(const ViewVertex in[3], float near_z, std::vector<ViewVertex>& ou
     }
 
     // count == 2: two in, one out -> a quad (two triangles).
-    const ViewVertex* out_v = !a_in ? &in[0] : (!b_in ? &in[1] : &in[2]);
-    const ViewVertex* i1 = !a_in ? &in[1] : &in[0];
-    const ViewVertex* i2 = !a_in ? &in[2] : (!b_in ? &in[0] : &in[1]);
+    // Take both surviving vertices in cyclic order for every permutation.
+    int outside = 0;
+    if (!b_in)
+        outside = 1;
+    if (!c_in)
+        outside = 2;
+    const ViewVertex* out_v = &in[outside];
+    const ViewVertex* i1 = &in[(outside + 1) % 3];
+    const ViewVertex* i2 = &in[(outside + 2) % 3];
     const float t1 = cross_t(*i1, *out_v);
     const float t2 = cross_t(*i2, *out_v);
     const ViewVertex p1 = lerp(*i1, *out_v, t1);

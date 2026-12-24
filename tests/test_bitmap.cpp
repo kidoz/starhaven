@@ -208,3 +208,18 @@ TEST_CASE("shared inflate limit accepts an exact fit and discards a partial resu
     REQUIRE_FALSE(starhaven::image::detail::inflate_all(source, out, pixels.size() - 1));
     REQUIRE(out.empty());
 }
+
+TEST_CASE("water cycling blends inside the palette ring and wraps at its edge", "[bitmap]") {
+    auto entry = make_uncompressed_1x1();
+    const auto next = kHeaderSize + 1 + 6 * 3;
+    entry[next] = std::byte{90};
+    Bitmap result;
+    REQUIRE(decode_bitmap_cycled(entry, 5, 2, 0, result, 128) == BitmapError::None);
+    REQUIRE(result.rgba == std::vector<std::uint8_t>{50, 10, 15, 255});
+    REQUIRE(decode_bitmap_cycled(entry, 5, 2, 1, result, 64) == BitmapError::None);
+    REQUIRE(result.rgba[0] == 70);
+    REQUIRE(decode_bitmap_cycled(entry, 5, 2, 2, result) == BitmapError::None);
+    REQUIRE(result.rgba[0] == 10);
+    REQUIRE(decode_bitmap_cycled(entry, 6, 2, 1, result, 64) == BitmapError::None);
+    REQUIRE(result.rgba[0] == 10);
+}

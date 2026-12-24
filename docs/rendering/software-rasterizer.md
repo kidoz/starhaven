@@ -12,6 +12,8 @@ source_files:
   - src/game/simulation.cpp
   - src/game/simulation.hpp
   - src/presentation/world.cpp
+  - src/presentation/environment.hpp
+  - src/presentation/views.hpp
   - src/presentation/ui.cpp
   - src/presentation/services.cpp
 tags:
@@ -52,24 +54,34 @@ is less than the stored value. `clip_near` clips view-space triangles before
 projection so the renderer never divides geometry behind the camera by a
 non-positive clip-space `w`.
 
-Texture coordinates use perspective-correct interpolation. The projection
-stores `u/w`, `v/w`, and `1/w`; the rasterizer interpolates those values
-in screen space and divides per fragment.
+When two vertices survive near clipping, the renderer keeps them in cyclic
+order and triangulates the resulting quadrilateral. Both triangle paths
+accept either winding when culling is disabled. Texture coordinates and
+vertex lighting use perspective-correct interpolation. The rasterizer
+interpolates each attribute divided by `w`, then divides by the interpolated
+reciprocal of `w` at each fragment.
+
+Gameplay uses a 460 × 344 world viewport at (8, 8) inside a 640 × 480
+framebuffer. Projection, depth tests, labels, and the sky use the same
+viewport. The forward ray crosses (238, 180). The interface can use the
+entire framebuffer. Tools that omit the viewport use the full buffer.
 
 ## Frame pipeline
 
 Interactive play uses a monotonic clock and fixed 1/60-second simulation
 steps. A frame can run zero or several steps. Catch-up stops at 250 ms,
 and inactive worlds and modal script messages discard elapsed time. Smoke
-runs and screenshots use one step per active frame. The session settles
+runs and screenshots use one step per active frame. Screenshots derive
+animation time from the frame number at 60 Hz. Interactive frames sample
+the clock once for all animation and display timers. The session settles
 rewards independently of whether the HUD is visible.
 
 For each visible game frame the application
 
 1. updates the camera and calls `SceneRenderer::begin` to clear color and
    depth;
-2. draws the outdoor sky and terrain plus model facets, or the indoor face
-   geometry;
+2. draws terrain and model facets outdoors, then samples the sky wherever
+   depth is still clear, or draws the indoor face geometry,
 3. draws camera-facing decorations, actors, objects, and launched sprites;
 4. draws temporary-object particle points, depth-tested labels and world
    overlays, followed by the game-screen frame, party strip, books, dialogs,
@@ -90,6 +102,16 @@ their decoded texture names, and sprite-frame tables select directional
 billboards. Texture samples are modulated by daylight, the outdoor sun, indoor
 static lights, or per-object brightness before the fragment reaches the color
 buffer.
+
+The sky uses the world ray through each pixel center. Its horizontal
+coordinate repeats four times around the horizon. The vertical coordinate
+uses the normalized ray height, keeping the poles at the image edges.
+
+Outdoor sprites follow daylight. Indoors, the engine samples static lights
+at map vertices and face centers on load. Each corner receives 75% of its
+vertex sample and 25% of the face sample. Moving sprites sample the same
+lights at their centers. Launched effects stay bright. The blend weights,
+linear falloff and ambient levels are StarHaven design choices.
 
 If an outdoor installation cannot resolve any ground tiles, the loader
 substitutes generated checker textures so geometry and UV behavior remain

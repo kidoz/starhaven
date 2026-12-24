@@ -1051,6 +1051,9 @@ int run(int argc, char** argv) {
     std::uint64_t media_warning_until = 0;
     std::uint64_t media_next_frame_at = 0;
 
+    // A single sample drives everything drawn during one frame. Captures
+    // use their fixed simulation clock, independent of CPU and disk speed.
+    std::uint64_t frame_ms = screenshot.empty() ? SDL_GetTicks() : 0;
     const auto finish_startup_media = [&](const game::StartupMediaReport& report) {
         ambient.stop_room();
         movie_frame = {};
@@ -1058,10 +1061,10 @@ int run(int argc, char** argv) {
         (void)startup.dispatch(game::startup_action_for_media_outcome(report.outcome));
         if (report.outcome == game::StartupMediaOutcome::Unavailable) {
             media_warning = report.reel + " is unavailable; continuing.";
-            media_warning_until = SDL_GetTicks() + 1800;
+            media_warning_until = frame_ms + 1800;
         } else if (report.outcome == game::StartupMediaOutcome::DecodeFailed) {
             media_warning = report.reel + " could not be decoded; continuing.";
-            media_warning_until = SDL_GetTicks() + 1800;
+            media_warning_until = frame_ms + 1800;
         }
     };
 
@@ -1073,11 +1076,8 @@ int run(int argc, char** argv) {
     int chest_art = -1;
     std::string chest_note;
 
-    // The map's own lights, baked per face once per load: the sum of each
-    // light's reach at the face's centre. The linear falloff and the floor
-    // are this engine's; the positions, radii and brightness are the
-    // file's. `inferred` for the curve.
-    std::vector<float> face_light;
+    // Bake static light at vertices and face centers once per load.
+    IndoorLighting indoor_light;
     // Each face's centre and a radius that encloses it, baked once so the
     // frame loop can skip whole faces the camera cannot see.
     struct FaceBound {
@@ -1090,12 +1090,12 @@ int run(int argc, char** argv) {
     // skipped and the per-face sphere test stands on its own.
     std::vector<FaceBound> sector_bounds;
     const auto bake_lights = [&] {
-        face_light.assign(session.blv.faces.size(), 0.0f);
+        indoor_light = {};
         face_bounds.assign(session.blv.faces.size(), {});
         if (!session.indoor()) {
             return;
         }
-        const auto lights = world::extract_lights(session.blv);
+        indoor_light.bake(session.blv);
         for (std::size_t i = 0; i < session.blv.faces.size(); ++i) {
             const auto& face = session.blv.faces[i];
             if (face.vertex_ids.empty()) {
@@ -1130,19 +1130,7 @@ int run(int argc, char** argv) {
                 radius = std::max(radius, std::sqrt(dx * dx + dy * dy + dz * dz));
             }
             face_bounds[i] = {center, radius};
-            float glow = 0.0f;
-            for (const auto& light : lights) {
-                const float dx = cx - static_cast<float>(light.x);
-                const float dy = cy - static_cast<float>(light.y);
-                const float dz = cz - static_cast<float>(light.z);
-                const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const float radius = static_cast<float>(light.radius) * 2.0f;
-                if (distance < radius) {
-                    glow +=
-                        (1.0f - distance / radius) * (static_cast<float>(light.brightness) / 31.0f);
-                }
-            }
-            face_light[i] = glow > 1.0f ? 1.0f : glow;
+            indoor_light.centers[i] = irradiance(indoor_light.lights, center);
         }
     };
     // Bake a per-sector bounding sphere in render space, for coarse room
@@ -1187,7 +1175,7 @@ int run(int argc, char** argv) {
     bake_lights();
     bake_sector_bounds();
 
-    render::SceneRenderer scene(kWidth, kHeight);
+    render::SceneRenderer scene(kWidth, kHeight, kWorldView);
 
     int frame = 0;
     bool running = true;
@@ -1212,7 +1200,7 @@ int run(int argc, char** argv) {
                              video::SmackerError::None &&
                          room.decoder.info().frame_count > 0;
         }
-        if (!room.ready || SDL_GetTicks() < room.next_at) {
+        if (!room.ready || frame_ms < room.next_at) {
             return;
         }
         std::span<const std::uint8_t> rgba;
@@ -1236,7 +1224,7 @@ int run(int argc, char** argv) {
         }
         room.frame = (room.frame + 1) % room.decoder.info().frame_count;
         const double fps = room.decoder.info().fps > 1.0 ? room.decoder.info().fps : 10.0;
-        room.next_at = SDL_GetTicks() + static_cast<std::uint64_t>(1000.0 / fps);
+        room.next_at = frame_ms + static_cast<std::uint64_t>(1000.0 / fps);
     };
 
     // The voice a face speaks with: the archive's lines are named exactly
@@ -1253,7 +1241,7 @@ int run(int argc, char** argv) {
             return;
         }
         // The b take when the face has one for this line, else the a.
-        const bool other = (SDL_GetTicks() / 731) % 2 == 1 && ambient.has(name + 'b');
+        const bool other = (frame_ms / 731) % 2 == 1 && ambient.has(name + 'b');
         ambient.play_once(name + (other ? 'b' : 'a'));
     };
 
@@ -1756,6 +1744,7 @@ int run(int argc, char** argv) {
         }
         shops_here = all_buildings.for_session(session.file_name);
         note_town();
+        water_phase = -1;
         bake_lights();
         bake_sector_bounds();
         open_shop = -1;
@@ -1866,6 +1855,9 @@ int run(int argc, char** argv) {
 
     while (running) {
         ++frame;
+        frame_ms = screenshot.empty()
+                       ? SDL_GetTicks()
+                       : static_cast<std::uint64_t>(frame) * 1000 / game::FixedSteps::kFrequency;
         if (load_plan.active() && startup.state() == game::StartupState::LoadingWorld) {
             // One named phase per frame: the loading screen redraws between
             // steps and the window keeps answering Quit throughout.
@@ -1890,7 +1882,7 @@ int run(int argc, char** argv) {
                 (void)startup.dispatch(game::StartupAction::LoadSucceeded);
                 if (load_plan.kind() == game::LoadRequestKind::SavedSlot) {
                     pick_up_message = "Loaded slot " + std::to_string(load_plan.slot());
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
                 if (!map_audio_ready) {
                     start_map_audio();
@@ -2218,7 +2210,7 @@ int run(int argc, char** argv) {
                         overland.clear();
                         pick_up_message = "The road is closed";
                     }
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (queued_script) {
                 // Dispatch the selected NPC event before accepting another action.
@@ -2364,7 +2356,7 @@ int run(int argc, char** argv) {
                     shown_kind.resize(session.actors.size(), world::MonsterAnimation::Stand);
                     shown_animation.resize(session.actors.size());
                     pick_up_message = "The crowd roars";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 } else {
                     arena_rank = -1;
                 }
@@ -2423,7 +2415,7 @@ int run(int argc, char** argv) {
                             const auto* spell = spell_stats.at(static_cast<std::size_t>(page[at]));
                             pick_up_message =
                                 who.name + " readies " + data::cp1252_to_utf8(spell->name);
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             book_member = -1;
                         }
                     }
@@ -2542,7 +2534,7 @@ int run(int argc, char** argv) {
                 }
                 pick_up_message =
                     cursor_free ? "The cursor is yours; M returns it to the view" : "";
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F11) {
                 // Fullscreen, with the integer presentation keeping the
                 // pixels square either way.
@@ -2554,7 +2546,7 @@ int run(int argc, char** argv) {
                 overland = game::overland_routes(session.file_name, map_stats);
                 if (overland.empty()) {
                     pick_up_message = "Return outdoors to travel overland";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 } else {
                     show_directory = false;
                 }
@@ -2620,11 +2612,11 @@ int run(int argc, char** argv) {
                     if (!game::equip(who, pack, slot, carried.x, carried.y, width, height, off, on,
                                      charges)) {
                         pick_up_message = "No room for the equipped item";
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         break;
                     }
                     pick_up_message = who.name + " wears the " + data::cp1252_to_utf8(row->name);
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     break;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F5 &&
@@ -2635,7 +2627,7 @@ int run(int argc, char** argv) {
                     smoke_saved = saved;
                 pick_up_message = saved ? "Saved to slot " + std::to_string(save_slot)
                                         : "Could not write the save";
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F6 &&
                        startup.world_active()) {
                 // The next slot, with what it holds: same format, numbered
@@ -2648,7 +2640,7 @@ int run(int argc, char** argv) {
                 } else {
                     pick_up_message = "Slot " + std::to_string(save_slot) + ": " + info.message;
                 }
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F9 &&
                        startup.world_active()) {
                 // Load: back to the saved map, standing where the party stood.
@@ -2660,7 +2652,7 @@ int run(int argc, char** argv) {
                 } else {
                     pick_up_message = "Loaded";
                 }
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_U &&
                        shown_pack >= 0) {
                 // Drink or eat the first thing the use table knows. The
@@ -2693,7 +2685,7 @@ int run(int argc, char** argv) {
                             pick_up_message =
                                 who.name + " learns " + data::cp1252_to_utf8(spell->name);
                         }
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         break;
                     }
                     const auto* use = use_items.find(carried.item_id);
@@ -2748,7 +2740,7 @@ int run(int argc, char** argv) {
                     }
                     pick_up_message = who.name + " \x97 " + data::cp1252_to_utf8(use->name) + ": " +
                                       data::cp1252_to_utf8(use->effect);
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     const auto used = carried;  // remove() invalidates the ref
                     if (use->removed_when_used || use->becomes_item > 0) {
                         pack.remove(used.x, used.y);
@@ -2776,7 +2768,7 @@ int run(int argc, char** argv) {
                 }
                 if (known.size() < 2) {
                     pick_up_message = "Mixing takes two things the alchemy knows";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 } else {
                     const data::MixResult mixed = use_items.mix(known[0].item_id, known[1].item_id);
                     if (mixed.kind == data::MixKind::None) {
@@ -2813,7 +2805,7 @@ int run(int argc, char** argv) {
                             pick_up_message = "The mixture eradicates " + who.name;
                         }
                     }
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_I) {
                 shown_pack = shown_pack < 0 ? 0 : -1;
@@ -2947,7 +2939,7 @@ int run(int argc, char** argv) {
                 turn_based = !turn_based;
                 pick_up_message = turn_based ? "The world holds its breath: turn-based"
                                              : "Time flows again: real-time";
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop < 0 &&
                        event.key.key == SDLK_J && startup.world_active()) {
                 show_journal = !show_journal;
@@ -3087,7 +3079,7 @@ int run(int argc, char** argv) {
                 if (open_map(inside)) {
                     live.arrive_at_start();
                     pick_up_message = "The party descends";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop >= 0 && talking_to < 0 &&
                        shown_pack < 0 &&
@@ -3301,7 +3293,7 @@ int run(int argc, char** argv) {
                                 pick_up_message = "After " + std::to_string(days) +
                                                   (days == 1 ? " day" : " days") +
                                                   " you arrive in " + session.title();
-                                pick_up_shown = SDL_GetTicks();
+                                pick_up_shown = frame_ms;
                             } else {
                                 shop_said =
                                     "Travel cancelled. The destination could not be opened.";
@@ -3373,7 +3365,7 @@ int run(int argc, char** argv) {
                         pick_up_message = data::cp1252_to_utf8(shop.name) + " is closed; open " +
                                           std::to_string(shop.opens) + " to " +
                                           std::to_string(shop.closes);
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                     } else {
                         const auto audience = live.audience(shop.id);
                         const auto room = std::ranges::find_if(
@@ -3456,7 +3448,7 @@ int run(int argc, char** argv) {
                     }
                     if (party[who].worn_charges[wi] <= 0) {
                         pick_up_message = "The wand is spent";
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         read = true;
                         break;
                     }
@@ -3476,7 +3468,7 @@ int run(int argc, char** argv) {
                                               game::kMissileRange);
                         if (target == game::kNoActor) {
                             pick_up_message = "Nothing in reach to cast at";
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             read = true;
                             break;
                         }
@@ -3504,7 +3496,7 @@ int run(int argc, char** argv) {
                                    " takes hold";
                         } else {
                             pick_up_message = "Nothing in reach to cast at";
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             read = true;
                             break;
                         }
@@ -3514,7 +3506,7 @@ int run(int argc, char** argv) {
                     --party[who].worn_charges[wi];
                     ambient.play_spell(spell_id);
                     pick_up_message = std::move(what);
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     pending_round = turn_based;
                     read = true;
                 }
@@ -3558,7 +3550,7 @@ int run(int argc, char** argv) {
                                                   camera.forward(), game::kPartyReach);
                             if (target == game::kNoActor) {
                                 pick_up_message = "Nothing in reach to cast at";
-                                pick_up_shown = SDL_GetTicks();
+                                pick_up_shown = frame_ms;
                                 read = true;  // keep the scroll: nothing was cast
                                 break;
                             }
@@ -3624,7 +3616,7 @@ int run(int argc, char** argv) {
                             // cell's own minutes per point of skill.
                             if (!session.outdoor()) {
                                 pick_up_message = "Fly only works outdoors";
-                                pick_up_shown = SDL_GetTicks();
+                                pick_up_shown = frame_ms;
                                 read = true;
                                 break;
                             }
@@ -3640,7 +3632,7 @@ int run(int argc, char** argv) {
                             const int chance = spell_skill_of(party[who], *spell) * 10;
                             if (visited_towns.empty()) {
                                 pick_up_message = "The portal finds no town to open on";
-                                pick_up_shown = SDL_GetTicks();
+                                pick_up_shown = frame_ms;
                                 read = true;  // keep the scroll: nothing was cast
                                 break;
                             }
@@ -3650,7 +3642,7 @@ int run(int argc, char** argv) {
                                 const std::string town = visited_towns.back();
                                 packs[who].remove(carried.x, carried.y);
                                 pick_up_message = "The portal opens";
-                                pick_up_shown = SDL_GetTicks();
+                                pick_up_shown = frame_ms;
                                 if (open_map(town)) {
                                     live.arrive_at_start();
                                     camera.yaw = 0.6f;
@@ -3700,7 +3692,7 @@ int run(int argc, char** argv) {
                             }
                             if (touched == 0) {
                                 pick_up_message = "Nothing in reach to cast at";
-                                pick_up_shown = SDL_GetTicks();
+                                pick_up_shown = frame_ms;
                                 read = true;  // keep the scroll: nothing was cast
                                 break;
                             }
@@ -3718,7 +3710,7 @@ int run(int argc, char** argv) {
                         packs[who].remove(carried.x, carried.y);
                         ambient.play_spell(spell_id);
                         pick_up_message = std::move(what);
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         read = true;
                         break;
                     }
@@ -3726,7 +3718,7 @@ int run(int argc, char** argv) {
                 pending_round = pending_round || (turn_based && read);
                 if (!read) {
                     pick_up_message = "Nobody carries a castable scroll";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && street_talk >= 0 && open_shop < 0 &&
                        event.key.key >= SDLK_5 && event.key.key <= SDLK_7) {
@@ -3882,7 +3874,7 @@ int run(int argc, char** argv) {
                 }
                 if (book_member < 0) {
                     pick_up_message = "Nobody has a spell to their name";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_H &&
                        shown_member < 0 && shown_pack < 0 && open_shop < 0) {
@@ -3925,7 +3917,7 @@ int run(int argc, char** argv) {
                     if (caster.spell_points < cost) {
                         pick_up_message = caster.name + " lacks the spell points for " +
                                           data::cp1252_to_utf8(spell->name);
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         cast = true;
                         break;
                     }
@@ -3934,7 +3926,7 @@ int run(int argc, char** argv) {
                     // reach is not cast at all, and costs nothing.
                     if (game::spell_is_aimed(spell->id) && target == game::kNoActor) {
                         pick_up_message = "Nothing in reach to cast at";
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         cast = true;
                         break;
                     }
@@ -3949,7 +3941,7 @@ int run(int argc, char** argv) {
                     } else if (!effect.damage.empty() || !effect.damage_per_skill.empty()) {
                         if (target == game::kNoActor) {
                             pick_up_message = "Nothing in reach to cast at";
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             cast = true;
                             break;
                         }
@@ -3991,7 +3983,7 @@ int run(int argc, char** argv) {
                         pick_up_message =
                             data::cp1252_to_utf8(spell->name) + " has nothing to do here";
                     }
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     cast = true;
                 }
                 for (auto& caster : party) {
@@ -4011,7 +4003,7 @@ int run(int argc, char** argv) {
                             caster.spell_points -= spell->cost_normal;
                             ambient.play_spell(id);
                             pick_up_message = caster.name + " casts: " + lifted;
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             cast = true;
                             break;
                         }
@@ -4089,13 +4081,13 @@ int run(int argc, char** argv) {
                     } else {
                         pick_up_message = "Nothing in reach to cast at";
                     }
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     cast = true;
                 }
                 pending_round = pending_round || (turn_based && cast);
                 if (!cast) {
                     pick_up_message = "Nobody can cast what the moment needs";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE &&
                        shown_member < 0 && shown_pack < 0) {
@@ -4117,7 +4109,7 @@ int run(int argc, char** argv) {
                     porting = !porting;
                     pick_up_message.clear();
                 }
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && beaconing && event.key.key >= SDLK_1 &&
                        event.key.key <= SDLK_9) {
                 const auto pick = static_cast<std::size_t>(event.key.key - SDLK_1);
@@ -4128,7 +4120,7 @@ int run(int argc, char** argv) {
                     beaconing = false;
                     ambient.play_spell(33);
                     pick_up_message = "The beacon calls the party back";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     if (session.file_name == chosen.map || open_map(chosen.map)) {
                         camera.position = chosen.at;
                     }
@@ -4138,7 +4130,7 @@ int run(int argc, char** argv) {
                         {session.file_name, camera.position, clock.minutes() + beacon_decay});
                     beaconing = false;
                     pick_up_message = "A beacon marks this spot";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && porting && event.key.key >= SDLK_1 &&
                        event.key.key <= SDLK_9) {
@@ -4149,7 +4141,7 @@ int run(int argc, char** argv) {
                     const std::string town = visited_towns[pick];
                     ambient.play_spell(31);
                     pick_up_message = "The portal opens";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     if (open_map(town)) {
                         live.arrive_at_start();
                         camera.yaw = 0.6f;
@@ -4218,7 +4210,7 @@ int run(int argc, char** argv) {
                 } else if (chosen == 2) {
                     clock.advance_hours(1);
                     pick_up_message = "An hour passes at the fire";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 } else if (chosen == 3) {
                     rest_screen = false;
                 }
@@ -4334,7 +4326,7 @@ int run(int argc, char** argv) {
             const float sim_dt = update.elapsed;
             if (!update.message.empty()) {
                 pick_up_message = update.message;
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             }
             for (const auto id : update.sounds) {
                 if (const auto* sound = session.sounds.find(id))
@@ -4353,7 +4345,7 @@ int run(int argc, char** argv) {
                     continue;
                 }
                 if (!shot.burst.empty()) {
-                    spell_bursts.push_back({shot.burst, shot.flight.target, SDL_GetTicks() + 400});
+                    spell_bursts.push_back({shot.burst, shot.flight.target, frame_ms + 400});
                 }
                 if (std::string blow = battle.smite_area(
                         shot.target, shot.flat, shot.per_skill, shot.skill, shot.element,
@@ -4361,12 +4353,12 @@ int run(int argc, char** argv) {
                         standard_bonuses, special_bonuses);
                     !blow.empty()) {
                     pick_up_message = std::move(blow);
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
             }
             std::erase_if(spell_shots, [](const SpellShot& s) { return s.flight.arrived; });
             std::erase_if(spell_bursts,
-                          [](const SpellBurst& b) { return SDL_GetTicks() >= b.until; });
+                          [frame_ms](const SpellBurst& b) { return frame_ms >= b.until; });
         }
         game::AimedFace aimed{};
         std::optional<game::DecorationInteraction> aimed_decoration;
@@ -4392,7 +4384,7 @@ int run(int argc, char** argv) {
                         member.affliction.clear();
                     }
                     pick_up_message = "The party is dragged from the field. A week is lost.";
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                     if (!visited_towns.empty() && visited_towns.back() != session.file_name) {
                         if (open_map(visited_towns.back())) {
                             live.arrive_at_start();
@@ -4405,12 +4397,12 @@ int run(int argc, char** argv) {
 
             if (auto message = live.update_hirelings(); !message.empty()) {
                 pick_up_message = std::move(message);
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             }
             if (!message_paused && live.refill_if_due(monster_stats, cache)) {
                 shown_animation.assign(session.actors.size(), {});
                 pick_up_message = session.title() + " has filled with monsters again";
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             }
             for (std::size_t i = 0; i < shown_kind.size(); ++i) {
                 if (const world::MonsterAnimation kind = battle.animation_of(i);
@@ -4552,7 +4544,7 @@ int run(int argc, char** argv) {
                     }
                 }
                 pick_up_message = game::rest_message(result, clock);
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             }
 
             // Doors, signs and switches: using one walks its event, and the
@@ -4801,7 +4793,7 @@ int run(int argc, char** argv) {
                                               " is closed; open " +
                                               std::to_string(shops_here[i]->opens) + " to " +
                                               std::to_string(shops_here[i]->closes);
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             break;
                         }
                         open_shop = static_cast<int>(i);
@@ -4934,7 +4926,7 @@ int run(int argc, char** argv) {
                 }
                 if (!said_text.empty()) {
                     pick_up_message = said_text;
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
 
                 // Travel last: it replaces the session everything above read.
@@ -4952,7 +4944,7 @@ int run(int argc, char** argv) {
                         camera.pitch = 0.0f;
                         pick_up_message =
                             stays ? "You step through" : "You travel to " + session.title();
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                     }
                 }
                 if (outcome.acted()) {
@@ -5047,9 +5039,9 @@ int run(int argc, char** argv) {
                             } else {
                                 const std::string kind =
                                     held_row != nullptr ? held_row->skill_group : std::string();
-                                const char weight = "lmh"[(SDL_GetTicks() / 97) % 3];
-                                const char digit = static_cast<char>(
-                                    '1' + static_cast<int>((SDL_GetTicks() / 97) % 3));
+                                const char weight = "lmh"[(frame_ms / 97) % 3];
+                                const char digit =
+                                    static_cast<char>('1' + static_cast<int>((frame_ms / 97) % 3));
                                 std::string name;
                                 if (kind == "Axe") {
                                     name = std::string("hit with axe0") + digit + weight;
@@ -5061,7 +5053,7 @@ int run(int argc, char** argv) {
                                 ambient.play_once(name);
                             }
                             pick_up_message = std::move(blow);
-                            pick_up_shown = SDL_GetTicks();
+                            pick_up_shown = frame_ms;
                             pending_round = turn_based;
                             // The original's own recovery, in `Rec` points: the
                             // table at 0x4c2750 answers for whatever is in hand
@@ -5216,7 +5208,7 @@ int run(int argc, char** argv) {
             }
             if (!found_text.empty()) {
                 pick_up_message = "You find " + found_text;
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             }
             if (const int cut = battle.take_stolen(); cut > 0) {
                 gold = std::max(0, gold - cut);
@@ -5243,7 +5235,7 @@ int run(int argc, char** argv) {
                                 special_bonuses.at(static_cast<std::size_t>(it->special_bonus)));
                         }
                         pick_up_message = "You receive " + data::cp1252_to_utf8(name);
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                         it = script_item_state.pending.erase(it);
                     } else {
                         ++it;
@@ -5253,7 +5245,7 @@ int run(int argc, char** argv) {
                         game::take_nearby(session, item_stats, cache, camera.position, packs);
                     !taken.empty()) {
                     pick_up_message = taken;
-                    pick_up_shown = SDL_GetTicks();
+                    pick_up_shown = frame_ms;
                 }
                 const auto spawned_taken = game::take_script_loot(script_loot, session, item_stats,
                                                                   cache, camera.position, packs);
@@ -5261,31 +5253,33 @@ int run(int argc, char** argv) {
                     if (const auto* item =
                             item_stats.at(static_cast<std::size_t>(spawned_taken.back()))) {
                         pick_up_message = data::cp1252_to_utf8(item->name);
-                        pick_up_shown = SDL_GetTicks();
+                        pick_up_shown = frame_ms;
                     }
                 }
             }
             live.update_month();
             if (auto reward = live.settle_rewards(); !reward.empty()) {
                 pick_up_message = std::move(reward);
-                pick_up_shown = SDL_GetTicks();
+                pick_up_shown = frame_ms;
             }
         }
         // The sea shimmers: the water tiles' own blue rings rotated a
         // step every few ticks and re-baked. The cadence is the engine's.
         if (session.outdoor() && !session.water_tiles.empty()) {
-            const int phase = static_cast<int>(SDL_GetTicks() / 180);
+            // Four intermediate samples per 180 ms palette step.
+            const int phase = static_cast<int>(frame_ms / 45);
             if (phase != water_phase) {
                 water_phase = phase;
                 for (const auto& tile : session.water_tiles) {
                     image::Bitmap rebaked;
                     if (image::decode_bitmap_cycled(tile.raw, tile.ramp_lo, tile.ramp_len,
-                                                    phase % tile.ramp_len,
-                                                    rebaked) == image::BitmapError::None) {
+                                                    phase / 4, rebaked,
+                                                    static_cast<std::uint8_t>((phase % 4) * 64)) ==
+                        image::BitmapError::None) {
                         render::Texture texture;
                         if (render::Texture::create(rebaked.width, rebaked.height,
                                                     std::move(rebaked.rgba), texture)) {
-                            (void)session.tiles.set(tile.index, std::move(texture));
+                            (void)session.tiles.set(tile.index, std::move(texture), true);
                         }
                     }
                 }
@@ -5294,6 +5288,10 @@ int run(int argc, char** argv) {
         // Outdoors, both the sun and the sky follow the clock.
         const render::Color sky = session.outdoor() ? game::sky_colour(clock) : indoor_sky;
         scene.begin(camera, sky);
+        const auto ticks = game::sprite_ticks(frame_ms);
+        const float indoor_glow = clock.minutes() < torch_until ? 1.45f : 1.0f;
+        const float illumination = session.outdoor() ? game::light_level(clock) : indoor_glow;
+
         if (session.outdoor()) {
             // The day's sky, rolled the original's way when the day turns.
             if (clock.day() != sky_day) {
@@ -5309,16 +5307,11 @@ int run(int argc, char** argv) {
                 std::snprintf(rolled_name, sizeof(rolled_name), "sky%02d", pick);
                 sky_today = rolled_name;
             }
-            draw_sky(scene, cache, session, camera.yaw, camera.pitch, game::light_level(clock),
-                     sky_today);
-            draw_outdoor(scene, session, cache, game::sun_direction(clock),
-                         game::light_level(clock), game::sprite_ticks(SDL_GetTicks()));
+            draw_outdoor(scene, session, cache, game::sun_direction(clock), illumination, ticks);
+            draw_sky(scene, cache, session, illumination, sky_today);
         } else {
-            // "Increases the radius of light": this renderer has no radius,
-            // so the lamp itself brightens for the written hours. `inferred`
             draw_indoor(
-                scene, session, cache, lamp, clock.minutes() < torch_until ? 1.45f : 1.0f,
-                &face_light,
+                scene, session, cache, lamp, illumination, &indoor_light,
                 [&](std::size_t index) {
                     // Coarse: reject the whole room at once. A face
                     // without a sector (or with no sector data) falls
@@ -5337,7 +5330,7 @@ int run(int argc, char** argv) {
                     return index < face_bounds.size() && face_bounds[index].radius > 0.0f &&
                            !scene.might_see(face_bounds[index].center, face_bounds[index].radius);
                 },
-                game::sprite_ticks(SDL_GetTicks()));
+                ticks);
         }
         std::vector<game::ActiveLaunch> in_flight = launches;
         for (auto& sprite : script_object_effects.sprites(session.sprite_frames)) {
@@ -5363,8 +5356,9 @@ int run(int argc, char** argv) {
             flash.position = burst.position;
             in_flight.push_back(std::move(flash));
         }
-        draw_billboards(scene, session, cache, game::sprite_ticks(SDL_GetTicks()), mob,
-                        camera.position, shown_animation, in_flight, &battle);
+        draw_billboards(scene, session, cache, ticks, mob, camera.position, shown_animation,
+                        in_flight, &battle,
+                        {illumination, session.indoor() ? &indoor_light : nullptr});
         for (const auto& particle : script_object_effects.trail_particles()) {
             if (particle.remaining != 0)
                 (void)scene.draw_point(particle.position, particle.color);
@@ -5381,7 +5375,7 @@ int run(int argc, char** argv) {
         }
         for (std::size_t i = 0; i < party.size(); ++i) {
             if (party[i].hit_points < known_hp[i]) {
-                wince_until[i] = SDL_GetTicks() + 500;
+                wince_until[i] = frame_ms + 500;
                 // Crossing below half is worth a word; line 34 is the
                 // engine's pick for the pained one.
                 if (party[i].hit_points * 2 < party[i].max_hit_points &&
@@ -5395,7 +5389,7 @@ int run(int argc, char** argv) {
             !show_journal) {
             std::array<bool, 4> wincing{};
             for (std::size_t i = 0; i < party.size(); ++i) {
-                wincing[i] = SDL_GetTicks() < wince_until[i];
+                wincing[i] = frame_ms < wince_until[i];
             }
             draw_frame(scene, cache);
             draw_party_strip(scene, cache, party, wincing);
@@ -5408,7 +5402,7 @@ int run(int argc, char** argv) {
                 aimed_now != game::kNoActor) {
                 const auto [hp, max_hp] = battle.health_of(aimed_now);
                 if (max_hp > 0) {
-                    const int left = 8 + (460 - 200) / 2;
+                    const int left = kWorldView.center_x() - 100;
                     const int top = 12;
                     blit(scene.framebuffer(), cache.icon("MHP_BG"), left, top);
                     const float frac =
@@ -5492,7 +5486,7 @@ int run(int argc, char** argv) {
                 game::draw_text(scene.framebuffer(), font, 8, 24, line,
                                 render::Color{235, 225, 170, 255}, render::Color{0, 0, 0, 255});
             }
-            if (!pick_up_message.empty() && SDL_GetTicks() - pick_up_shown < 3000) {
+            if (!pick_up_message.empty() && frame_ms - pick_up_shown < 3000) {
                 // The footer is the game's message strip; the line lives
                 // there now.
                 game::draw_text(scene.framebuffer(), font, 12, kHeight - 17, pick_up_message,
@@ -5710,7 +5704,7 @@ int run(int argc, char** argv) {
         // A thing behind a wall is not being looked at, whatever the aim says.
         auto visible = [&](const render::Vec3& at) {
             render::ScreenVertex p;
-            if (!scene.project_point(at, p)) {
+            if (!scene.project_point(at, p) || !scene.on_screen(p)) {
                 return false;
             }
             return scene.framebuffer().depth_at(static_cast<int>(p.x), static_cast<int>(p.y)) >=
@@ -5913,7 +5907,7 @@ int run(int argc, char** argv) {
                     finish_startup_media(*report);
                 }
             }
-            if (movie.active() && SDL_GetTicks() >= media_next_frame_at) {
+            if (movie.active() && frame_ms >= media_next_frame_at) {
                 game::StartupMediaFrame media_frame;
                 if (const auto report = movie.advance(media_frame)) {
                     finish_startup_media(*report);
@@ -5935,8 +5929,7 @@ int run(int argc, char** argv) {
                                                     media_frame.audio_channels == 2);
                         }
                         const double fps = media_frame.fps > 1.0 ? media_frame.fps : 15.0;
-                        media_next_frame_at =
-                            SDL_GetTicks() + static_cast<std::uint64_t>(1000.0 / fps);
+                        media_next_frame_at = frame_ms + static_cast<std::uint64_t>(1000.0 / fps);
                     }
                 }
             }

@@ -28,14 +28,37 @@ struct ScreenVertex {
     float inv_w = 1;
 };
 
+// World drawing is clipped to this half-open rectangle. HUD blits use
+// the whole color buffer, including the space outside the world.
+struct Viewport {
+    int x;
+    int y;
+    int width;
+    int height;
+    [[nodiscard]] constexpr int right() const { return x + width; }
+    [[nodiscard]] constexpr int bottom() const { return y + height; }
+    [[nodiscard]] constexpr int center_x() const { return x + width / 2; }
+    [[nodiscard]] constexpr int center_y() const { return y + height / 2; }
+    [[nodiscard]] constexpr bool contains(int px, int py) const {
+        return px >= x && px < right() && py >= y && py < bottom();
+    }
+    [[nodiscard]] constexpr bool fits(int w, int h) const {
+        return x >= 0 && y >= 0 && width > 0 && height > 0 && width <= w && height <= h &&
+               x <= w - width && y <= h - height;
+    }
+};
+
 // A w×h framebuffer with an RGBA color buffer and a [0,1] z-buffer. y grows
 // downward (row 0 at the top of the screen).
 class Framebuffer {
 public:
-    Framebuffer(int width, int height)
-        : width_(width), height_(height), color_(static_cast<std::size_t>(width) * height * 4, 0),
+    Framebuffer(int width, int height, Viewport view = {})
+        : width_(width), height_(height),
+          view_(view.fits(width, height) ? view : Viewport{0, 0, width, height}),
+          color_(static_cast<std::size_t>(width) * height * 4, 0),
           depth_(static_cast<std::size_t>(width) * height, 1.0f) {}
 
+    [[nodiscard]] Viewport viewport() const { return view_; }
     int width() const { return width_; }
     int height() const { return height_; }
     std::span<std::uint8_t> color() { return color_; }
@@ -93,6 +116,7 @@ public:
 private:
     int width_;
     int height_;
+    Viewport view_;
     std::vector<std::uint8_t> color_;
     std::vector<float> depth_;
 };

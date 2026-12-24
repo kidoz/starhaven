@@ -117,3 +117,20 @@ TEST_CASE("a degenerate tile size is raised to a usable extent", "[tile_set]") {
     REQUIRE(set.size() == TileSet::kSlotCount);
     REQUIRE(set.texture_for(0).width() >= 2);
 }
+
+TEST_CASE("water mip levels average opaque tiles and refresh with the palette", "[tile_set]") {
+    TileSet tiles;
+    Texture texture;
+    REQUIRE(Texture::create(2, 2, {0, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 255},
+                            texture));
+    REQUIRE(tiles.set(1, texture, true));
+    CHECK(tiles.texture_for(1, 2).width() == 2);
+    CHECK(tiles.texture_for(1, 1).width() == 1);
+    CHECK(tiles.texture_for(1, 1).pixels()[2] == 128);
+    REQUIRE(tiles.set(1, solid(4, {0, 0, 201, 255}), true));
+    CHECK(tiles.texture_for(1, 1).pixels()[2] == 201);
+    REQUIRE(tiles.set(1, solid(4, {0, 0, 0, 0}), true));
+    CHECK(tiles.texture_for(1, 1).width() == 4);
+    REQUIRE(tiles.set(1, solid(4, {0, 0, 0, 255})));
+    CHECK(tiles.texture_for(1, 1).width() == 4);
+}

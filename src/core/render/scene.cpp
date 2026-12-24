@@ -8,9 +8,9 @@
 namespace starhaven::render {
 
 void SceneRenderer::begin(const Camera& camera, Color clear_color) {
-    camera_ = camera;
     view_ = camera.view();
-    projection_ = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
+    projection_ = Camera::projection(static_cast<float>(viewport().width) /
+                                     static_cast<float>(viewport().height));
     view_projection_ = projection_ * view_;
     billboard_right_ = camera.right();
 
@@ -25,8 +25,11 @@ bool SceneRenderer::project(const Mat4& transform, Vec3 point, float r, float g,
         return false;  // behind or through the camera
     }
     const float inv_w = 1.0f / clip.w;
-    out.x = (clip.x * inv_w * 0.5f + 0.5f) * static_cast<float>(width_);
-    out.y = (1.0f - (clip.y * inv_w * 0.5f + 0.5f)) * static_cast<float>(height_);
+    const auto view = viewport();
+    out.x = static_cast<float>(view.x) +
+            (clip.x * inv_w * 0.5f + 0.5f) * static_cast<float>(view.width);
+    out.y = static_cast<float>(view.y) +
+            (1.0f - (clip.y * inv_w * 0.5f + 0.5f)) * static_cast<float>(view.height);
     out.z = clip.z * inv_w;
     out.r = r;
     out.g = g;
@@ -43,12 +46,32 @@ bool SceneRenderer::project_point(Vec3 world, ScreenVertex& out) const {
     return project(view_projection_, world, 1.0f, 1.0f, 1.0f, {0.0f, 0.0f}, out);
 }
 
+bool SceneRenderer::on_screen(const ScreenVertex& point) const {
+    const auto view = viewport();
+    return point.z >= 0 && point.z < 1 && point.x >= static_cast<float>(view.x) &&
+           point.x < static_cast<float>(view.right()) && point.y >= static_cast<float>(view.y) &&
+           point.y < static_cast<float>(view.bottom());
+}
+
+Vec3 SceneRenderer::ray(float x, float y) const {
+    const auto view = viewport();
+    const float fx =
+        (x - static_cast<float>(view.x)) * 2.0f / static_cast<float>(view.width) - 1.0f;
+    const float fy =
+        1.0f - (y - static_cast<float>(view.y)) * 2.0f / static_cast<float>(view.height);
+    const auto axis = [&](int row) { return Vec3{view_(0, row), view_(1, row), view_(2, row)}; };
+    return axis(0) * (fx / projection_(0, 0)) + axis(1) * (fy / projection_(1, 1)) - axis(2);
+}
+
+float SceneRenderer::pixel_span(Vec3 center, float size) const {
+    const auto point = view_ * Vec4{center.x, center.y, center.z, 1};
+    return 0.5f * static_cast<float>(viewport().height) * projection_(1, 1) * size /
+           std::max(-point.z, 1.0f);
+}
+
 bool SceneRenderer::draw_point(Vec3 world, Color color) {
     ScreenVertex point;
-    if (color.a == 0 || !project_point(world, point) || !std::isfinite(point.x) ||
-        !std::isfinite(point.y) || !std::isfinite(point.z) || point.z < 0 || point.z >= 1 ||
-        point.x < 0 || point.x >= static_cast<float>(width_) || point.y < 0 ||
-        point.y >= static_cast<float>(height_))
+    if (color.a == 0 || !project_point(world, point) || !on_screen(point))
         return false;
     const auto x = static_cast<int>(point.x);
     const auto y = static_cast<int>(point.y);
@@ -78,22 +101,31 @@ bool SceneRenderer::might_see(Vec3 center, float radius) const {
     constexpr float kTanHalfFov = 0.57735f;  // tan(30 degrees)
     const float half_h = depth * kTanHalfFov;
     const float half_w =
-        half_h * (static_cast<float>(width_) / static_cast<float>(height_)) + radius;
+        half_h * (static_cast<float>(viewport().width) / static_cast<float>(viewport().height)) +
+        radius;
     return v.x >= -half_w && v.x <= half_w && v.y >= -(half_h + radius) && v.y <= half_h + radius;
 }
 
 void SceneRenderer::draw_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv,
                                   float shade, const Texture& texture, WrapMode wrap,
                                   bool cull_backfaces) {
+    draw_lit_triangle(world, uv, {shade, shade, shade}, texture, wrap, cull_backfaces);
+}
+
+void SceneRenderer::draw_lit_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv,
+                                      const std::array<float, 3>& shades, const Texture& texture,
+                                      WrapMode wrap, bool cull_backfaces) {
     // Clip in view space, where u and v are still linear, then project. Doing
     // it the other way round would interpolate texture coordinates across the
     // near plane incorrectly.
     std::array<ViewVertex, 3> view_space{};
     for (std::size_t k = 0; k < 3; ++k) {
         const Vec4 vp = view_ * Vec4{world[k].x, world[k].y, world[k].z, 1};
+        const float shade = shades[k];
         view_space[k] = {vp.x, vp.y, vp.z, shade, shade, shade, uv[k].u, uv[k].v};
     }
-    std::vector<ViewVertex> clipped;
+    auto& clipped = clipped_;
+    clipped.clear();
     clip_near(view_space.data(), /*near_z*/ -1.0f, clipped);
 
     for (std::size_t t = 0; t + 2 < clipped.size(); t += 3) {

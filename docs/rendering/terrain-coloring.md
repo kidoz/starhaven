@@ -10,6 +10,8 @@ source_files:
   - src/core/world/map_session.cpp
   - src/core/render/terrain_mesh.cpp
   - src/core/render/tile_set.cpp
+  - src/core/image/bitmap.cpp
+  - src/application/game_loop.cpp
 tags:
   - rendering
   - terrain
@@ -68,11 +70,15 @@ and do not describe the original format.
 ## Water animation
 
 For resolved tiles classified as water, the loader retains the raw bitmap and
-finds its longest blue palette run. The frame loop rotates that run, decodes
-the bitmap again, and replaces the corresponding `TileSet` slot every 180
-milliseconds. The palette bytes are `observed`; choosing the blue run and the
-180-millisecond cadence are StarHaven implementation decisions, not claims
-about the original executable.
+finds its longest blue palette run. The frame loop moves one palette entry
+every 180 ms, blending in four 45 ms steps. It keeps transparency tied to
+the original pixel index.
+
+When a water tile changes, the renderer also rebuilds smaller copies by
+averaging opaque 2 × 2 blocks. Both triangles use the projected width of
+the cell at their shared diagonal to select the same level. Tiles with
+transparent cutouts keep the original sampling. The palette comes from
+the installation. The cadence and filtering are StarHaven choices.
 
 ## Evidence boundary
 

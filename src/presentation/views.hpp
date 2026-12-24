@@ -13,6 +13,7 @@
 #include "game/save_repository.hpp"
 #include "game/shop.hpp"
 #include "game/travel.hpp"
+#include "presentation/environment.hpp"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -20,6 +21,7 @@
 namespace starhaven::presentation {
 inline constexpr int kWidth = 640;
 inline constexpr int kHeight = 480;
+inline constexpr render::Viewport kWorldView{8, 8, 460, 344};
 
 // The title menu's four stone plates hang on the sky at the painting's
 // right edge, New to Exit top to bottom. The install's own `Title.pcx`
@@ -33,8 +35,7 @@ inline constexpr int kTitlePlateWidth = 135;
 inline constexpr int kTitlePlateHeight = 45;
 
 void draw_sky(render::SceneRenderer& scene, assets::AssetCache& cache,
-              const world::MapSession& session, float yaw, float pitch, float level,
-              const std::string& rolled);
+              const world::MapSession& session, float level, const std::string& rolled);
 void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session,
                   assets::AssetCache& cache, const render::Vec3& sun, float level = 1.0f,
                   std::uint32_t ticks = 0);
@@ -42,8 +43,10 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
                      assets::AssetCache& cache, std::uint32_t ticks, const game::Mob& mob,
                      const render::Vec3& eye, const std::vector<std::string>& shown,
                      const std::vector<game::ActiveLaunch>& launches = {},
-                     const game::Battle* battle = nullptr);
+                     const game::Battle* battle = nullptr, SpriteLighting lighting = {});
 void draw_boxes(render::SceneRenderer& scene, const world::MapSession& session);
+void fill_rect(render::Framebuffer& framebuffer, int x, int y, int width, int height,
+               render::Color color);
 void draw_border(render::Framebuffer& framebuffer, int x, int y, int width, int height,
                  render::Color color);
 void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top);
@@ -126,7 +129,7 @@ void draw_conversation(render::SceneRenderer& scene, const image::Font& font,
 template <typename BoundsFn>
 void draw_indoor(render::SceneRenderer& scene, const world::MapSession& session,
                  assets::AssetCache& cache, const render::Vec3& lamp, float glow,
-                 const std::vector<float>* baked, BoundsFn skippable, std::uint32_t ticks = 0) {
+                 const IndoorLighting* baked, BoundsFn skippable, std::uint32_t ticks = 0) {
     for (std::size_t index = 0; index < session.blv.faces.size(); ++index) {
         const auto& f = session.blv.faces[index];
         if (f.invisible() || f.vertex_count < 3) {
@@ -136,14 +139,16 @@ void draw_indoor(render::SceneRenderer& scene, const world::MapSession& session,
             continue;
         }
         const render::Vec3 n = render::normalize(render::Vec3{f.nx(), f.nz(), f.ny()});
-        // With the map's own lights baked, a face is lit by them over a dim
-        // floor; without, the old uniform lamp carries the whole level.
-        float level = std::clamp(std::abs(render::dot(n, lamp)), 0.0f, 1.0f) * 0.7f + 0.3f;
-        if (baked != nullptr && index < baked->size()) {
-            level = (std::clamp(std::abs(render::dot(n, lamp)), 0.0f, 1.0f) * 0.25f + 0.3f) +
-                    (*baked)[index] * 0.65f;
-        }
-        const float lambert = std::clamp(level * glow, 0.0f, 1.0f);
+        // A center sample keeps light pools on broad floors visible even
+        // when all corners lie outside the source's reach.
+        const float facing = std::clamp(std::abs(render::dot(n, lamp)), 0.0f, 1.0f);
+        const float ambient = 0.3f + facing * (baked != nullptr ? 0.25f : 0.7f);
+        const auto light_at = [&](std::size_t vertex) {
+            if (baked == nullptr)
+                return std::clamp(ambient * glow, 0.0f, 1.0f);
+            const float light = 0.25f * baked->centers[index] + 0.75f * baked->vertices[vertex];
+            return std::clamp((ambient + light * 0.65f) * glow, 0.0f, 1.0f);
+        };
 
         const render::Texture& tex = cache.bitmap(
             world::texture_frame_name(f.texture_name, session.texture_animations, ticks,
@@ -152,16 +157,19 @@ void draw_indoor(render::SceneRenderer& scene, const world::MapSession& session,
         const float inv_h = tex.height() > 0 ? 1.0f / static_cast<float>(tex.height()) : 0.0f;
 
         for (std::size_t k = 1; k + 1 < f.vertex_count; ++k) {
-            const std::size_t idx[3] = {0, k, k + 1};
+            const std::array<std::size_t, 3> idx = {0, k, k + 1};
             std::array<render::Vec3, 3> w{};
             std::array<render::Vec2, 3> uv{};
+            std::array<float, 3> shades{};
             for (int c = 0; c < 3; ++c) {
-                const auto& v = session.blv.vertices[f.vertex_ids[idx[c]]];
+                const auto id = f.vertex_ids[idx[c]];
+                const auto& v = session.blv.vertices[id];
+                shades[static_cast<std::size_t>(c)] = light_at(id);
                 w[static_cast<std::size_t>(c)] = world::to_render_space(v.x, v.y, v.z);
                 uv[static_cast<std::size_t>(c)] = {static_cast<float>(f.u[idx[c]]) * inv_w,
                                                    static_cast<float>(f.v[idx[c]]) * inv_h};
             }
-            scene.draw_triangle(w, uv, lambert, tex, render::WrapMode::Repeat, false);
+            scene.draw_lit_triangle(w, uv, shades, tex, render::WrapMode::Repeat, false);
         }
     }
 }

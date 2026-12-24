@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "core/render/scene.hpp"
+#include "presentation/environment.hpp"
 
 using namespace starhaven::render;
 
@@ -144,4 +145,80 @@ TEST_CASE("world points clip safely before pixel conversion", "[scene]") {
     const auto pixels = scene.framebuffer().color();
     for (std::size_t i = 0; i < pixels.size(); i += 4)
         REQUIRE(pixels[i] == 0);
+}
+
+TEST_CASE("projection, picking rays and clipping share the inset play area", "[scene]") {
+    SceneRenderer scene(640, 480, {8, 8, 460, 344});
+    Camera camera;
+    camera.yaw = 0.37f;
+    camera.pitch = -0.24f;
+    scene.begin(camera, {0, 0, 0, 255});
+    ScreenVertex p;
+    REQUIRE(scene.project_point(camera.forward() * 300, p));
+    REQUIRE(std::abs(p.x - 238) < 0.001f);
+    REQUIRE(std::abs(p.y - 180) < 0.001f);
+    for (const float x : {8.5f, 238.f, 467.5f})
+        for (const float y : {8.5f, 180.f, 351.5f}) {
+            REQUIRE(scene.project_point(scene.ray(x, y) * 20, p));
+            REQUIRE(scene.on_screen(p));
+            REQUIRE(std::abs(p.x - x) < 0.001f);
+            REQUIRE(std::abs(p.y - y) < 0.001f);
+        }
+    REQUIRE_FALSE(scene.draw_point(scene.ray(472, 160) * 10, {255, 0, 0}));
+    REQUIRE_FALSE(scene.draw_point(scene.ray(50, 355) * 10, {255, 0, 0}));
+    REQUIRE(scene.draw_point(camera.forward() * 10, {255, 0, 0}));
+}
+
+TEST_CASE("oversized triangles stay inside the world viewport including their depth", "[scene]") {
+    SceneRenderer scene(32, 24, {5, 3, 20, 16});
+    const std::array<Vec3, 3> points = {{{-200, -200, -10}, {200, -200, -10}, {0, 200, -10}}};
+    const std::array<Vec2, 3> uv{};
+    Texture tex;
+    REQUIRE(Texture::create(1, 1, {255, 255, 255, 255}, tex));
+    const Texture empty;
+    for (const auto& texture : {tex, empty}) {
+        scene.begin({}, {0, 0, 0, 255});
+        scene.draw_triangle(points, uv, 1, texture, WrapMode::Clamp, false);
+        for (int y = 0; y < 24; ++y)
+            for (int x = 0; x < 32; ++x) {
+                const bool inside = x >= 5 && x < 25 && y >= 3 && y < 19;
+                REQUIRE((scene.framebuffer().depth_at(x, y) < 1) == inside);
+                REQUIRE((scene.framebuffer().color()[4 * static_cast<std::size_t>(y * 32 + x)] >
+                         0) == inside);
+            }
+    }
+}
+
+TEST_CASE("sky follows world directions at the horizon, seam and poles", "[scene]") {
+    using starhaven::presentation::sky_uv;
+    CHECK(sky_uv({0, 0, -1}).v == 0.5f);
+    CHECK(sky_uv({0, 1, -1}).v < 0.5f);
+    CHECK(sky_uv({0, -1, -1}).v > 0.5f);
+    CHECK(sky_uv({0, 1, 0}).v == 0);
+    CHECK(sky_uv({0, -1, 0}).v == 1);
+    CHECK(sky_uv({-0.001f, 0, -1}).u > 0.99f);
+    CHECK(sky_uv({0.001f, 0, -1}).u < 0.01f);
+    CHECK(std::abs(sky_uv({1, 0, -1}).u - 0.5f) < 0.001f);
+}
+
+TEST_CASE("indoor lighting uses map Z as height, falls off and saturates", "[scene]") {
+    using namespace starhaven::presentation;
+    IndoorLighting indoor;
+    indoor.lights = {{0, 0, 100, 31, 10}, {0, 0, 100, 31, 0}};
+    CHECK(irradiance(indoor.lights, {0, 100, 0}) == 1);
+    CHECK(irradiance(indoor.lights, {10, 100, 0}) == 0.5f);
+    CHECK(irradiance(indoor.lights, {20, 100, 0}) == 0);
+    CHECK(irradiance(indoor.lights, {0, 0, 100}) == 0);
+    const SpriteLighting sprites{1, &indoor};
+    CHECK(sprites.at({0, 100, 0}) == 1);
+    CHECK(sprites.at({0, 0, 0}) == 0.45f);
+    CHECK(SpriteLighting{0.25f}.at({0, 100, 0}) == 0.25f);
+}
+
+TEST_CASE("projected cell width follows depth and the active viewport", "[scene]") {
+    SceneRenderer scene(640, 480, {8, 8, 460, 344});
+    scene.begin({}, {});
+    const float span = scene.pixel_span({0, 0, -10}, 10);
+    CHECK(std::abs(span - 172 * std::sqrt(3.0f)) < 0.001f);
+    CHECK(scene.pixel_span({0, 0, -20}, 10) == span / 2);
 }

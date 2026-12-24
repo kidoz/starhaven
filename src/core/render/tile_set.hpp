@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 #include "core/render/texture.hpp"
 
@@ -10,12 +11,8 @@ namespace starhaven::render {
 
 // Ground textures indexed by the tilemap value stored in an .odm map.
 //
-// This type is the single seam between "which tile does this cell use" and
-// "what pixels does that tile have". Resolving a real MM6 tile index to its
-// ground bitmap requires the engine's tileset tables, which are not yet
-// decoded (see docs/rendering/terrain-coloring.md). Until they are, callers
-// build a placeholder set; when the real loader lands it only has to produce a
-// TileSet, and nothing downstream changes.
+// Ground records select the base bitmap. Animated water can opt into
+// smaller filtered copies for cells that cover very few pixels.
 class TileSet {
 public:
     // A tilemap index is one byte, so the set is a dense 256-entry table.
@@ -36,12 +33,15 @@ public:
 
     // Install a texture for one tile index. Returns false if `texture` is
     // empty, so a failed decode cannot silently register a hole.
-    bool set(std::uint8_t index, Texture texture);
+    bool set(std::uint8_t index, Texture texture, bool mipmaps = false);
 
     // The texture for a tile index. Always returns a valid reference; an
     // unresolved slot yields an empty texture, which draw_triangle_textured
     // treats as "skip". Callers therefore never need a null check.
     [[nodiscard]] const Texture& texture_for(std::uint8_t index) const noexcept;
+
+    [[nodiscard]] const Texture& texture_for(std::uint8_t index,
+                                             float projected_width) const noexcept;
 
     // True when no slot has been filled.
     [[nodiscard]] bool empty() const noexcept { return filled_ == 0; }
@@ -51,6 +51,7 @@ public:
 
 private:
     std::array<Texture, kSlotCount> tiles_{};
+    std::array<std::vector<Texture>, kSlotCount> levels_{};
     std::size_t filled_ = 0;
 };
 

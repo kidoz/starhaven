@@ -21,40 +21,34 @@ constexpr float kObjectScale = 2.0f;
 // at 0x46df60 re-rolls once per game day, 80% from the nine fair skies
 // {1,3,6,7,8,9,12,14,15}, 20% from the seven others {2,5,10,13,16,18,19},
 // its own tables at 0x4c1874/0x4c1898, with "sky01" the fallback. Wrapped
-// as a cylinder around the camera's yaw and dimmed with the daylight; the
+// by azimuth and elevation and dimmed with the daylight; the
 // projection is the engine's. `observed` for the roll and the tables.
 void draw_sky(render::SceneRenderer& scene, assets::AssetCache& cache,
-              const world::MapSession& session, float yaw, float pitch, float level,
-              const std::string& rolled) {
+              const world::MapSession& session, float level, const std::string& rolled) {
     const std::string name =
         session.odm.header.sky_name.empty() ? rolled : session.odm.header.sky_name;
     const render::Texture& sky = cache.bitmap(name);
     if (sky.empty()) {
         return;
     }
-    auto pixels = scene.framebuffer().color();
-    const auto source = sky.pixels();
-    const int tw = static_cast<int>(sky.width());
-    const int th = static_cast<int>(sky.height());
-    constexpr float kFov = 1.0472f;  // 60 degrees, the projection's own
-    for (int y = 0; y < kHeight; ++y) {
-        // The row's world pitch: negative looks above the horizon.
-        const float row = (static_cast<float>(y) / kHeight - 0.5f) * kFov + pitch;
-        const int tv =
-            ((static_cast<int>((row + 1.6f) * static_cast<float>(th) * 0.6f) % th) + th) % th;
-        for (int x = 0; x < kWidth; ++x) {
-            const float column = yaw + (static_cast<float>(x) / kWidth - 0.5f) * kFov;
-            const int tu =
-                ((static_cast<int>(column / 6.2832f * static_cast<float>(tw) * 4.0f) % tw) + tw) %
-                tw;
-            const auto si = (static_cast<std::size_t>(tv) * static_cast<std::size_t>(tw) +
-                             static_cast<std::size_t>(tu)) *
-                            4;
-            const auto di =
-                (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-            pixels[di] = static_cast<std::uint8_t>(static_cast<float>(source[si]) * level);
-            pixels[di + 1] = static_cast<std::uint8_t>(static_cast<float>(source[si + 1]) * level);
-            pixels[di + 2] = static_cast<std::uint8_t>(static_cast<float>(source[si + 2]) * level);
+    const auto pixels = scene.framebuffer().color();
+    const auto view = scene.viewport();
+    // Ray directions are affine in screen coordinates before normalization.
+    // The sky fills only untouched depth, keeping its cost tied to visible sky.
+    const auto origin = scene.ray(0, 0);
+    const auto dx = scene.ray(1, 0) - origin;
+    const auto dy = scene.ray(0, 1) - origin;
+    for (int y = view.y; y < view.bottom(); ++y) {
+        const auto row = origin + dy * (static_cast<float>(y) + 0.5f);
+        for (int x = view.x; x < view.right(); ++x) {
+            if (scene.framebuffer().depth_at(x, y) < 1.0f)
+                continue;
+            const auto uv = sky_uv(row + dx * (static_cast<float>(x) + 0.5f));
+            const auto texel = sky.sample(uv.u, uv.v, render::WrapMode::Clamp);
+            const auto di = static_cast<std::size_t>(y * scene.width() + x) * 4;
+            pixels[di] = static_cast<std::uint8_t>(static_cast<float>(texel.r) * level);
+            pixels[di + 1] = static_cast<std::uint8_t>(static_cast<float>(texel.g) * level);
+            pixels[di + 2] = static_cast<std::uint8_t>(static_cast<float>(texel.b) * level);
         }
     }
 }
@@ -77,8 +71,15 @@ void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session
                               (1.0f / 3.0f));
         const float lambert = (std::clamp(render::dot(n, sun), 0.0f, 1.0f) * 0.8f + 0.2f) * level;
         // UVs are in cell units, so Repeat lays one tile per cell.
-        scene.draw_triangle(w, uv, lambert, session.tiles.texture_for(mesh.tile_ids[i / 3]),
-                            render::WrapMode::Repeat, true);
+        const auto tile = mesh.tile_ids[i / 3];
+        const auto* texture = &session.tiles.texture_for(tile);
+        if (session.water_tile[tile]) {
+            // Use the shared diagonal so both triangles select the same level.
+            const auto center = (w[1] + w[i % 6 == 0 ? 2 : 0]) * 0.5f;
+            texture = &session.tiles.texture_for(
+                tile, scene.pixel_span(center, render::TerrainScale{}.cell_size));
+        }
+        scene.draw_triangle(w, uv, lambert, *texture, render::WrapMode::Repeat, true);
     }
 
     // Backfaces are not culled: the MM6->renderer axis swap mirrors the space,
@@ -119,9 +120,12 @@ void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session
 void draw_billboards(render::SceneRenderer& scene, const world::MapSession& session,
                      assets::AssetCache& cache, std::uint32_t ticks, const game::Mob& mob,
                      const render::Vec3& eye, const std::vector<std::string>& shown,
-                     const std::vector<game::ActiveLaunch>& launches, const game::Battle* battle) {
-    auto draw = [&](const std::string& animation, const render::Vec3& position, float scale,
-                    game::SpriteView view = {}, std::optional<std::uint32_t> animation_ticks = {}) {
+                     const std::vector<game::ActiveLaunch>& launches, const game::Battle* battle,
+                     SpriteLighting lighting) {
+    const auto draw = [&](const std::string& animation, const render::Vec3& position, float scale,
+                          game::SpriteView view = {},
+                          std::optional<std::uint32_t> animation_ticks = {},
+                          bool luminous = false) {
         const game::SpriteChoice pick = game::choose_sprite(
             session.sprite_frames, animation, animation_ticks.value_or(ticks), view.index);
         if (pick.entry.empty() || pick.scale == 0) {
@@ -132,8 +136,13 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
             return;
         }
         const float size = scale * pick.scale;
-        scene.draw_billboard(position, static_cast<float>(tex.width()) * size,
-                             static_cast<float>(tex.height()) * size, tex, 1.0f, view.mirror);
+        const float height = static_cast<float>(tex.height()) * size;
+        const auto center = position + render::Vec3{0, height * 0.5f, 0};
+        const float width = static_cast<float>(tex.width()) * size;
+        if (!scene.might_see(center, 0.5f * (width + height)))
+            return;
+        scene.draw_billboard(position, width, height, tex, luminous ? 1.0f : lighting.at(center),
+                             view.mirror);
     };
 
     for (const auto& d : session.decorations) {
@@ -164,7 +173,7 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
     }
     // What a script launched, mid-flight.
     for (const auto& l : launches) {
-        draw(l.animation, l.position, kObjectScale, {}, l.animation_ticks);
+        draw(l.animation, l.position, kObjectScale, {}, l.animation_ticks, true);
     }
 }
 

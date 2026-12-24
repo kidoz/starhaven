@@ -49,8 +49,9 @@ struct Camera {
 // once and both get it.
 class SceneRenderer {
 public:
-    SceneRenderer(int width, int height)
-        : width_(width), height_(height), framebuffer_(width, height) {}
+    SceneRenderer(int width, int height, Viewport viewport = {})
+        : width_(width), height_(height), framebuffer_(width, height, viewport) {}
+    [[nodiscard]] Viewport viewport() const { return framebuffer_.viewport(); }
 
     // Clear the colour and depth buffers and fix the camera for this frame.
     void begin(const Camera& camera, Color clear_color);
@@ -63,6 +64,10 @@ public:
     void draw_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv, float shade,
                        const Texture& texture, WrapMode wrap, bool cull_backfaces);
 
+    void draw_lit_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv,
+                           const std::array<float, 3>& shades, const Texture& texture,
+                           WrapMode wrap, bool cull_backfaces);
+
     // Rasterize a camera-facing quad standing on `base`, `width` wide and
     // `height` tall. Fully transparent texels are skipped by the rasterizer,
     // which is what gives sprites their cut-out silhouette.
@@ -74,6 +79,14 @@ public:
     // Project a world point for overlay drawing (lines, points). Returns false
     // when the point is behind the camera.
     [[nodiscard]] bool project_point(Vec3 world, ScreenVertex& out) const;
+
+    // Projected anchors outside the visible world must not produce HUD labels.
+    [[nodiscard]] bool on_screen(const ScreenVertex& point) const;
+    // Unnormalized world direction through a framebuffer position.
+    [[nodiscard]] Vec3 ray(float x, float y) const;
+
+    // Width in pixels of a camera-facing segment at this depth.
+    [[nodiscard]] float pixel_span(Vec3 center, float size) const;
 
     // A full-color one-pixel world effect: depth-tested, without depth writes.
     // Call after opaque geometry/billboards, before HUD composition.
@@ -97,7 +110,7 @@ private:
     int width_;
     int height_;
     Framebuffer framebuffer_;
-    Camera camera_{};
+    std::vector<ViewVertex> clipped_;
     Mat4 view_{};
     Mat4 projection_{};
     Mat4 view_projection_{};

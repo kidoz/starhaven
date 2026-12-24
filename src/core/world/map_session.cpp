@@ -179,7 +179,7 @@ int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& t
         if (!render::Texture::create(bmp.width, bmp.height, std::move(bmp.rgba), texture)) {
             continue;
         }
-        if (out.set(static_cast<std::uint8_t>(i), std::move(texture))) {
+        if (out.set(static_cast<std::uint8_t>(i), std::move(texture), is_water)) {
             ++resolved;
         }
         // A water tile keeps its raw entry and its blue run, so the frame
