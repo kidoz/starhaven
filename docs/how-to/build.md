@@ -10,6 +10,7 @@ source_files:
   - justfile
   - tools/build_inventory.py
   - tools/smoke.py
+  - tools/render_check.py
 ---
 # Build and test StarHaven
 
@@ -97,6 +98,30 @@ down a compatibility issue.
 The launcher accepts `--pos X,Y,Z` and `--look YAW,PITCH` for repeatable
 camera placement. The vertical axis is Y and angles are in degrees. See
 [renderer performance](../rendering/performance.md) for measurement context.
+
+## Check graphics
+
+Set `STARHAVEN_GAME_DIR` to your own installation. The following commands
+build the release executable and run the checks with dummy SDL drivers.
+
+```sh
+just graphics
+just graphics --record /tmp/starhaven-baseline.json
+just graphics --compare /tmp/starhaven-baseline.json
+```
+
+The check captures ten scenes twice, including two indoor maps, day and
+night views, the coast and interface screens. It checks repeatability,
+daylight, the castle background and the creation screen's green mask.
+Temporary screenshots are deleted. The optional JSON contains pixel
+hashes, the frame count and stage timings. Keep the baseline local and
+compare with the same game data and build environment.
+
+The default benchmark uses 120 frames on each of four maps. Comparison
+fails if any image changes or if a map's median or 95th percentile frame
+time increases by more than 25%. Set `--max-regression` to change the
+percentage. Use `--frames 0` on both runs for image checks alone.
+Inspect deliberate visual changes before recording a new baseline.
 
 ## Preview the documentation
 

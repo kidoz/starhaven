@@ -1,0 +1,140 @@
+"""Check repeatability, visual invariants and renderer timings on a local install."""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+START = ["OutE3.Odm", "--pos", "-9728,320,-11319", "--look", "90,0"]
+SCENES = {
+    "day": [*START, "--time", "12"],
+    "night": [*START, "--time", "0"],
+    "coast": ["OutE3.Odm", "--pos", "-9728,5400,-11319", "--look", "5,-20",
+              "--fly", "--time", "12"],
+    "castle": ["CD1.Blv"],
+    "hive": ["Hive.Blv"],
+    "creation": ["OutE3.Odm", "--create"],
+    "sheet": ["OutE3.Odm", "--sheet", "1"],
+    "pack": ["OutE3.Odm", "--pack", "1"],
+    "shop": ["OutE3.Odm", "--shop", "1"],
+    "throne": ["OutD3.Odm", "--walk", "43"],
+}
+MAPS = ("OutE3.Odm", "OutC2.Odm", "CD1.Blv", "Hive.Blv")
+TIMING = re.compile(r"(geometry|billboards|frame)\s*:\s*median ([.\d]+) ms, p95 ([.\d]+) ms")
+
+
+def run(binary, args):
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
+               SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
+    result = subprocess.run([binary, *args, "--no-music", "--no-movies"], env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            errors="replace", timeout=180)
+    if result.returncode:
+        raise SystemExit(result.stdout)
+    return result.stdout
+
+
+def capture(binary, args, path):
+    run(binary, [*args, "--screenshot", path])
+    data = path.read_bytes()
+    path.unlink()
+    header = b"P6\n640 480\n255\n"
+    if not data.startswith(header) or len(data) != len(header) + 640 * 480 * 3:
+        raise SystemExit(f"Invalid frame for {args}")
+    return data[len(header):]
+
+
+def world(rgb):
+    return b"".join(rgb[3 * (640*y + 8):3 * (640*y + 468)] for y in range(8, 352))
+
+
+def count_color(rgb, color):
+    return sum(rgb[i:i+3] == color for i in range(0, len(rgb), 3))
+
+
+def screenshots(binary):
+    images = {}
+    hashes = {}
+    with tempfile.TemporaryDirectory(prefix="starhaven-frames-") as directory:
+        for name, args in SCENES.items():
+            path = Path(directory) / f"{name}.ppm"
+            rgb = capture(binary, args, path)
+            if rgb != capture(binary, args, path):
+                raise SystemExit(f"{name} changed between identical runs")
+            images[name] = rgb
+            hashes[name] = hashlib.sha256(rgb).hexdigest()
+            print(f"{name:10}  {hashes[name][:12]}  repeatable", flush=True)
+    if len(set(hashes.values())) != len(images):
+        raise SystemExit("Different scenes produced identical frames")
+    if sum(world(images["day"])) <= sum(world(images["night"])):
+        raise SystemExit("Daylight should brighten the outdoor view")
+    clear = count_color(world(images["castle"]), bytes((16, 16, 24)))
+    if clear > 460 * 344 * 0.01:
+        raise SystemExit(f"Castle view has {clear} clear-color pixels")
+    if count_color(images["creation"][:640*23*3], bytes((0, 255, 0))):
+        raise SystemExit("Green mask visible in the creation header")
+    print(f"Castle clear-color pixels {clear} / {460*344}")
+    return hashes
+
+
+def benchmark(binary, frames):
+    result = {}
+    for name in MAPS:
+        output = run(binary, [name, "--bench", str(frames)])
+        stages = {stage: {"median": float(median), "p95": float(p95)}
+                  for stage, median, p95 in TIMING.findall(output)}
+        if set(stages) != {"geometry", "billboards", "frame"}:
+            raise SystemExit(f"Missing timings for {name}\n{output}")
+        result[name] = stages
+        frame = stages["frame"]
+        print(f"{name:10}  median {frame['median']:.2f} ms  p95 {frame['p95']:.2f} ms")
+    return result
+
+
+def compare(current, baseline, tolerance):
+    errors = []
+    if current["frames"] != baseline["frames"]:
+        errors.append("Benchmark frame counts differ")
+    for name, digest in current["images"].items():
+        if digest != baseline["images"].get(name):
+            errors.append(f"{name} image changed")
+    for name, stages in current["timings"].items():
+        for metric, value in stages["frame"].items():
+            previous = baseline["timings"][name]["frame"][metric]
+            if value > previous * (1 + tolerance / 100):
+                errors.append(f"{name} {metric} rose from {previous:.2f} to {value:.2f} ms")
+    if errors:
+        raise SystemExit("\n".join(errors))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--frames", type=int, default=120, help="frames per benchmark, 0 skips timings")
+    parser.add_argument("--max-regression", type=float, default=25, help="allowed frame time increase in percent")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--record", type=Path, help="write hashes and stage timings as JSON")
+    mode.add_argument("--compare", type=Path, help="check hashes and frame times against a record")
+    args = parser.parse_args()
+    if not os.environ.get("STARHAVEN_GAME_DIR"):
+        parser.error("Set STARHAVEN_GAME_DIR to your game installation")
+    if args.frames < 0 or not math.isfinite(args.max_regression) or args.max_regression < 0:
+        parser.error("Use nonnegative frame counts and a finite nonnegative tolerance")
+    binary = args.binary.resolve()
+    result = {"frames": args.frames, "images": screenshots(binary),
+              "timings": benchmark(binary, args.frames) if args.frames else {}}
+    if args.record:
+        args.record.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    elif args.compare:
+        compare(result, json.loads(args.compare.read_text(encoding="utf-8")), args.max_regression)
+        print("Matched baseline")
+
+
+if __name__ == "__main__":
+    main()

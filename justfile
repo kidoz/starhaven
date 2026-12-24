@@ -121,6 +121,10 @@ release:
     meson compile -C {{release_dir}}
     python3 tools/build_inventory.py {{release_dir}}
 
+# Check local captures and benchmark four maps without retaining game artwork.
+graphics *args: release
+    python3 tools/render_check.py ./{{release_dir}}/starhaven {{args}}
+
 # Time the renderer on one map, e.g. `just bench CD1.Blv`. Always optimised.
 bench map frames="60": release
     ./{{release_dir}}/starhaven {{map}} --bench {{frames}}

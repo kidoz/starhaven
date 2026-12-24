@@ -3,7 +3,7 @@ title: "Renderer performance"
 summary: "Reproducible performance measurements and bottleneck analysis for the StarHaven software renderer."
 doc_type: explanation
 status: historical
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - rendering
   - performance
@@ -24,9 +24,15 @@ just bench CD1.Blv          # one map
 just bench-all              # every map, slowest ten
 ```
 
-`--bench N` renders N frames from a still camera and reports the median and
-95th percentile for each stage. It **opens no window**: what is measured is the
-rasterizer, not the compositor, which also means it runs anywhere.
+`--bench N` uses a still camera and reports the median and 95th percentile
+for geometry, billboards and their combined frame time. It uses the full
+640 × 480 buffer with fixed lighting. It excludes the gameplay sky pass,
+animated palette updates, the HUD, simulation and SDL presentation.
+
+For a local regression check, use [the graphics checks](../how-to/build.md#check-graphics).
+Use the same compiler, build type, system, installation and frame count.
+Repeat a timing failure on an idle machine before interpreting the result.
+The measurements below predate the current viewport and lighting changes.
 
 ## Build type matters more than anything here
 
