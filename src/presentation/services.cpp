@@ -47,8 +47,8 @@ void dress_service(render::SceneRenderer& scene, const image::Font& font, assets
     fill_rect(fb, 0, kHeight - 26, kWidth, 1, {107, 94, 73, 255});
 }
 
-void draw_audience(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const data::BuildingStatsEntry& shop,
+void draw_audience(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
                    const std::vector<world::SessionNpc>& people) {
     dress_service(scene, font, cache, shop, false);
     auto& fb = scene.framebuffer();
@@ -58,13 +58,16 @@ void draw_audience(render::SceneRenderer& scene, const image::Font& font, assets
     if (!people.empty()) {
         game::draw_text(fb, font, 483, y, "Present", gold, shadow);
         y += 32;
+        int speaker = 0;
         for (const auto& person : people) {
+            const int top = y;
             if (y + 2 * font.height() + 4 > 350)
                 break;
             for (const auto& name : game::wrap_text(font, person.name, 145, 2)) {
                 game::draw_text(fb, font, 483, y, name, {230, 230, 230, 255}, shadow);
                 y += font.height() + 2;
             }
+            controls.add({480, top, 153, y - top + 6}, {Action::Speaker, speaker++});
             y += 8;
         }
     }
@@ -76,9 +79,9 @@ void draw_audience(render::SceneRenderer& scene, const image::Font& font, assets
     game::draw_text(fb, font, 12, kHeight - 21, hint, gold, shadow);
 }
 
-void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                 const data::BuildingStatsEntry& shop, const std::array<game::Character, 4>& party,
-                 int gold, const std::string& said) {
+void draw_temple(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                 assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
+                 const std::array<game::Character, 4>& party, int gold, const std::string& said) {
     if (font.glyph_count() == 0) {
         return;
     }
@@ -108,6 +111,8 @@ void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::
     }
     game::draw_text(scene.framebuffer(), font, 190, y, terms, dim, shadow);
     y += line * 2;
+    for (int row = 0; row < 4; ++row)
+        controls.add({184, y + row * line, 448, line}, {Action::Key, '1' + row});
     for (std::size_t i = 0; i < party.size(); ++i) {
         const auto& who = party[i];
         std::string text = std::to_string(i + 1) + "  " + who.name + "  " +
@@ -137,9 +142,9 @@ void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::
 }
 
 // A bank's counter: the balance, and the sheet's own two verbs.
-void draw_bank(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const data::BuildingStatsEntry& shop, int gold, int balance,
-               const std::string& said) {
+void draw_bank(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+               assets::AssetCache& cache, const data::BuildingStatsEntry& shop, int gold,
+               int balance, const std::string& said) {
     if (font.glyph_count() == 0) {
         return;
     }
@@ -154,6 +159,8 @@ void draw_bank(render::SceneRenderer& scene, const image::Font& font, assets::As
                         std::to_string(balance),
                     dim, shadow);
     y += line * 2;
+    for (int row = 0; row < 4; ++row)
+        controls.add({184, y + row * line, 448, line}, {Action::Key, '1' + row});
     game::draw_text(scene.framebuffer(), font, 190, y, "1  deposit 100", white, shadow);
     y += line;
     game::draw_text(scene.framebuffer(), font, 190, y, "2  deposit all", white, shadow);
@@ -172,8 +179,8 @@ void draw_bank(render::SceneRenderer& scene, const image::Font& font, assets::As
 }
 
 // A training hall's counter: who can train, to what, and for how much.
-void draw_training(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const data::BuildingStatsEntry& shop,
+void draw_training(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
                    const std::array<game::Character, 4>& party, int gold, const std::string& said) {
     if (font.glyph_count() == 0) {
         return;
@@ -190,6 +197,8 @@ void draw_training(render::SceneRenderer& scene, const image::Font& font, assets
     }
     game::draw_text(scene.framebuffer(), font, 190, y, ceiling, dim, shadow);
     y += line * 2;
+    for (int row = 0; row < 4; ++row)
+        controls.add({184, y + row * line, 448, line}, {Action::Key, '1' + row});
 
     for (std::size_t i = 0; i < party.size(); ++i) {
         const auto& who = party[i];
@@ -220,9 +229,10 @@ void draw_training(render::SceneRenderer& scene, const image::Font& font, assets
 }
 
 // A travel counter: where the rides go, when they leave, and the fare.
-void draw_travel(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                 const data::BuildingStatsEntry& shop, const std::vector<game::TravelRoute>& routes,
-                 int fare, const game::GameClock& clock, int gold, const std::string& said) {
+void draw_travel(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                 assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
+                 const std::vector<game::TravelRoute>& routes, int fare,
+                 const game::GameClock& clock, int gold, const std::string& said) {
     if (font.glyph_count() == 0) {
         return;
     }
@@ -237,6 +247,8 @@ void draw_travel(render::SceneRenderer& scene, const image::Font& font, assets::
                         std::string(clock.weekday()),
                     dim, shadow);
     y += line * 2;
+    for (int row = 0; row < std::min(9, static_cast<int>(routes.size())); ++row)
+        controls.add({184, y + row * line, 448, line}, {Action::Key, '1' + row});
 
     static constexpr std::array<std::string_view, 7> kShortDays{"Su", "M", "Tu", "W",
                                                                 "Th", "F", "Sa"};
@@ -273,10 +285,10 @@ void draw_travel(render::SceneRenderer& scene, const image::Font& font, assets::
 
 // A shop's counter: what it has, what it wants for it, and what the
 // shopkeeper says about the state of your purse.
-void draw_shop(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const data::BuildingStatsEntry& shop, const std::vector<game::StockItem>& stock,
-               const data::ItemStatsTable& items, const data::MerchantTextTable&, int gold,
-               const std::string& said, int pick) {
+void draw_shop(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+               assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
+               const std::vector<game::StockItem>& stock, const data::ItemStatsTable& items,
+               int gold, const std::string& said, int pick) {
     if (font.glyph_count() == 0) {
         return;
     }
@@ -303,6 +315,8 @@ void draw_shop(render::SceneRenderer& scene, const image::Font& font, assets::As
             blit(scene.framebuffer(), picture, cx, 64);
         }
         const int price_y = 62 + static_cast<int>(i) * (line + 10);
+        controls.add({cx - 4, 56, pitch, 296}, {Action::Stock, static_cast<int>(i)});
+        controls.add({480, price_y - 3, 148, line + 5}, {Action::Stock, static_cast<int>(i)});
         game::draw_text(scene.framebuffer(), font, 489, price_y,
                         std::to_string(i + 1) + "    " + std::to_string(stock[i].price) + "g",
                         stock[i].price <= gold ? white : dim, shadow);
@@ -342,7 +356,7 @@ void draw_shop(render::SceneRenderer& scene, const image::Font& font, assets::As
 // are named by their `NPCdata.txt` row, 396 of the 398 shipped plates
 // joining exactly (553 and 554 stand apart, unclaimed). A passer-by with
 // no row keeps the panel and goes faceless, honestly.
-void draw_conversation(render::SceneRenderer& scene, const image::Font& font,
+void draw_conversation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                        assets::AssetCache& cache, int npc_id, const game::Conversation& talk,
                        const std::string& answer, const data::BuildingStatsEntry* shop) {
     if (font.glyph_count() == 0) {
@@ -405,9 +419,8 @@ void draw_conversation(render::SceneRenderer& scene, const image::Font& font,
     constexpr int kTalkLeft = 190;
     int y = 44;
     const auto block = [&](std::string_view text, int rows, render::Color color) {
-        for (const auto& row :
-             game::wrap_text(font, text, kWidth - kTalkLeft - 24,
-                             std::min(rows, (kHeight - line * 2 - 12 - y) / line))) {
+        for (const auto& row : game::wrap_text(font, text, kWidth - kTalkLeft - 24,
+                                               std::min(rows, (414 - y) / line))) {
             game::draw_text(scene.framebuffer(), font, kTalkLeft, y, row, color, shadow);
             y += line;
         }
@@ -420,23 +433,30 @@ void draw_conversation(render::SceneRenderer& scene, const image::Font& font,
         block("Today: " + talk.today, 2, dim);
         y += 5;
     }
-    for (std::size_t i = 0; i < talk.topics.size(); ++i)
+    for (std::size_t i = 0; i < talk.topics.size(); ++i) {
+        const int top = y;
         block(std::to_string(i + 1) + "  " + talk.topics[i], 2, white);
+        controls.add({kTalkLeft, top, 426, y - top}, {Action::Key, '1' + static_cast<int>(i)});
+    }
     if (!answer.empty()) {
         y += line;
         block(answer, kHeight / line, said);
     }
     if (!talk.approaches.empty()) {
-        std::string how = "you could ";
-        for (std::size_t i = 0; i < talk.approaches.size(); ++i) {
-            how += (i == 0 ? "" : i + 1 == talk.approaches.size() ? " or " : ", ");
-            how += talk.approaches[i];
-        }
-        game::draw_text(scene.framebuffer(), font, 24, kHeight - line * 2 - 8,
-                        how + " them (5 beg, 6 bribe, 7 threaten)", dim, shadow);
+        controls.button(scene.framebuffer(), font, {18, 418, 100, 26}, "5 Beg", {Action::Key, '5'});
+        controls.button(scene.framebuffer(), font, {124, 418, 100, 26}, "6 Bribe",
+                        {Action::Key, '6'});
+        controls.button(scene.framebuffer(), font, {230, 418, 136, 26}, "7 Threaten",
+                        {Action::Key, '7'});
     }
-    game::draw_text(scene.framebuffer(), font, 24, kHeight - line - 8,
-                    "1-3 ask about something, H hires or dismisses, T closes", dim, shadow);
+    controls.button(scene.framebuffer(), font, {18, 448, 206, 27}, "H Hire / Dismiss",
+                    {Action::Key, 'h'});
+    if (shop != nullptr) {
+        controls.button(scene.framebuffer(), font, {230, 448, 116, 27}, "< Previous",
+                        {Action::Previous});
+        controls.button(scene.framebuffer(), font, {352, 448, 112, 27}, "Next >", {Action::Next});
+    }
+    controls.button(scene.framebuffer(), font, {470, 448, 152, 27}, "T Close", {Action::Close});
 }
 
 }  // namespace starhaven::presentation

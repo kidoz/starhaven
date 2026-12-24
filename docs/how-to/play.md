@@ -74,7 +74,8 @@ bottom: **New**, **Load**, **Credits** and **Exit**.
 
 **New** opens the creation hall with four seats and a default dealt party.
 
-- `1`–`4` choose a seat.
+- Click a seat or press `1`–`4` to choose a character. The arrows beside a
+  portrait change the face. The buttons along the top act on the chosen seat.
 - `C` cycles the class, `F` the face, `N` deals a new name.
 - `R` rerolls the seven attributes (the rolls are the engine's own).
 - `Enter` begins the journey when every seat is complete. Until then a message
@@ -120,6 +121,55 @@ Outdoors, press `G` and choose a numbered destination. Each crossing takes
 five days and costs no gold. Press `Esc` to cancel. The
 [main quest guide](main-quest.md) has a region grid and story spoilers.
 
+## Fight in real time or in turns
+
+Press `Enter` in the world to switch combat modes. In real time the party
+recovers between swings as time passes. Opening a menu or conversation
+pauses movement and combat. Releasing the pointer in the world leaves
+combat running.
+
+In turn mode, aim and press `Space` to strike. A hit or miss advances
+one round. If the hourglass shows **Recover**, another press of `Space`
+spends a round recovering. Doors and switches still take priority. To
+let enemies move without attacking, press `.` or click **Wait** or
+**Recover** with the pointer released. The inspection panel shows a
+monster's current and maximum HP. A retreating enemy may leave melee
+range even while its health bar remains visible.
+
+After a party defeat, a week passes and each member wakes with one hit
+point. StarHaven uses the last town on the party's list. If the list is
+empty or that town is the current region, the party returns to New
+Sorpigal. If the destination cannot load, the party moves to the local
+starting point.
+
+## Use the mouse and menus
+
+Press `M` or right-click in the world to release the pointer. Click a portrait
+for a character sheet, a book or medallion for its screen, or a button along
+the bottom for packs, spells, travel and conversation. Use **Look**, `M` or
+right-click to resume looking around. Opening a panel from the keyboard also
+releases the pointer. Right-click or press `Esc` to back out of a panel.
+**In the world, `Esc` quits the game.**
+
+- **Party.** Press `C` or click a portrait. Pick a member and a tab. On
+  **Skills**, click a numbered skill to spend points. The wheel changes tabs.
+- **Pack.** Press `I` and click an item or move the selection with the arrows.
+  **Equip** and **Use** act on that item. **Mix** pairs the selected potion
+  with the first other eligible item. On **Equipment**, click a worn item to
+  return it to the pack. If it won't fit, it stays equipped. Modifiers,
+  damage and remaining wand charges stay with the item.
+- **Spells.** Press `B`, choose a caster and school, then click a spell or use
+  the wheel to select it. Check its cost and description before choosing
+  **Ready**. Press `H` in the world to cast.
+- **Shops and conversations.** Press `Tab` for nearby establishments. Use the
+  wheel or page buttons, then click a row or press `1`–`9` on that page.
+  At a counter, select merchandise before buying. Click speakers and topics
+  to talk. The wheel changes speakers. Text answers still use the keyboard.
+- **Display.** Resize the window or use the rightmost medallion to change
+  scale or toggle fullscreen. `F11` toggles fullscreen. Start with `--scale 1`
+  through `--scale 6` to set the initial size. The default is 2×. The game
+  uses whole multiples of 640 × 480 with margins when needed.
+
 ## Saving in the world
 
 - `F5` writes the current slot.
@@ -154,8 +204,9 @@ or exposes a half-built world.
 
 ## Verify the journey
 
-The optional acceptance run skips the movies, starts a party, walks, toggles
-turn mode, saves and reloads. From New Sorpigal the first run also travels to
+The optional acceptance run skips the movies, starts a party, walks,
+checks that Enter in the directory leaves combat mode unchanged, waits
+one round in turn mode, switches back to real time, saves and reloads. From New Sorpigal the first run also travels to
 Castle Ironfist and changes speakers after saving. The second run loads
 the original slot. Each step prints its result.
 

@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "core/render/scene.hpp"
+#include "presentation/controls.hpp"
 #include "presentation/environment.hpp"
 
 using namespace starhaven::render;
@@ -311,4 +312,19 @@ TEST_CASE("spell impacts cover a single cycle and clamp at both ends", "[scene]"
     CHECK(impact_frame(0.2f, 16) == 8);
     CHECK(impact_frame(0.4f, 16) == 15);
     CHECK(impact_frame(1, 0) == 0);
+}
+
+TEST_CASE("pointer regions are modal, half-open and paint ordered", "[scene]") {
+    using namespace starhaven::presentation;
+    Controls controls;
+    controls.reset(Panel::Pack);
+    controls.add({9, 60, 448, 288}, {Action::Cell, 1});
+    controls.add({9, 60, 32, 32}, {Action::Cell, 0});
+    REQUIRE(controls.hit(Panel::Pack, 9, 60).value_or(Command{Action::Close, -1}).value == 0);
+    REQUIRE(controls.hit(Panel::Pack, 41, 60).value_or(Command{Action::Close, -1}).value == 1);
+    CHECK_FALSE(controls.hit(Panel::Pack, 457, 60));
+    CHECK_FALSE(controls.hit(Panel::Pack, 9, 348));
+    CHECK_FALSE(controls.hit(Panel::Book, 9, 60));
+    controls.reset(Panel::Book);
+    CHECK_FALSE(controls.hit(Panel::Book, 9, 60));
 }

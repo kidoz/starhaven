@@ -70,24 +70,26 @@ entire framebuffer. Tools that omit the viewport use the full buffer.
 
 Interactive play uses a monotonic clock and fixed 1/60-second simulation
 steps. A frame can run zero or several steps. Catch-up stops at 250 ms,
-and inactive worlds and modal script messages discard elapsed time. Smoke
-runs and screenshots use one step per active frame. Screenshots derive
+and opening a panel pauses movement and combat. Returning to the world
+discards the paused interval. Explicit actions such as resting can still
+advance game time. Smoke runs and screenshots use one step per active
+frame. Screenshots derive
 animation time from the frame number at 60 Hz. Interactive frames sample
 the clock once for all animation and display timers. The session settles
 rewards independently of whether the HUD is visible.
 
 For each visible game frame the application
 
-1. updates the camera and calls `SceneRenderer::begin` to clear color and
-   depth;
-2. draws terrain and model facets outdoors, then samples the sky wherever
-   depth is still clear, or draws the indoor face geometry,
-3. draws camera-facing decorations, actors, objects, and launched sprites;
-4. draws temporary-object particle points, depth-tested labels and world
-   overlays, followed by the game-screen frame, party strip, books, dialogs,
-   and other interface layers;
-5. uploads `Framebuffer::color()` with `SDL_UpdateTexture` and presents the
-   SDL3 renderer.
+1. Updates the camera and calls `SceneRenderer::begin` to clear color and depth.
+2. Draws terrain and model facets outdoors, then samples the sky wherever
+   depth is clear. Indoor maps draw their face geometry instead.
+3. Draws camera-facing decorations, actors, objects and launched sprites.
+4. Outdoors, reconstructs view depth for opaque pixels and smoothly blends
+   them toward the horizon color between 1,800 and 18,000 world units.
+   Opacity tops out at 82%. The pass preserves depth and skips the sky.
+5. Draws temporary particle points, depth-tested labels and world overlays,
+   then the game frame, party strip, books and dialogs.
+6. Uploads `Framebuffer::color()` with `SDL_UpdateTexture` and presents it.
 
 World geometry is near-clipped, projected, depth-tested, and shaded through
 `SceneRenderer::draw_triangle`. Alpha-zero textured fragments do not write
@@ -106,12 +108,19 @@ buffer.
 The sky uses the world ray through each pixel center. Its horizontal
 coordinate repeats four times around the horizon. The vertical coordinate
 uses the normalized ray height, keeping the poles at the image edges.
+The sky texture blends toward the clock-dependent haze color at the horizon.
 
 Outdoor sprites follow daylight. Indoors, the engine samples static lights
 at map vertices and face centers on load. Each corner receives 75% of its
-vertex sample and 25% of the face sample. Moving sprites sample the same
-lights at their centers. Launched effects stay bright. The blend weights,
+vertex sample and 25% of the average center sample from the visible faces
+sharing that vertex. Both sides of an edge interpolate the same brightness.
+Moving sprites sample the same lights at their centers. Launched effects stay bright. The blend weights,
 linear falloff and ambient levels are StarHaven design choices.
+
+Actor movement selects the walk cycle by displacement. Idle and walking
+cycles use stable offsets per actor. Wincing and death start at frame zero
+and stop at the last frame. Restored corpses start on that last frame.
+Projectiles use their own age and impact sprites play once over 0.4 seconds.
 
 If an outdoor installation cannot resolve any ground tiles, the loader
 substitutes generated checker textures so geometry and UV behavior remain
@@ -136,6 +145,14 @@ depth reported by `SceneRenderer::project_point`. Labels and inspection
 panels compare their projected anchor against the existing depth, with a small
 tolerance for the billboard that owns the label. As a result, an annotation is
 suppressed when nearer world geometry already occupies that pixel.
+
+## Window and pointer coordinates
+
+SDL presents the 640 × 480 framebuffer with nearest-neighbor sampling and
+integer scaling. The window can resize or go fullscreen. SDL converts pointer
+events back to logical pixels. The active panel registers its controls as it
+draws them. The last painted matching region receives the click. A panel
+change invalidates the previous panel's regions.
 
 ## Portability boundary
 

@@ -2,6 +2,7 @@
 #include "presentation/views.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -13,6 +14,8 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -86,6 +89,42 @@
 namespace starhaven::application {
 using namespace presentation;
 namespace {
+// These panels share the gameplay dispatcher. Accept only shortcuts that
+// belong to the visible panel, including keys synthesized by its controls.
+bool accepts_panel_key(Panel panel, SDL_Keycode key) {
+    const bool page = key == SDLK_LEFT || key == SDLK_RIGHT;
+    const bool number = key >= SDLK_1 && key <= SDLK_9;
+    if (key == SDLK_F5 || key == SDLK_F6 || key == SDLK_F9)
+        return true;
+    switch (panel) {
+    case Panel::Directory:
+        return key == SDLK_TAB || page || number;
+    case Panel::Journal:
+        return key == SDLK_J || page;
+    case Panel::Map:
+    case Panel::Calendar:
+        return false;
+    case Panel::Rest:
+        return number && key <= SDLK_3;
+    case Panel::Portal:
+    case Panel::Beacon:
+        return number;
+    case Panel::Talk:
+        return page || number || key == SDLK_T || key == SDLK_B || key == SDLK_H;
+    case Panel::Counter:
+        return page || number || key == SDLK_UP || key == SDLK_DOWN || key == SDLK_RETURN ||
+               key == SDLK_KP_ENTER || key == SDLK_B || key == SDLK_T || key == SDLK_I ||
+               key == SDLK_S || key == SDLK_F || key == SDLK_Y || key == SDLK_J;
+    case Panel::Sheet:
+        return page || number || key == SDLK_C || key == SDLK_I;
+    case Panel::Pack:
+        return page || number || key == SDLK_UP || key == SDLK_DOWN || key == SDLK_C ||
+               key == SDLK_I || key == SDLK_S || key == SDLK_E || key == SDLK_M || key == SDLK_U;
+    default:
+        return true;
+    }
+}
+
 void print_usage(const char* argv0) {
     std::cerr << "Usage: " << argv0 << " [<map>] [options]\n"
               << "\n"
@@ -97,15 +136,15 @@ void print_usage(const char* argv0) {
               << "  W/A/S/D    move forward/left/back/right\n"
               << "  Q/E        descend/ascend (only with --fly)\n"
               << "  Shift      move faster\n"
-              << "  Mouse      look around\n"
+              << "  Mouse      look around, M or right click releases the cursor\n"
               << "  Arrows     look left/right/up/down\n"
               << "  G          travel to an adjacent outdoor region\n"
               << "  T          talk at a counter, Left/Right change speaker, B leaves\n"
               << "  Tab        list the establishments on this map\n"
               << "  C          the character sheet; 1-4 choose a character\n"
               << "  I          the inventory; walk over a thing to pick it up\n"
-              << "  U          in a pack: drink a potion, or learn from a book\n"
-              << "  M          in a pack: pour the first potion into the second\n"
+              << "  E/U        in a pack: equip or use the selected item\n"
+              << "  M          in a pack: mix the selected potion with another\n"
               << "  X          read the first spell scroll at what you aim at\n"
               << "  B          open the spell book: tabs by school, Enter readies a spell\n"
               << "             (--map opens the maps page, --title the title screen;\n"
@@ -114,16 +153,18 @@ void print_usage(const char* argv0) {
               << "  M          free the cursor: the frame's books, medallions and\n"
               << "             portraits answer clicks; M again returns to the view\n"
               << "  H          cast the readied spell, else the best heal or smite\n"
-              << "  Space      strike whatever you are aiming at, in reach\n"
+              << "  Space      interact, strike, or recover for one turn\n"
+              << "  Enter      toggle turn-based combat, period waits one turn\n"
               << "  R          make camp: rest and heal, sleep to dawn, or wait\n"
               << "  F5/F9      save / load the current slot; F6 turns to the next\n"
               << "  Tab then 1-9  trade with an establishment on this map\n"
-              << "  ESC/close  quit\n"
+              << "  Esc        close the current panel, or quit from the world\n"
               << "\n"
               << "  --maps              list the maps and exit\n"
               << "  --game-dir DIR      use this legal MM6 installation\n"
               << "  --pos X,Y,Z         start position (renderer axes, Y up)\n"
               << "  --look YAW,PITCH    start orientation in degrees\n"
+              << "  --click X,Y         click a logical pixel during a screenshot (repeatable)\n"
               << "  --screenshot FILE   render one frame to a PPM and exit\n"
               << "  --bench N           render N frames, report timings, and exit\n"
               << "  --boxes             overlay model bounding boxes\n"
@@ -132,6 +173,7 @@ void print_usage(const char* argv0) {
               << "  --pack N            open character N's inventory (1-4)\n"
               << "  --time HOUR         start at this hour of day (0-23)\n"
               << "  --create            shape the party before the world starts\n"
+              << "  --book              open the spellbook\n"
               << "  --shop N            open the Nth establishment's counter\n"
               << "  --fly               disable gravity and collision\n"
               << "  --walk N            use map event N on startup (research)\n"
@@ -165,6 +207,7 @@ int list_maps(const std::filesystem::path& data_dir) {
 int run(int argc, char** argv) {
     std::string map_name;
     std::string screenshot;
+    std::vector<std::pair<int, int>> capture_clicks;
     int open_sheet = 0;           // 1-4 to start with that character's sheet open
     int open_pack = 0;            // and the same for the inventory
     int start_hour = -1;          // --time, for looking at the world at a given hour
@@ -195,6 +238,7 @@ int run(int argc, char** argv) {
     bool list_only = false;
     bool show_labels = false;
     bool show_directory = false;
+    int directory_page = 0;
     bool show_victory = false;
     std::vector<game::TravelRoute> overland;
     int bench_frames = 0;
@@ -245,6 +289,20 @@ int run(int argc, char** argv) {
             window_scale = std::clamp(std::atoi(argv[++i]), 1, 6);
         } else if (a == "--eye") {
             start_eye = true;
+        } else if (a == "--click" && i + 1 < argc) {
+            int x = 0;
+            int y = 0;
+            const std::string_view point = argv[++i];
+            const auto* begin = point.data();
+            const auto* end = begin + point.size();
+            const auto column = std::from_chars(begin, end, x);
+            if (column.ec != std::errc{} || column.ptr == end || *column.ptr != ',' || x < 0 ||
+                x >= kWidth)
+                return 2;
+            const auto row = std::from_chars(column.ptr + 1, end, y);
+            if (row.ec != std::errc{} || row.ptr != end || y < 0 || y >= kHeight)
+                return 2;
+            capture_clicks.emplace_back(x, y);
         } else if (a == "--screenshot" && i + 1 < argc) {
             screenshot = argv[++i];
         } else if (a == "--boxes") {
@@ -284,6 +342,12 @@ int run(int argc, char** argv) {
         }
     }
 
+    if (!capture_clicks.empty() &&
+        (screenshot.empty() || smoke_mode != 0 || bench_frames > 0 ||
+         capture_clicks.size() > static_cast<std::size_t>(game::kSettleFrames - 2))) {
+        std::cerr << "Use --click only with --screenshot, once per available frame.\n";
+        return 2;
+    }
     const std::optional<std::filesystem::path> settings_directory = platform::user_data_dir();
     platform::InstallCandidates install_candidates;
     install_candidates.command_line = command_line_install;
@@ -564,23 +628,44 @@ int run(int argc, char** argv) {
         return 1;
     }
     const std::string title = "StarHaven - " + session.title() + " (" + session.file_name + ")";
-    // The honest 640x480, presented at an integer multiple: the window
+    // The 640x480 framebuffer, presented at an integer multiple: the window
     // grows, the pixels stay square, and every screen keeps its measures.
-    SDL_Window* window =
-        SDL_CreateWindow(title.c_str(), kWidth * window_scale, kHeight * window_scale, 0);
+    SDL_Window* window = SDL_CreateWindow(title.c_str(), kWidth * window_scale,
+                                          kHeight * window_scale, SDL_WINDOW_RESIZABLE);
+    if (window == nullptr) {
+        std::cerr << "Could not open game window: " << SDL_GetError() << '\n';
+        SDL_Quit();
+        return 1;
+    }
+    SDL_SetWindowMinimumSize(window, kWidth, kHeight);
     SDL_Renderer* sdl_renderer = SDL_CreateRenderer(window, nullptr);
-    SDL_SetRenderLogicalPresentation(sdl_renderer, kWidth, kHeight,
-                                     SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+    if (sdl_renderer == nullptr ||
+        !SDL_SetRenderLogicalPresentation(sdl_renderer, kWidth, kHeight,
+                                          SDL_LOGICAL_PRESENTATION_INTEGER_SCALE)) {
+        std::cerr << "Could not configure presentation: " << SDL_GetError() << '\n';
+        SDL_DestroyRenderer(sdl_renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
     SDL_Texture* screen = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ABGR8888,
                                             SDL_TEXTUREACCESS_STREAMING, kWidth, kHeight);
 
+    if (screen == nullptr || !SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST)) {
+        std::cerr << "Could not configure screen texture: " << SDL_GetError() << '\n';
+        SDL_DestroyTexture(screen);
+        SDL_DestroyRenderer(sdl_renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
     const bool mouse_look = screenshot.empty();
     if (mouse_look) {
         SDL_SetWindowRelativeMouseMode(window, true);
     }
     // M frees the cursor to work the frame's own buttons; M again returns
     // it to the view.
-    bool cursor_free = false;
+    bool cursor_free = !capture_clicks.empty();
     bool show_calendar = false;
     bool show_map = start_map;
     std::array<render::Color, 256> map_tile_colors{};
@@ -1579,19 +1664,23 @@ int run(int argc, char** argv) {
         return best >= row.id_rep_st;
     };
 
-    // The pack verbs act on the chosen cell first when a pack is open,
-    // then fall back to the old first-found walk.
-    const auto cursor_first = [&](const game::Pack& pack) {
-        std::vector<game::PackedItem> order(pack.items().begin(), pack.items().end());
-        if (shown_pack >= 0) {
-            if (const auto* under = pack.at(pack_cursor_x, pack_cursor_y); under != nullptr) {
-                std::stable_partition(order.begin(), order.end(),
-                                      [&](const game::PackedItem& item) {
-                                          return item.x == under->x && item.y == under->y;
-                                      });
+    // A pack command must never substitute an unrelated item when the
+    // selected cell is empty or incompatible. Mixing also needs a partner.
+    const auto selected_items = [&](const game::Pack& pack, bool mixing = false) {
+        std::vector<game::PackedItem> selected;
+        const auto* under = pack.at(pack_cursor_x, pack_cursor_y);
+        if (under == nullptr)
+            return selected;
+        selected.push_back(*under);
+        if (mixing && use_items.find(under->item_id) != nullptr) {
+            for (const auto& item : pack.items()) {
+                if (&item != under && use_items.find(item.item_id) != nullptr) {
+                    selected.push_back(item);
+                    break;
+                }
             }
         }
-        return order;
+        return selected;
     };
 
     // A walked event's other payments, shared the same way. Experience goes
@@ -1766,6 +1855,7 @@ int run(int argc, char** argv) {
         show_map = false;
         show_victory = false;
         show_directory = false;
+        directory_page = 0;
         overland.clear();
 
         refresh_decoration_sounds();
@@ -1855,6 +1945,69 @@ int run(int argc, char** argv) {
         smoke_line(step, "SKIP", detail);
     };
 
+    Controls controls;
+    const auto panel = [&]() -> Panel {
+        if (script_message.active())
+            return Panel::Message;
+        if (show_victory)
+            return Panel::Victory;
+        if (!overland.empty())
+            return Panel::Travel;
+        if (startup.state() == game::StartupState::PartyCreation)
+            return Panel::Creation;
+        if (show_options)
+            return Panel::Options;
+        if (!startup.world_active() || show_quickref)
+            return Panel::Other;
+        if (ask_event >= 0)
+            return Panel::Question;
+        if (chest_art >= 0)
+            return Panel::Chest;
+        if (shown_pack >= 0)
+            return Panel::Pack;
+        if (street_talk >= 0 || talking_to >= 0)
+            return Panel::Talk;
+        if (open_shop >= 0)
+            return Panel::Counter;
+        if (shown_member >= 0)
+            return Panel::Sheet;
+        if (show_journal)
+            return Panel::Journal;
+        if (book_member >= 0)
+            return Panel::Book;
+        if (show_directory)
+            return Panel::Directory;
+        if (show_calendar)
+            return Panel::Calendar;
+        if (show_map)
+            return Panel::Map;
+        if (rest_screen)
+            return Panel::Rest;
+        if (porting)
+            return Panel::Portal;
+        if (beaconing)
+            return Panel::Beacon;
+        return Panel::World;
+    };
+    const auto remove_worn = [&](std::size_t slot) {
+        if (shown_member < 0 || slot >= game::kSlotCount)
+            return;
+        const auto member = static_cast<std::size_t>(shown_member);
+        auto& who = party[member];
+        if (who.equipped[slot] <= 0)
+            return;
+        const auto* row = item_stats.at(static_cast<std::size_t>(who.equipped[slot]));
+        if (row == nullptr)
+            return;
+        const auto& icon = cache.icon(row->picture);
+        const auto off = power_of_enchant(who.worn_standard[slot], who.worn_strength[slot],
+                                          who.worn_special[slot]);
+        const bool ok = game::unequip(who, packs[member], static_cast<game::Slot>(slot),
+                                      std::max(1, game::cells_across(icon.width())),
+                                      std::max(1, game::cells_across(icon.height())), off);
+        pick_up_message = ok ? "Returned to pack" : "No space in pack";
+        pick_up_shown = frame_ms;
+    };
     while (running) {
         ++frame;
         frame_ms = screenshot.empty()
@@ -1945,6 +2098,18 @@ int run(int argc, char** argv) {
                         smoke_fail("walk", detail.str());
                     }
                 }
+                if (smoke_mode == 1 && at == 154)
+                    smoke_press(SDLK_TAB);
+                if (smoke_mode == 1 && at == 157)
+                    smoke_press(SDLK_RETURN);
+                if (smoke_mode == 1 && at == 160) {
+                    if (panel() == Panel::Directory && !turn_based)
+                        smoke_pass("directory", "Enter stayed in the directory");
+                    else
+                        smoke_fail("directory", "unexpected panel or combat mode");
+                    if (panel() == Panel::Directory)
+                        smoke_press(SDLK_TAB);
+                }
                 if (smoke_mode == 1 && at == 170) {
                     smoke_press(SDLK_RETURN);  // the fight in turns
                 }
@@ -1953,6 +2118,13 @@ int run(int argc, char** argv) {
                 }
                 if (smoke_mode == 1 && at == 176) {
                     smoke_turned_on = turn_based;
+                    smoke_press(SDLK_PERIOD);
+                }
+                if (smoke_mode == 1 && at == 180) {
+                    if (turn_based && hourglass_turn == 1 && !pending_round)
+                        smoke_pass("wait", "advanced one round");
+                    else
+                        smoke_fail("wait", "expected exactly one round");
                 }
                 if (smoke_mode == 1 && at == 182) {
                     smoke_press(SDLK_RETURN);  // and time flows again
@@ -2166,11 +2338,273 @@ int run(int argc, char** argv) {
 
         bool want_strike = false;
         bool want_rest = false;
+        // Replay one logical click per rendered panel. The window round trip
+        // exercises the same SDL scaling and dispatch as physical input.
+        if (frame >= 2 && static_cast<std::size_t>(frame - 2) < capture_clicks.size()) {
+            const auto [x, y] = capture_clicks[static_cast<std::size_t>(frame - 2)];
+            SDL_Event click{};
+            click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            click.button.button = SDL_BUTTON_LEFT;
+            click.button.windowID = SDL_GetWindowID(window);
+            SDL_RenderCoordinatesToWindow(sdl_renderer, static_cast<float>(x) + 0.5f,
+                                          static_cast<float>(y) + 0.5f, &click.button.x,
+                                          &click.button.y);
+            SDL_PushEvent(&click);
+        }
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             // Mouse coordinates arrive in window space; the zones are laid
             // out in the logical 640x480.
             SDL_ConvertEventToRenderCoordinates(sdl_renderer, &event);
+            const auto active = panel();
+            const auto press = [&](SDL_Keycode key) {
+                event = {};
+                event.type = SDL_EVENT_KEY_DOWN;
+                event.key.key = key;
+            };
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F11 &&
+                !event.key.repeat && active != Panel::Message) {
+                fullscreen = !fullscreen;
+                SDL_SetWindowFullscreen(window, fullscreen);
+                continue;
+            }
+            if (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y != 0) {
+                if (active == Panel::Message || active == Panel::Book)
+                    press(event.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
+                else if (active == Panel::Journal || active == Panel::Directory ||
+                         active == Panel::Sheet || active == Panel::Talk)
+                    press(event.wheel.y > 0 ? SDLK_LEFT : SDLK_RIGHT);
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE &&
+                event.key.repeat)
+                continue;
+            const bool escape = event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE;
+            const bool mouse = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            if ((mouse || escape) && active != Panel::Other && active != Panel::Message) {
+                const bool back = escape || event.button.button == SDL_BUTTON_RIGHT;
+                if (active == Panel::Rest) {
+                    if (back) {
+                        rest_screen = false;
+                        continue;
+                    }
+                } else if (active == Panel::World) {
+                    if (mouse && back) {
+                        press(SDLK_M);
+                    } else if (mouse && cursor_free && event.button.button == SDL_BUTTON_LEFT) {
+                        if (const auto cmd = controls.hit(active, static_cast<int>(event.button.x),
+                                                          static_cast<int>(event.button.y))) {
+                            if (cmd->action == Action::Key)
+                                press(static_cast<SDL_Keycode>(cmd->value));
+                        } else {
+                            // The frame's own buttons, by their painted places: the four
+                            // books, the four medallions, and the portraits' oval seats.
+                            // The zones are read off the panels; which screen each book
+                            // opens follows the shelf's pictures — sword for quests,
+                            // quill for notes, globe for maps, key for the calendar.
+                            const int mx = static_cast<int>(event.button.x);
+                            const int my = static_cast<int>(event.button.y);
+                            if ((mx >= 478 && mx < 634 && my >= 115 && my < 325) ||
+                                (my >= 361 && my < 440 && mx >= 22 && mx < 440)) {
+                                ambient.play_once("ClickIn");
+                            }
+                            if (mx >= 478 && mx < 634 && my >= 115 && my < 200) {
+                                const int book = (mx - 478) / 39;
+                                if (book == 0) {
+                                    press(SDLK_J);
+                                } else if (book == 1) {
+                                    press(SDLK_TAB);
+                                } else if (book == 2) {
+                                    show_map = !show_map;
+                                } else {
+                                    show_calendar = !show_calendar;
+                                }
+                            } else if (mx >= 478 && mx < 634 && my >= 252 && my < 325) {
+                                const int seal = (mx - 478) / 39;
+                                if (seal == 0) {
+                                    press(SDLK_H);
+                                } else if (seal == 1) {
+                                    press(SDLK_R);
+                                } else if (seal == 2) {
+                                    show_quickref = true;
+                                } else {
+                                    show_options = true;
+                                }
+                            } else if (my >= 361 && my < 440 && mx >= 22 && mx < 440) {
+                                const int seat = (mx - 22) / 113;
+                                if (seat >= 0 && seat < 4 && (mx - 22) % 113 < 59) {
+                                    shown_member = shown_member == seat ? -1 : seat;
+                                    shown_pack = -1;
+                                }
+                            }
+                        }
+                        // A raw HUD click belongs only to the world, even if it
+                        // just opened a panel that dismisses on any button.
+                        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+                            continue;
+                    }
+                } else if (active == Panel::Chest || active == Panel::Victory) {
+                    press(SDLK_RETURN);
+                } else if (active == Panel::Question) {
+                    if (mouse) {
+                        if (back)
+                            press(SDLK_ESCAPE);
+                        else if (event.button.y >= 54 && event.button.y < 85 &&
+                                 event.button.x >= 12 && event.button.x < 140)
+                            press(SDLK_RETURN);
+                        else
+                            continue;
+                    }
+                } else {
+                    std::optional<Command> command;
+                    if (back)
+                        command = Command{Action::Close};
+                    else if (event.button.button == SDL_BUTTON_LEFT && event.button.x >= 0 &&
+                             event.button.y >= 0)
+                        command = controls.hit(active, static_cast<int>(event.button.x),
+                                               static_cast<int>(event.button.y));
+                    if (!command)
+                        continue;
+                    const int value = command->value;
+                    switch (command->action) {
+                    case Action::Scale:
+                        if (!fullscreen) {
+                            int width = 0;
+                            int height = 0;
+                            SDL_GetWindowSize(window, &width, &height);
+                            const int current = std::min(width / kWidth, height / kHeight);
+                            const int next = std::clamp(current + value, 1, 6);
+                            SDL_SetWindowSize(window, kWidth * next, kHeight * next);
+                        }
+                        continue;
+                    case Action::Fullscreen:
+                        fullscreen = !fullscreen;
+                        SDL_SetWindowFullscreen(window, fullscreen);
+                        continue;
+                    case Action::Key:
+                        press(static_cast<SDL_Keycode>(value));
+                        break;
+                    case Action::Previous:
+                        press(SDLK_LEFT);
+                        break;
+                    case Action::Next:
+                        press(SDLK_RIGHT);
+                        break;
+                    case Action::Confirm:
+                        press(SDLK_RETURN);
+                        break;
+                    case Action::Member:
+                        if (active == Panel::Sheet)
+                            shown_member = value;
+                        else if (active == Panel::Pack)
+                            shown_pack = value;
+                        else
+                            press(SDLK_1 + static_cast<SDL_Keycode>(value));
+                        if (active == Panel::Sheet || active == Panel::Pack)
+                            continue;
+                        break;
+                    case Action::Face:
+                    case Action::PreviousFace:
+                        create_slot = value;
+                        if (command->action == Action::PreviousFace) {
+                            auto& face = creation_draft[static_cast<std::size_t>(value)].face;
+                            face = (face + game::kFaceCount - 2) % game::kFaceCount;
+                        }
+                        press(SDLK_F);
+                        break;
+                    case Action::Remove:
+                        remove_worn(static_cast<std::size_t>(value));
+                        continue;
+                    case Action::Page:
+                        if (shown_pack >= 0) {
+                            if (open_shop >= 0)
+                                continue;
+                            shown_member = shown_pack;
+                            shown_pack = -1;
+                        }
+                        sheet_page = value;
+                        continue;
+                    case Action::Cell:
+                        pack_cursor_x = value % game::kPackWidth;
+                        pack_cursor_y = value / game::kPackWidth;
+                        continue;
+                    case Action::Spell:
+                        book_pick = value;
+                        continue;
+                    case Action::School:
+                        book_school = value;
+                        book_pick = 0;
+                        continue;
+                    case Action::Stock:
+                        shop_pick = value;
+                        shop_said.clear();
+                        continue;
+                    case Action::Speaker:
+                        talking_to = value;
+                        talk_answer.clear();
+                        approaches_used.clear();
+                        continue;
+                    case Action::Directory:
+                        directory_page = value;
+                        continue;
+                    case Action::Close:
+                        switch (active) {
+                        case Panel::Options:
+                            show_options = false;
+                            continue;
+                        case Panel::Sheet:
+                            shown_member = -1;
+                            continue;
+                        case Panel::Pack:
+                            shown_pack = -1;
+                            continue;
+                        case Panel::Book:
+                            book_member = -1;
+                            continue;
+                        case Panel::Map:
+                            show_map = false;
+                            continue;
+                        case Panel::Calendar:
+                            show_calendar = false;
+                            continue;
+                        case Panel::Journal:
+                            show_journal = false;
+                            continue;
+                        case Panel::Directory:
+                            show_directory = false;
+                            continue;
+                        case Panel::Portal:
+                            porting = false;
+                            continue;
+                        case Panel::Beacon:
+                            beaconing = false;
+                            continue;
+                        case Panel::Counter:
+                            press(SDLK_B);
+                            break;
+                        case Panel::Talk:
+                            press(SDLK_T);
+                            break;
+                        default:
+                            press(SDLK_ESCAPE);
+                            break;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && !accepts_panel_key(active, event.key.key))
+                continue;
+            // Dispatch the selected shelf item now. A queued key could be
+            // consumed on a different screen if another click opens a pack.
+            if (active == Panel::Counter && event.type == SDL_EVENT_KEY_DOWN &&
+                (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) &&
+                shop_pick >= 0 && shop_pick < 9 &&
+                static_cast<std::size_t>(shop_pick) < shop_stock.size()) {
+                const auto& shop = *shops_here[static_cast<std::size_t>(open_shop)];
+                if (shop.type != "Town Hall" && shop.type != "City Council" &&
+                    entrance_map_of(shop).empty())
+                    press(SDLK_1 + static_cast<SDL_Keycode>(shop_pick));
+            }
             if (event.type == SDL_EVENT_QUIT) {
                 movie.release();
                 ambient.stop_room();
@@ -2267,10 +2701,7 @@ int run(int argc, char** argv) {
                 } else if (chosen == 3) {
                     transition = startup.dispatch(game::StartupAction::ChooseExit);
                 }
-                if (transition.to == game::StartupState::PartyCreation && mouse_look &&
-                    !cursor_free) {
-                    SDL_SetWindowRelativeMouseMode(window, true);
-                } else if (transition.to == game::StartupState::SaveSelection) {
+                if (transition.to == game::StartupState::SaveSelection) {
                     save_slots = saves.inspect_all();
                     save_selection_message.clear();
                 } else if (transition.effect == game::StartupEffect::QuitApplication) {
@@ -2537,11 +2968,6 @@ int run(int argc, char** argv) {
                 pick_up_message =
                     cursor_free ? "The cursor is yours; M returns it to the view" : "";
                 pick_up_shown = frame_ms;
-            } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F11) {
-                // Fullscreen, with the integer presentation keeping the
-                // pixels square either way.
-                fullscreen = !fullscreen;
-                SDL_SetWindowFullscreen(window, fullscreen);
             } else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
                        event.key.key == SDLK_G && startup.world_active() && open_shop < 0 &&
                        shown_pack < 0 && shown_member < 0 && !rest_screen) {
@@ -2552,17 +2978,20 @@ int run(int argc, char** argv) {
                 } else {
                     show_directory = false;
                 }
-            } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_TAB) {
+            } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_TAB &&
+                       (active == Panel::World || active == Panel::Directory)) {
                 show_directory = !show_directory;
+                directory_page = 0;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_C) {
-                shown_member = shown_member < 0 ? 0 : -1;
+                shown_member = shown_member < 0 ? std::max(shown_pack, 0) : -1;
                 shown_pack = -1;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_E &&
                        shown_pack >= 0) {
-                // Wear the first thing in this pack that can be worn.
+                pick_up_message = "Select a wearable item";
+                pick_up_shown = frame_ms;
                 auto& who = party[static_cast<std::size_t>(shown_pack)];
                 auto& pack = packs[static_cast<std::size_t>(shown_pack)];
-                for (const auto& carried : cursor_first(pack)) {
+                for (const auto& carried : selected_items(pack)) {
                     const auto* row = item_stats.at(static_cast<std::size_t>(carried.item_id));
                     if (row == nullptr) {
                         continue;
@@ -2657,13 +3086,15 @@ int run(int argc, char** argv) {
                 pick_up_shown = frame_ms;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_U &&
                        shown_pack >= 0) {
-                // Drink or eat the first thing the use table knows. The
+                pick_up_message = "Select a usable item";
+                pick_up_shown = frame_ms;
+                // Drink, eat or read the selected item. The
                 // effect is the table's own; what this engine applies of it
                 // is the hit- and spell-point cures, and the item is removed
                 // or becomes what the table says — an emptied bottle.
                 auto& who = party[static_cast<std::size_t>(shown_pack)];
                 auto& pack = packs[static_cast<std::size_t>(shown_pack)];
-                for (const auto& carried : cursor_first(pack)) {
+                for (const auto& carried : selected_items(pack)) {
                     // A spell book first: the USEITEMS header's own rule —
                     // the character learns the spell and the book is spent,
                     // or nothing happens if it is already known. That only
@@ -2763,7 +3194,7 @@ int run(int argc, char** argv) {
                 auto& who = party[static_cast<std::size_t>(shown_pack)];
                 auto& pack = packs[static_cast<std::size_t>(shown_pack)];
                 std::vector<game::PackedItem> known;
-                for (const auto& carried : cursor_first(pack)) {
+                for (const auto& carried : selected_items(pack, true)) {
                     if (use_items.find(carried.item_id) != nullptr && known.size() < 2) {
                         known.push_back(carried);
                     }
@@ -2810,7 +3241,7 @@ int run(int argc, char** argv) {
                     pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_I) {
-                shown_pack = shown_pack < 0 ? 0 : -1;
+                shown_pack = shown_pack < 0 ? std::max(shown_member, 0) : -1;
                 shown_member = -1;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_T &&
                        open_shop < 0 && startup.world_active()) {
@@ -2934,9 +3365,13 @@ int run(int argc, char** argv) {
                     shop_said = std::string(
                         game::merchant_line(merchant_words, data::MerchantAction::Repair, true));
                 }
-            } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop < 0 &&
-                       (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) &&
-                       shown_member < 0 && shown_pack < 0 && !porting && !beaconing) {
+            } else if (event.type == SDL_EVENT_KEY_DOWN && active == Panel::World &&
+                       !event.key.repeat && event.key.key == SDLK_PERIOD && live.wait_turn()) {
+                pick_up_message = "The party waits one turn";
+                pick_up_shown = frame_ms;
+            } else if (event.type == SDL_EVENT_KEY_DOWN && active == Panel::World &&
+                       !event.key.repeat &&
+                       (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER)) {
                 // The original's own toggle: the fight in turns.
                 turn_based = !turn_based;
                 pick_up_message = turn_based ? "The world holds its breath: turn-based"
@@ -3040,6 +3475,11 @@ int run(int argc, char** argv) {
                         }
                     }
                 }
+            } else if (event.type == SDL_EVENT_KEY_DOWN && active == Panel::Directory &&
+                       (event.key.key == SDLK_LEFT || event.key.key == SDLK_RIGHT)) {
+                directory_page =
+                    std::clamp(directory_page + (event.key.key == SDLK_LEFT ? -1 : 1), 0,
+                               std::max(0, (static_cast<int>(shops_here.size()) - 1) / 9));
             } else if (event.type == SDL_EVENT_KEY_DOWN && show_journal &&
                        (event.key.key == SDLK_LEFT || event.key.key == SDLK_RIGHT)) {
                 journal_page = 1 - journal_page;
@@ -3086,19 +3526,11 @@ int run(int argc, char** argv) {
             } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop >= 0 && talking_to < 0 &&
                        shown_pack < 0 &&
                        (event.key.key == SDLK_LEFT || event.key.key == SDLK_RIGHT ||
-                        event.key.key == SDLK_UP || event.key.key == SDLK_DOWN ||
-                        event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER)) {
+                        event.key.key == SDLK_UP || event.key.key == SDLK_DOWN)) {
                 // The shelf browsed by eye: arrows walk the grid, Enter
                 // buys what the border holds — through the same digit path.
                 const int count = static_cast<int>(std::min<std::size_t>(shop_stock.size(), 9));
-                if (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) {
-                    if (shop_pick >= 0 && shop_pick < count) {
-                        SDL_Event synthetic{};
-                        synthetic.type = SDL_EVENT_KEY_DOWN;
-                        synthetic.key.key = static_cast<SDL_Keycode>(SDLK_1 + shop_pick);
-                        SDL_PushEvent(&synthetic);
-                    }
-                } else if (count > 0) {
+                if (count > 0) {
                     const int step = event.key.key == SDLK_LEFT    ? -1
                                      : event.key.key == SDLK_RIGHT ? 1
                                      : event.key.key == SDLK_UP    ? -3
@@ -3106,8 +3538,14 @@ int run(int argc, char** argv) {
                     shop_pick = ((shop_pick + step) % count + count) % count;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key >= SDLK_1 &&
-                       event.key.key <= SDLK_9) {
-                const int chosen = static_cast<int>(event.key.key - SDLK_1);
+                       event.key.key <= SDLK_9 && !porting && !beaconing && !rest_screen) {
+                const int chosen = static_cast<int>(event.key.key - SDLK_1) +
+                                   (active == Panel::Directory ? 9 * directory_page : 0);
+                if (shown_pack >= 0) {
+                    if (chosen < 4)
+                        shown_pack = chosen;
+                    continue;
+                }
                 // Held shift over a numbered skill buys its next rung from
                 // the teacher, at the teacher's own price — 2000 gold for
                 // expert, 5000 for master, and the bits it sets are the ones
@@ -3341,6 +3779,8 @@ int run(int argc, char** argv) {
                         if (carried) {
                             gold -= price;
                             shop_stock.erase(shop_stock.begin() + chosen);
+                            shop_pick = std::min(
+                                shop_pick, std::max(0, static_cast<int>(shop_stock.size()) - 1));
                         }
                         game::Speech counter;
                         counter.speaker = data::cp1252_to_utf8(
@@ -3423,8 +3863,6 @@ int run(int argc, char** argv) {
                     }
                 } else if (shown_member >= 0 && chosen < 4) {
                     shown_member = chosen;
-                } else if (shown_pack >= 0 && chosen < 4) {
-                    shown_pack = chosen;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_X &&
                        shown_member < 0 && shown_pack < 0 && open_shop < 0) {
@@ -4092,7 +4530,7 @@ int run(int argc, char** argv) {
                     pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE &&
-                       shown_member < 0 && shown_pack < 0) {
+                       active == Panel::World && (!turn_based || !event.key.repeat)) {
                 want_strike = true;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_P &&
                        shown_member < 0 && shown_pack < 0 && open_shop < 0) {
@@ -4217,73 +4655,31 @@ int run(int argc, char** argv) {
                     rest_screen = false;
                 }
             } else if (event.type == SDL_EVENT_MOUSE_MOTION && startup.world_active() &&
-                       mouse_look && !cursor_free) {
+                       mouse_look && !cursor_free && active == Panel::World) {
                 camera.yaw += event.motion.xrel * game::kMouseSensitivity;
                 camera.pitch -= event.motion.yrel * game::kMouseSensitivity;
-            } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && cursor_free &&
-                       event.button.button == SDL_BUTTON_LEFT) {
-                // The frame's own buttons, by their painted places: the four
-                // books, the four medallions, and the portraits' oval seats.
-                // The zones are read off the panels; which screen each book
-                // opens follows the shelf's pictures — sword for quests,
-                // quill for notes, globe for maps, key for the calendar.
-                const int mx = static_cast<int>(event.button.x);
-                const int my = static_cast<int>(event.button.y);
-                const auto push_key = [](SDL_Keycode key) {
-                    SDL_Event synthetic{};
-                    synthetic.type = SDL_EVENT_KEY_DOWN;
-                    synthetic.key.key = key;
-                    SDL_PushEvent(&synthetic);
-                };
-                if ((mx >= 478 && mx < 634 && my >= 115 && my < 325) ||
-                    (my >= 361 && my < 440 && mx >= 22 && mx < 440)) {
-                    ambient.play_once("ClickIn");
-                }
-                if (mx >= 478 && mx < 634 && my >= 115 && my < 200) {
-                    const int book = (mx - 478) / 39;
-                    if (book == 0) {
-                        push_key(SDLK_J);
-                    } else if (book == 1) {
-                        push_key(SDLK_TAB);
-                    } else if (book == 2) {
-                        show_map = !show_map;
-                    } else {
-                        show_calendar = !show_calendar;
-                    }
-                } else if (mx >= 478 && mx < 634 && my >= 252 && my < 325) {
-                    const int seal = (mx - 478) / 39;
-                    if (seal == 0) {
-                        push_key(SDLK_H);
-                    } else if (seal == 1) {
-                        push_key(SDLK_R);
-                    } else if (seal == 2) {
-                        show_quickref = true;
-                    } else {
-                        show_options = true;
-                    }
-                } else if (my >= 361 && my < 440 && mx >= 22 && mx < 440) {
-                    const int seat = (mx - 22) / 113;
-                    if (seat >= 0 && seat < 4 && (mx - 22) % 113 < 59) {
-                        shown_member = shown_member == seat ? -1 : seat;
-                        shown_pack = -1;
-                    }
-                }
             }
         }
 
+        const bool navigating = panel() == Panel::World;
+        const bool relative = navigating && !cursor_free;
+        if (mouse_look && SDL_GetWindowRelativeMouseMode(window) != relative)
+            SDL_SetWindowRelativeMouseMode(window, relative);
         const auto* keys = SDL_GetKeyboardState(nullptr);
         game::MoveInput in;
-        in.forward = smoke_walking || (startup.world_active() && keys[SDL_SCANCODE_W]);
-        in.back = startup.world_active() && keys[SDL_SCANCODE_S];
-        in.left = startup.world_active() && keys[SDL_SCANCODE_A];
-        in.right = startup.world_active() && keys[SDL_SCANCODE_D];
-        in.down = startup.world_active() && keys[SDL_SCANCODE_Q];
-        in.up = startup.world_active() && keys[SDL_SCANCODE_E];
+        in.forward = smoke_walking || (navigating && keys[SDL_SCANCODE_W]);
+        in.back = navigating && keys[SDL_SCANCODE_S];
+        in.left = navigating && keys[SDL_SCANCODE_A];
+        in.right = navigating && keys[SDL_SCANCODE_D];
+        in.down = navigating && keys[SDL_SCANCODE_Q];
+        in.up = navigating && keys[SDL_SCANCODE_E];
         const bool message_paused = script_message.active() || queued_script.has_value() ||
                                     !overland.empty() || show_victory || open_shop >= 0;
-        const int steps = simulation_steps.advance(game::FixedSteps::Clock::now(),
-                                                   startup.world_active() && !message_paused,
-                                                   smoke_mode != 0 || !screenshot.empty());
+        // The player cannot defend the party while a panel owns the controls.
+        // FixedSteps discards the paused interval when the world regains focus.
+        const int steps =
+            simulation_steps.advance(game::FixedSteps::Clock::now(), navigating && !message_paused,
+                                     smoke_mode != 0 || !screenshot.empty());
         in.dt = game::FixedSteps::kStep;
         // AlwaysRun from the install's own ini: shift walks instead.
         const bool shifted = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
@@ -4309,18 +4705,18 @@ int run(int argc, char** argv) {
 
         float animation_dt = 0;
         for (int tick = 0; tick < steps; ++tick) {
-            if (startup.world_active() && keys[SDL_SCANCODE_LEFT] && shown_pack < 0)
+            if (navigating && keys[SDL_SCANCODE_LEFT] && shown_pack < 0)
                 camera.yaw -= game::kLookSpeed * in.dt;
-            if (startup.world_active() && keys[SDL_SCANCODE_RIGHT] && shown_pack < 0)
+            if (navigating && keys[SDL_SCANCODE_RIGHT] && shown_pack < 0)
                 camera.yaw += game::kLookSpeed * in.dt;
             if (startup.world_active() && shown_pack < 0 && open_shop < 0 &&
                 !script_message.active()) {
                 game::nudge_weather(weather_drift, keys[SDL_SCANCODE_LEFT],
                                     keys[SDL_SCANCODE_RIGHT], script_state.world_gate);
             }
-            if (startup.world_active() && keys[SDL_SCANCODE_UP])
+            if (navigating && keys[SDL_SCANCODE_UP])
                 camera.pitch += game::kLookSpeed * in.dt;
-            if (startup.world_active() && keys[SDL_SCANCODE_DOWN])
+            if (navigating && keys[SDL_SCANCODE_DOWN])
                 camera.pitch -= game::kLookSpeed * in.dt;
             camera.pitch =
                 std::clamp(camera.pitch, -render::Camera::kMaxPitch, render::Camera::kMaxPitch);
@@ -4394,13 +4790,20 @@ int run(int argc, char** argv) {
                     }
                     pick_up_message = "The party is dragged from the field. A week is lost.";
                     pick_up_shown = frame_ms;
-                    if (!visited_towns.empty() && visited_towns.back() != session.file_name) {
-                        if (open_map(visited_towns.back())) {
-                            live.arrive_at_start();
-                            camera.yaw = 0.6f;
-                            camera.pitch = -0.3f;
-                        }
+                    const auto refuge = live.defeat_destination();
+                    if (game::map_memory_key(refuge) != game::map_memory_key(session.file_name) &&
+                        !open_map(refuge)) {
+                        pick_up_message =
+                            "The road is closed. You recover at the local starting point.";
                     }
+                    live.arrive_at_start();
+                    camera.yaw = 0.6f;
+                    camera.pitch = -0.3f;
+                    party_recovery = 0;
+                    pending_round = false;
+                    want_strike = false;
+                    spell_shots.clear();
+                    spell_bursts.clear();
                 }
             }
 
@@ -4978,7 +5381,12 @@ int run(int argc, char** argv) {
                            ? game::kMissileRange
                            : game::kPartyReach;
             };
-            if (want_strike && party_recovery <= 0.0f) {
+            if (want_strike && !live.prepare_strike()) {
+                if (turn_based) {
+                    pick_up_message = "The party recovers for one turn";
+                    pick_up_shown = frame_ms;
+                }
+            } else if (want_strike) {
                 const render::Vec3 forward = camera.forward();
                 float longest = game::kPartyReach;
                 for (const auto& member : party) {
@@ -5179,6 +5587,9 @@ int run(int argc, char** argv) {
                         }
                         break;
                     }
+                } else {
+                    pick_up_message = "No target in reach";
+                    pick_up_shown = frame_ms;
                 }
             }
             live.update_month();
@@ -5303,6 +5714,7 @@ int run(int argc, char** argv) {
         // Outdoors, both the sun and the sky follow the clock.
         const render::Color sky = session.outdoor() ? game::sky_colour(clock) : indoor_sky;
         scene.begin(camera, sky);
+        controls.reset(panel());
         const auto ticks = game::sprite_ticks(frame_ms);
         const float indoor_glow = clock.minutes() < torch_until ? 1.45f : 1.0f;
         const float illumination = session.outdoor() ? game::light_level(clock) : indoor_glow;
@@ -5390,9 +5802,7 @@ int run(int argc, char** argv) {
         if (show_labels) {
             draw_labels(scene, session, font, camera.position);
         }
-        if (show_directory) {
-            draw_directory(scene, font, session, clock, trade_talk);
-        }
+
         for (std::size_t i = 0; i < party.size(); ++i) {
             if (party[i].hit_points < known_hp[i]) {
                 wince_until[i] = frame_ms + 500;
@@ -5467,25 +5877,32 @@ int run(int argc, char** argv) {
             // piece claims.
             int corner_y = 344;
             const int corner_line = font.height() + 2;
-            // The weekday gets its own line; the corner is 172 wide.
-            game::draw_text(scene.framebuffer(), font, 474, corner_y,
-                            "day " + std::to_string(clock.day() + 1) + ", " +
-                                std::string(clock.weekday()),
-                            render::Color{210, 205, 185, 255}, render::Color{0, 0, 0, 255});
-            corner_y += corner_line;
-            game::draw_text(scene.framebuffer(), font, 474, corner_y, clock.hhmm(),
-                            render::Color{210, 205, 185, 255}, render::Color{0, 0, 0, 255});
-            corner_y += corner_line;
-            const std::string purse =
-                std::to_string(gold) + " gold, " + std::to_string(party_food) + " food";
-            game::draw_text(scene.framebuffer(), font, 474, corner_y, purse,
-                            render::Color{180, 175, 155, 255}, render::Color{0, 0, 0, 255});
-            corner_y += corner_line;
-            for (const auto& h : hirelings) {
+            // The hourglass occupies the rightmost 80 pixels during combat.
+            const int text_width = turn_based ? 76 : 164;
+            const auto corner = [&](const std::string& line, render::Color color) {
                 game::draw_text(scene.framebuffer(), font, 474, corner_y,
-                                "+ " + h.name + ", " + h.profession,
-                                render::Color{190, 190, 215, 255}, render::Color{0, 0, 0, 255});
+                                game::fit_text(font, line, text_width), color, {0, 0, 0, 255});
                 corner_y += corner_line;
+            };
+            const render::Color light{210, 205, 185, 255};
+            const render::Color dim{180, 175, 155, 255};
+            const auto day_label = "day " + std::to_string(clock.day() + 1);
+            if (turn_based) {
+                corner(day_label, light);
+                corner(std::string(clock.weekday().substr(0, 3)), light);
+                corner(clock.hhmm(), light);
+                corner(std::to_string(gold) + " g", dim);
+                corner(std::to_string(party_food) + " food", dim);
+            } else {
+                corner(day_label + ", " + std::string(clock.weekday()), light);
+                corner(clock.hhmm(), light);
+                corner(std::to_string(gold) + " gold, " + std::to_string(party_food) + " food",
+                       dim);
+            }
+            for (const auto& h : hirelings) {
+                if (corner_y + font.height() > 454)
+                    break;
+                corner("+ " + h.name + ", " + h.profession, {190, 190, 215, 255});
             }
             if (turn_based) {
                 // The game's own hourglass says the world is waiting: its 80
@@ -5509,7 +5926,8 @@ int run(int argc, char** argv) {
             if (!pick_up_message.empty() && frame_ms - pick_up_shown < 3000) {
                 // The footer is the game's message strip; the line lives
                 // there now.
-                game::draw_text(scene.framebuffer(), font, 12, kHeight - 17, pick_up_message,
+                game::draw_text(scene.framebuffer(), font, 12, cursor_free ? 329 : kHeight - 20,
+                                game::fit_text(font, pick_up_message, 450),
                                 render::Color{235, 225, 170, 255}, render::Color{0, 0, 0, 255});
             }
         }
@@ -5528,8 +5946,8 @@ int run(int argc, char** argv) {
                     }
                 }
             }
-            draw_book(scene, font, cache, reader, spell_stats, book_school, book_pick,
-                      readied[static_cast<std::size_t>(book_member)], points);
+            draw_book(controls, book_member, scene, font, cache, reader, spell_stats, book_school,
+                      book_pick, readied[static_cast<std::size_t>(book_member)], points);
         }
         if (show_map) {
             const bool eye_now = clock.minutes() < eye_until ||
@@ -5543,7 +5961,11 @@ int run(int argc, char** argv) {
             draw_quick_reference(scene, font, cache, party, stat_descriptions, gold, party_food);
         }
         if (show_options) {
-            draw_options(scene, font, cache, window_scale, fullscreen, turn_based, ini_always_run,
+            int width = 0;
+            int height = 0;
+            SDL_GetWindowSizeInPixels(window, &width, &height);
+            const int scale = std::max(1, std::min(width / kWidth, height / kHeight));
+            draw_options(controls, scene, font, scale, fullscreen, turn_based, ini_always_run,
                          ini_loud_music);
         }
         if (rest_screen && font.glyph_count() > 0) {
@@ -5551,6 +5973,10 @@ int run(int argc, char** argv) {
             // by restb1..restb3 and the exit plate, the food by the apple
             // and the hour on the green slab.
             blit(scene.framebuffer(), cache.icon("restmain"), 8, 8);
+            // The 240 landscapes fit the 444 x 108 opening exactly. Map a
+            // day onto the sequence at six game minutes per image.
+            const auto phase = std::to_string(1000 + (clock.minutes() % game::kMinutesPerDay) / 6);
+            blit(scene.framebuffer(), cache.icon("TERRA" + phase.substr(1)), 16, 26);
             blit(scene.framebuffer(), cache.icon("restb1"), 65, 241);
             blit(scene.framebuffer(), cache.icon("restb2"), 65, 271);
             blit(scene.framebuffer(), cache.icon("restb3"), 65, 301);
@@ -5560,14 +5986,14 @@ int run(int argc, char** argv) {
                             {0, 0, 0, 0});
             game::draw_text(scene.framebuffer(), font, 280, 170, clock.hhmm(),
                             render::Color{215, 210, 190, 255}, render::Color{0, 0, 0, 255});
-            game::draw_text(scene.framebuffer(), font, 280, 184,
+            game::draw_text(scene.framebuffer(), font, 280, 191,
                             "day " + std::to_string(clock.day() + 1) + ", " +
                                 std::string(clock.weekday()),
                             render::Color{190, 185, 170, 255}, render::Color{0, 0, 0, 255});
             // The plates ship blank; the game writes their words, so we do.
             const render::Color plate_word{55, 38, 22, 255};
-            game::draw_text(scene.framebuffer(), font, 78, 249, "1 Rest and Heal 8 Hours",
-                            plate_word, {0, 0, 0, 0});
+            game::draw_text(scene.framebuffer(), font, 78, 249, "1 Rest 8 Hours", plate_word,
+                            {0, 0, 0, 0});
             game::draw_text(scene.framebuffer(), font, 78, 279, "2 Rest until Dawn", plate_word,
                             {0, 0, 0, 0});
             game::draw_text(scene.framebuffer(), font, 78, 309, "3 Wait 1 Hour", plate_word,
@@ -5618,10 +6044,11 @@ int run(int argc, char** argv) {
                 y += line;
             }
         }
-        if (shown_member >= 0) {
-            draw_sheet(scene, font, cache, party[static_cast<std::size_t>(shown_member)],
-                       stat_descriptions, class_descriptions, clock.minutes(), award_texts,
-                       script_state.awards, sheet_page, item_stats);
+        if (shown_member >= 0 && open_shop < 0) {
+            draw_sheet(controls, shown_member, scene, font, cache,
+                       party[static_cast<std::size_t>(shown_member)], stat_descriptions,
+                       class_descriptions, clock.minutes(), award_texts, script_state.awards,
+                       sheet_page, item_stats);
         }
         if (open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
             advance_room(
@@ -5634,7 +6061,7 @@ int run(int argc, char** argv) {
             const auto here = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
             if (talking_to < static_cast<int>(here.size())) {
                 const auto person = here[static_cast<std::size_t>(talking_to)];
-                draw_conversation(scene, font, cache, person.npc_id,
+                draw_conversation(controls, scene, font, cache, person.npc_id,
                                   game::talk_to(person, dialogue, personalities, trade_talk, clock,
                                                 interface_words, party[0].name,
                                                 game::face_is_female(party[0].face),
@@ -5649,6 +6076,8 @@ int run(int argc, char** argv) {
         } else if (open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
             data::BuildingStatsEntry shop = *shops_here[static_cast<std::size_t>(open_shop)];
             shop.picture = face_of(shop);
+            if (std::cmp_greater_equal(shop_pick, shop_stock.size()))
+                shop_pick = 0;
             if (const std::string inside = entrance_map_of(shop); !inside.empty()) {
                 // The mouth of the dungeon, playing its own video, with one
                 // choice to make.
@@ -5691,26 +6120,57 @@ int run(int argc, char** argv) {
                                        : "Enter claims a taken bounty, T talk, B closes",
                                 render::Color{170, 170, 170, 255}, render::Color{0, 0, 0, 255});
             } else if (game::is_temple(shop)) {
-                draw_temple(scene, font, cache, shop, party, gold, shop_said);
+                draw_temple(controls, scene, font, cache, shop, party, gold, shop_said);
             } else if (game::is_bank(shop)) {
-                draw_bank(scene, font, cache, shop, gold, bank_gold, shop_said);
+                draw_bank(controls, scene, font, cache, shop, gold, bank_gold, shop_said);
             } else if (game::is_training(shop)) {
-                draw_training(scene, font, cache, shop, party, gold, shop_said);
+                draw_training(controls, scene, font, cache, shop, party, gold, shop_said);
             } else if (game::is_travel(shop)) {
-                draw_travel(scene, font, cache, shop, game::routes_of(shop, map_stats),
+                draw_travel(controls, scene, font, cache, shop, game::routes_of(shop, map_stats),
                             game::fare_of(shop), clock, gold, shop_said);
             } else if (shop.type == "Throne" || shop.type == "Library" || shop.type == "Hermit" ||
                        shop.type == "The Oracle" || shop.type == "The Seer" ||
                        (shop_stock.empty() && shop.type != "Weapon Shop" &&
                         shop.type != "Armor Shop" && shop.type != "Magic Shop" &&
                         shop.type != "General Store" && !shop.type.ends_with("Guild"))) {
-                draw_audience(scene, font, cache, shop, people_of(shop));
+                draw_audience(controls, scene, font, cache, shop, people_of(shop));
             } else {
-                draw_shop(scene, font, cache, shop, shop_stock, item_stats, merchant_words, gold,
+                draw_shop(controls, scene, font, cache, shop, shop_stock, item_stats, gold,
                           shop_said, shop_pick);
+            }
+            if (shown_pack < 0) {
+                auto& fb = scene.framebuffer();
+                fill_rect(fb, 0, 451, kWidth, 29, {10, 18, 30, 255});
+                const auto button = [&](int x, int width, std::string_view label, Command action) {
+                    controls.button(fb, font, {x, 452, width, 26}, label, action);
+                };
+                if (!people_of(shop).empty())
+                    button(6, 94, "T Talk", {Action::Key, 't'});
+                button(532, 102, "B Leave", {Action::Close});
+                if (!shop_stock.empty() || shop.type == "Weapon Shop" ||
+                    shop.type == "Armor Shop" || shop.type == "Magic Shop" ||
+                    shop.type == "General Store" || shop.type.ends_with("Guild")) {
+                    button(104, 94, "I Pack", {Action::Key, 'i'});
+                    button(202, 108, "F Repair", {Action::Key, 'f'});
+                    button(314, 110, "Y Identify", {Action::Key, 'y'});
+                    if (!shop_stock.empty())
+                        button(428, 100, "Buy", {Action::Confirm});
+                    if (shop.type.ends_with("Guild"))
+                        controls.button(fb, font, {480, 360, 144, 30}, "J Join guild",
+                                        {Action::Key, 'j'});
+                } else if (game::is_temple(shop)) {
+                    button(104, 134, "5 Donate", {Action::Key, '5'});
+                } else if (!entrance_map_of(shop).empty()) {
+                    button(104, 158, "Enter dungeon", {Action::Confirm});
+                } else if (shop.type == "Town Hall" || shop.type == "City Council") {
+                    button(104, 186,
+                           live.council_event(shop.id) ? "Visit the Oracle" : "Claim bounty",
+                           {Action::Confirm});
+                }
             }
         }
         if (shown_pack >= 0) {
+            controls.reset(Panel::Pack);
             const auto who = static_cast<std::size_t>(shown_pack);
             int sale_offer = -1;
             if (open_shop >= 0) {
@@ -5726,8 +6186,8 @@ int run(int argc, char** argv) {
                     }
                 }
             }
-            draw_pack(scene, font, cache, party[who], packs[who], item_stats, standard_bonuses,
-                      special_bonuses, pack_cursor_x, pack_cursor_y, sale_offer);
+            draw_pack(controls, shown_pack, scene, font, cache, party[who], packs[who], item_stats,
+                      standard_bonuses, special_bonuses, pack_cursor_x, pack_cursor_y, sale_offer);
         }
         // A thing behind a wall is not being looked at, whatever the aim says.
         auto visible = [&](const render::Vec3& at) {
@@ -5741,10 +6201,7 @@ int run(int argc, char** argv) {
         // A face with a script on it names itself, which the inspect panel
         // shows the same way it names a monster. An establishment's door
         // names the establishment, from the design table's own row.
-        const bool showing_world = startup.world_active() && shown_member < 0 && shown_pack < 0 &&
-                                   open_shop < 0 && !show_journal && book_member < 0 && !show_map &&
-                                   !rest_screen && !show_directory && !show_victory &&
-                                   overland.empty() && !script_message.active();
+        const bool showing_world = panel() == Panel::World;
         if (showing_world && aimed.found() && !aimed_decoration) {
             std::string named;
             if (const std::uint32_t row = session.script.building_of(aimed.event_id); row != 0) {
@@ -5769,7 +6226,7 @@ int run(int argc, char** argv) {
         if (showing_world)
             draw_panel(scene, font,
                        game::inspect(session, monster_stats, item_stats, spell_stats,
-                                     camera.position, camera.forward(), visible));
+                                     camera.position, camera.forward(), visible, &battle));
 
         // Wizard Eye's automap, "in the upper right corner ... while
         // outdoors": dots in a north-up window. The window's reach and the
@@ -5891,7 +6348,7 @@ int run(int argc, char** argv) {
             passerby.npc_id = 100000 + street_talk;
             passerby.profession = "Peasant";
             passerby.personality = "Peasant";
-            draw_conversation(scene, font, cache, 0,
+            draw_conversation(controls, scene, font, cache, 0,
                               game::talk_to(passerby, dialogue, personalities, trade_talk, clock,
                                             interface_words, party[0].name,
                                             game::face_is_female(party[0].face),
@@ -5923,9 +6380,12 @@ int run(int argc, char** argv) {
                          script_state.awards, autonote_texts, script_state.autonotes,
                          script_state.resolved_quests, journal_page);
         }
+        if (panel() == Panel::Directory)
+            draw_directory(controls, scene, font, session, clock, trade_talk, shops_here,
+                           directory_page);
         if (startup.state() == game::StartupState::PartyCreation) {
-            draw_creation(scene, font, cache, creation_draft, create_slot, stat_descriptions,
-                          class_descriptions, creation_message);
+            draw_creation(controls, scene, font, cache, creation_draft, create_slot,
+                          stat_descriptions, class_descriptions, creation_message);
         }
 
         if (startup.media_active()) {
@@ -6008,11 +6468,56 @@ int run(int argc, char** argv) {
         }
 
         if (!script_item_state.pending.empty() && startup.world_active()) {
-            const int notice_y = shown_pack >= 0 ? 24 + font.height() + 1 : kHeight - 34;
+            const int notice_y = shown_pack >= 0 ? 410 : kHeight - 34;
             game::draw_text(scene.framebuffer(), font, 12, notice_y,
                             "Rewards waiting for pack space: " +
                                 std::to_string(script_item_state.pending.size()),
                             render::Color{255, 236, 170, 255}, render::Color{0, 0, 0, 255});
+        }
+        auto& fb = scene.framebuffer();
+        if (panel() == Panel::Question)
+            controls.button(fb, font, {12, 54, 128, 31}, "Submit", {Action::Confirm});
+        if (panel() == Panel::World && turn_based) {
+            controls.button(fb, font, {483, 454, 150, 25},
+                            party_recovery > 0 ? ".  Recover" : ".  Wait", {Action::Key, '.'});
+        }
+        if (panel() == Panel::World && cursor_free) {
+            controls.button(fb, font, {7, 453, 90, 25}, "I Pack", {Action::Key, 'i'});
+            controls.button(fb, font, {99, 453, 100, 25}, "B Spells", {Action::Key, 'b'});
+            controls.button(fb, font, {201, 453, 104, 25}, "G Travel", {Action::Key, 'g'});
+            controls.button(fb, font, {307, 453, 76, 25}, "T Talk", {Action::Key, 't'});
+            controls.button(fb, font, {385, 453, 94, 25}, "M Look", {Action::Key, 'm'});
+        }
+        if (panel() == Panel::Map || panel() == Panel::Calendar)
+            controls.button(fb, font, {490, 408, 128, 30}, "Close", {Action::Close});
+        if (panel() == Panel::Journal) {
+            controls.button(fb, font, {246, 450, 102, 26}, "< Prev", {Action::Previous});
+            controls.button(fb, font, {352, 450, 102, 26}, "Next >", {Action::Next});
+            controls.button(fb, font, {460, 450, 150, 26}, "J Close", {Action::Close});
+        }
+        if (panel() == Panel::Pack && open_shop >= 0)
+            controls.button(fb, font, {318, 432, 140, 32}, "Counter", {Action::Close});
+        if ((panel() == Panel::Pack || (panel() == Panel::Sheet && sheet_page == 2)) &&
+            !pick_up_message.empty() && frame_ms - pick_up_shown < 2300) {
+            const int y = shown_pack >= 0 ? 36 : 399;
+            game::draw_text(fb, font, 14, y, game::fit_text(font, pick_up_message, 435),
+                            {254, 216, 145, 255}, {0, 0, 0, 255});
+        }
+        if (panel() == Panel::Travel) {
+            for (int i = 0; i < 4 && std::cmp_less(i, overland.size()); ++i)
+                controls.add({120, 172 + i * 31, 405, 27}, {Action::Key, '1' + i});
+            controls.add({120, 307, 405, 40}, {Action::Close});
+        }
+        if (panel() == Panel::Portal || panel() == Panel::Beacon) {
+            const bool beacon = panel() == Panel::Beacon;
+            const int count = static_cast<int>(beacon ? beacons.size() : visited_towns.size());
+            const int line = font.height() + 2;
+            const int y = kHeight / 2 - (count + (beacon ? 2 : 0)) * line / 2;
+            const int rows = beacon ? std::min(count, 8) + (count < beacon_capacity ? 1 : 0)
+                                    : std::min(count, 9);
+            for (int i = 0; i < rows; ++i)
+                controls.add({226, y + i * line, 390, line}, {Action::Key, '1' + i});
+            controls.button(fb, font, {484, 408, 128, 30}, "Cancel", {Action::Close});
         }
         if (!overland.empty() || show_victory)
             draw_campaign_panel(scene.framebuffer(), font, overland, show_victory, clock.day() + 1);

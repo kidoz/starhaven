@@ -8,6 +8,7 @@
 #include "game/text.hpp"
 #include "game/training.hpp"
 #include "presentation/views.hpp"
+#include <utility>
 namespace starhaven::presentation {
 void draw_border(render::Framebuffer& framebuffer, int x, int y, int width, int height,
                  render::Color color) {
@@ -44,6 +45,26 @@ void fill_rect(render::Framebuffer& framebuffer, int x, int y, int width, int he
             pixels[offset + 3] = color.a;
         }
     }
+}
+
+void Controls::button(render::Framebuffer& fb, const image::Font& font, render::Viewport bounds,
+                      std::string_view label, Command command, bool selected) {
+    const auto [x, y, w, h] = bounds;
+    const render::Color gold{244, 210, 137, 255};
+    fill_rect(fb, x, y, w, h,
+              selected ? render::Color{69, 55, 34, 255} : render::Color{25, 41, 57, 255});
+    draw_border(fb, x, y, w, h, selected ? gold : render::Color{130, 113, 83, 255});
+    const auto text = game::fit_text(font, label, w - 6);
+    game::draw_text(fb, font, x + (w - font.text_width(text)) / 2, y + (h - font.height()) / 2,
+                    text, selected ? gold : render::Color{234, 226, 202, 255}, {0, 0, 0, 255});
+    add(bounds, command);
+}
+
+void Controls::members(render::Framebuffer& fb, const image::Font& font, int x, int y,
+                       int current) {
+    for (int i = 0; i < 4; ++i)
+        button(fb, font, {x + i * 36, y, 32, 25}, std::to_string(i + 1), {Action::Member, i},
+               current == i);
 }
 
 void draw_campaign_panel(render::Framebuffer& fb, const image::Font& font,
@@ -193,14 +214,29 @@ std::vector<starhaven::data::SpellSchool> schools_known(const game::Character& w
 // projectiles fly by. This install ships no Water icons and only Light's
 // emblem, so those spells stand as their names; the grid's spacing is the
 // engine's own. `observed` for the names, `inferred` for the layout.
-void draw_book(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const game::Character& who, const data::SpellStatsTable& spells, int school_index,
-               int pick, int readied_id, int school_points) {
-    blit(scene.framebuffer(), cache.icon("Book"), 8, 8);
+void draw_book(Controls& controls, int member, render::SceneRenderer& scene,
+               const image::Font& font, assets::AssetCache& cache, const game::Character& who,
+               const data::SpellStatsTable& spells, int school_index, int pick, int readied_id,
+               int school_points) {
+    auto& fb = scene.framebuffer();
+    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
+    fill_rect(fb, 8, 8, 460, 344, {219, 203, 177, 255});
+    blit(fb, cache.icon("Book"), 8, 8);
+    const render::Color ink{54, 32, 12, 255};
+    const render::Color paper{238, 224, 190, 255};
+    const render::Color gold{244, 210, 137, 255};
+    const render::Color shadow{0, 0, 0, 255};
+    game::draw_text(fb, font, 480, 22, game::fit_text(font, who.name, 150), gold, shadow);
+    game::draw_text(fb, font, 480, 46,
+                    std::to_string(who.spell_points) + " / " +
+                        std::to_string(who.max_spell_points) + " SP",
+                    paper, shadow);
+    controls.members(fb, font, 480, 80, member);
+    controls.button(fb, font, {478, 315, 152, 30}, "B   Close", {Action::Close});
     const auto schools = schools_known(who);
     if (schools.empty()) {
-        game::draw_text(scene.framebuffer(), font, 40, 40, who.name + " knows no spells",
-                        render::Color{60, 40, 20, 255}, render::Color{0, 0, 0, 0});
+        game::draw_text(fb, font, 42, 70, "No spells learned", ink, paper);
+        game::draw_text(fb, font, 22, 375, "Choose another party member above.", paper, shadow);
         return;
     }
     school_index = std::clamp(school_index, 0, static_cast<int>(schools.size()) - 1);
@@ -213,16 +249,17 @@ void draw_book(render::SceneRenderer& scene, const image::Font& font, assets::As
         const int number = static_cast<int>(schools[i]) + 1;
         const std::string tab =
             "TAB" + std::to_string(number) + (static_cast<int>(i) == school_index ? "B" : "A");
-        blit(scene.framebuffer(), cache.icon(tab), 8 + 460 - 42, 24 + static_cast<int>(i) * 38);
+        const int top = 13 + static_cast<int>(i) * 37;
+        blit(fb, cache.icon(tab), 426, top);
+        controls.add({426, top, 42, 37}, {Action::School, static_cast<int>(i)});
     }
 
     // The page: the school's emblem, then its spells in a grid.
     const auto prefix = std::string(kIconPrefix[static_cast<std::size_t>(school)]);
     blit(scene.framebuffer(), cache.icon(prefix + "000"), 30, 16);
-    game::draw_text(scene.framebuffer(), font, 166, 40,
-                    std::string(data::school_name(school)) + ", skill " +
-                        std::to_string(school_points),
-                    render::Color{70, 45, 20, 255}, render::Color{0, 0, 0, 0});
+    game::draw_text(fb, font, 166, 35, std::string(data::school_name(school)) + " Magic", ink,
+                    paper);
+    game::draw_text(fb, font, 166, 59, "Skill " + std::to_string(school_points), ink, paper);
 
     std::vector<const data::SpellStatsEntry*> page;
     for (const int id : who.known_spells) {
@@ -232,55 +269,39 @@ void draw_book(render::SceneRenderer& scene, const image::Font& font, assets::As
         }
     }
     pick = page.empty() ? 0 : std::clamp(pick, 0, static_cast<int>(page.size()) - 1);
-    auto pixels = scene.framebuffer().color();
-    const auto box = [&](int x0, int y0, int w, int h, render::Color c) {
-        for (int y = y0; y < y0 + h; ++y) {
-            for (int x = x0; x < x0 + w; ++x) {
-                if (y > y0 + 1 && y < y0 + h - 2 && x > x0 + 1 && x < x0 + w - 2) {
-                    continue;
-                }
-                const auto i =
-                    (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-                pixels[i] = c.r;
-                pixels[i + 1] = c.g;
-                pixels[i + 2] = c.b;
-            }
-        }
-    };
-    for (std::size_t i = 0; i < page.size(); ++i) {
-        const int col = static_cast<int>(i) % 4;
-        const int row = static_cast<int>(i) / 4;
-        const int x = 32 + col * 106;
-        const int y = 104 + row * 68;
+    for (std::size_t i = 0; i < page.size() && i < 12; ++i) {
+        const int x = 28 + static_cast<int>(i % 4) * 97;
+        const int y = 104 + static_cast<int>(i / 4) * 74;
         const auto& icon = cache.icon(prefix + (page[i]->number < 10 ? "00" : "0") +
                                       std::to_string(page[i]->number));
-        if (!icon.empty()) {
-            blit(scene.framebuffer(), icon, x, y);
-        } else {
-            game::draw_text(scene.framebuffer(), font, x + 4, y + 18,
-                            data::cp1252_to_utf8(page[i]->short_name),
-                            render::Color{70, 45, 20, 255}, render::Color{0, 0, 0, 0});
-        }
-        game::draw_text(scene.framebuffer(), font, x, y + 54,
-                        data::cp1252_to_utf8(page[i]->short_name), render::Color{80, 55, 25, 255},
-                        render::Color{0, 0, 0, 0});
-        if (static_cast<int>(i) == pick) {
-            box(x - 3, y - 3, 100, 60, render::Color{170, 120, 30, 255});
-        }
-        if (page[i]->id == readied_id) {
-            box(x - 6, y - 6, 106, 66, render::Color{60, 90, 160, 255});
-        }
+        blit(fb, icon, x + (94 - icon.width()) / 2, y);
+        const auto label = game::fit_text(font, data::cp1252_to_utf8(page[i]->short_name), 92);
+        game::draw_text(fb, font, x + (94 - font.text_width(label)) / 2, y + 52, label, ink, paper);
+        if (page[i]->id == readied_id)
+            draw_border(fb, x - 2, y - 2, 98, 74, {49, 91, 129, 255});
+        if (std::cmp_equal(i, pick))
+            draw_border(fb, x, y, 94, 70, {151, 94, 26, 255});
+        controls.add({x, y, 94, 70}, {Action::Spell, static_cast<int>(i)});
     }
-    if (!page.empty()) {
-        const auto* chosen = page[static_cast<std::size_t>(pick)];
-        const int rank = game::rank_of(school_points);
-        const int cost = rank >= 2   ? chosen->cost_master
-                         : rank == 1 ? chosen->cost_expert
-                                     : chosen->cost_normal;
-        game::draw_text(scene.framebuffer(), font, 34, 326,
-                        data::cp1252_to_utf8(chosen->name) + "  (" + std::to_string(cost) +
-                            " sp)  Enter readies, B closes, 1-4 turn to a packmate",
-                        render::Color{70, 45, 20, 255}, render::Color{0, 0, 0, 0});
+    if (page.empty())
+        return;
+    const auto& chosen = *page[static_cast<std::size_t>(pick)];
+    const int rank = game::rank_of(school_points);
+    const std::array costs{chosen.cost_normal, chosen.cost_expert, chosen.cost_master};
+    const int cost = costs[static_cast<std::size_t>(std::clamp(rank, 0, 2))];
+    game::draw_text(fb, font, 480, 134, "Cost  " + std::to_string(cost) + " SP",
+                    cost > who.spell_points ? render::Color{245, 143, 108, 255} : paper, shadow);
+    controls.button(fb, font, {478, 270, 152, 32},
+                    chosen.id == readied_id ? "Readied" : "Enter   Ready", {Action::Confirm}, true);
+    controls.button(fb, font, {478, 210, 74, 28}, "< Prev", {Action::Previous});
+    controls.button(fb, font, {556, 210, 74, 28}, "Next >", {Action::Next});
+    game::draw_text(fb, font, 20, 362, game::fit_text(font, data::cp1252_to_utf8(chosen.name), 596),
+                    gold, shadow);
+    int top = 387;
+    for (const auto& row : game::wrap_text(font, data::cp1252_to_utf8(chosen.description), 596,
+                                           82 / (font.height() + 2))) {
+        game::draw_text(fb, font, 20, top, row, paper, shadow);
+        top += font.height() + 2;
     }
 }
 
@@ -495,22 +516,23 @@ void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
 
     game::draw_text(scene.framebuffer(), font, 26, 26, "Quick reference", white, shadow);
     for (std::size_t i = 0; i < party.size(); ++i) {
-        game::draw_text(scene.framebuffer(), font, 8 + kColumns[i], 52, party[i].name, white,
-                        shadow);
+        game::draw_text(scene.framebuffer(), font, 8 + kColumns[i], 52,
+                        game::fit_text(font, party[i].name, 81), white, shadow);
     }
     int y = 72;
     const auto row = [&](const std::string& label, auto value) {
-        game::draw_text(scene.framebuffer(), font, 26, y, label, dim, shadow);
+        game::draw_text(scene.framebuffer(), font, 28, y, game::fit_text(font, label, 58), dim,
+                        shadow);
         for (std::size_t i = 0; i < party.size(); ++i) {
-            game::draw_text(scene.framebuffer(), font, 8 + kColumns[i], y, value(party[i]), white,
-                            shadow);
+            game::draw_text(scene.framebuffer(), font, 8 + kColumns[i], y,
+                            game::fit_text(font, value(party[i]), 81), white, shadow);
         }
         y += line;
     };
     row("Class", [](const game::Character& who) { return who.class_name; });
     row("Level", [](const game::Character& who) { return std::to_string(who.level); });
     for (std::size_t a = 0; a < game::kAttributeCount; ++a) {
-        row(std::string(game::stat_label(stats, a)).substr(0, 8), [a](const game::Character& who) {
+        row(std::string(game::stat_label(stats, a)), [a](const game::Character& who) {
             return std::to_string(who.attribute(static_cast<game::Attribute>(a)));
         });
     }
@@ -528,56 +550,53 @@ void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
                     dim, shadow);
 }
 
-// The options the engine actually has to offer, on the game's own panel.
-void draw_options(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
+// The installation's Options bitmap has menu labels baked in. Keep
+// settings and their controls on a clear background.
+void draw_options(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                   int scale, bool fullscreen, bool turn_based, bool always_run, bool loud_music) {
     if (font.glyph_count() == 0) {
         return;
     }
-    auto pixels = scene.framebuffer().color();
-    for (int y = 0; y < kHeight; ++y) {
-        for (int x = 0; x < kWidth; ++x) {
-            const auto i = (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-            pixels[i] = static_cast<std::uint8_t>(pixels[i] / 5);
-            pixels[i + 1] = static_cast<std::uint8_t>(pixels[i + 1] / 5);
-            pixels[i + 2] = static_cast<std::uint8_t>(pixels[i + 2] / 5);
-        }
-    }
-    blit(scene.framebuffer(), cache.icon("Options"), 8, 8);
+    auto& fb = scene.framebuffer();
+    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
+    draw_border(fb, 6, 6, kWidth - 12, kHeight - 12, {198, 165, 103, 255});
+    draw_border(fb, 10, 10, kWidth - 20, kHeight - 20, {107, 94, 73, 255});
     const render::Color white{235, 230, 205, 255};
     const render::Color dim{190, 185, 165, 255};
     const render::Color shadow{0, 0, 0, 255};
-    const int line = font.height() + 4;
-    int y = 40;
-    game::draw_text(scene.framebuffer(), font, 34, y, "Options", white, shadow);
-    y += line * 2;
-    const auto say = [&](const std::string& text, bool on) {
-        game::draw_text(scene.framebuffer(), font, 34, y, text + (on ? "  on" : "  off"), white,
-                        shadow);
-        y += line;
+    const render::Color gold{238, 199, 110, 255};
+    const auto label = [&](int y, const std::string& text, render::Color color) {
+        game::draw_text(fb, font, 34, y, text, color, shadow);
     };
-    game::draw_text(scene.framebuffer(), font, 34, y,
-                    "Window scale  " + std::to_string(scale) + "x   (--scale N)", white, shadow);
-    y += line;
-    say("Fullscreen    (F11)", fullscreen);
-    say("Turn-based    (Enter)", turn_based);
-    y += line;
-    game::draw_text(scene.framebuffer(), font, 34, y, "From the install's own MM6.ini:", dim,
-                    shadow);
-    y += line;
-    say("  AlwaysRun", always_run);
-    say("  LoudMusic", loud_music);
-    game::draw_text(scene.framebuffer(), font, 34, 320, "any key closes", dim, shadow);
+    const auto setting = [&](int y, const std::string& name, bool on) {
+        label(y, name, white);
+        game::draw_text(fb, font, 350, y, on ? "On" : "Off", white, shadow);
+    };
+    label(22, "Display", gold);
+    label(55, "Window scale", white);
+    game::draw_text(fb, font, 350, 55, std::to_string(scale) + "x", white, shadow);
+    setting(97, "Fullscreen  (F11)", fullscreen);
+    label(156, "Game settings", gold);
+    setting(191, "Turn-based combat  (Enter in world)", turn_based);
+    label(249, "From MM6.ini", gold);
+    setting(284, "AlwaysRun", always_run);
+    setting(318, "LoudMusic", loud_music);
+    label(427, "Esc to close", dim);
+
+    if (!fullscreen) {
+        controls.button(fb, font, {482, 48, 68, 31}, "- 1x", {Action::Scale, -1});
+        controls.button(fb, font, {554, 48, 68, 31}, "+ 1x", {Action::Scale, 1});
+    }
+    controls.button(fb, font, {482, 90, 140, 31}, "Fullscreen", {Action::Fullscreen}, fullscreen);
+    controls.button(fb, font, {482, 420, 140, 31}, "Close", {Action::Close});
 }
 
-// The character sheet, on the game's own four pages: fr_stats, fr_skill,
-// fr_inven and fr_award each frame what their name says, and the arrows
-// turn between them. The fields keep the design tables' own names.
-void draw_sheet(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                const game::Character& who, const data::DescriptionTable& stats,
-                const data::DescriptionTable& classes, std::int64_t minute,
-                const data::JournalTable& awards, const std::set<int>& earned, int page,
-                const data::ItemStatsTable& items) {
+// Leave the right-hand 173 pixels clear for the equipment portrait.
+void draw_sheet(Controls& controls, int member, render::SceneRenderer& scene,
+                const image::Font& font, assets::AssetCache& cache, const game::Character& who,
+                const data::DescriptionTable& stats, const data::DescriptionTable& classes,
+                std::int64_t minute, const data::JournalTable& awards, const std::set<int>& earned,
+                int page, const data::ItemStatsTable& items) {
     if (font.glyph_count() == 0) {
         return;
     }
@@ -600,8 +619,12 @@ void draw_sheet(render::SceneRenderer& scene, const image::Font& font, assets::A
     game::draw_text(scene.framebuffer(), font, 100, 30, who.name, white, shadow);
     game::draw_text(scene.framebuffer(), font, 100, 30 + line,
                     who.class_name + ", level " + std::to_string(who.level), dim, shadow);
-    game::draw_text(fb, font, 320, 30, kTitles[static_cast<std::size_t>(page)], gold, shadow);
-    game::draw_text(fb, font, 320, 30 + line, "Left / Right    Change page", dim, shadow);
+    controls.members(fb, font, 310, 19, member);
+    for (int i = 0; i < 4; ++i)
+        controls.button(fb, font, {98 + 90 * i, 77, 87, 27}, kTitles[static_cast<std::size_t>(i)],
+                        {Action::Page, i}, page == i);
+    controls.button(fb, font, {310, 47, 68, 25}, "I Pack", {Action::Key, 'i'});
+    controls.button(fb, font, {382, 47, 68, 25}, "Close", {Action::Close});
 
     if (page == 0) {
         // The seven attributes, named and ordered by stats.txt itself.
@@ -694,6 +717,8 @@ void draw_sheet(render::SceneRenderer& scene, const image::Font& font, assets::A
             game::draw_text(scene.framebuffer(), font, 24, y, game::fit_text(font, label, 592),
                             who.skill_points >= game::raise_cost(points) ? white : dim, shadow);
             y += line;
+            if (numbered <= 9)
+                controls.add({22, y - line, 588, line}, {Action::Key, '0' + numbered});
             ++numbered;
             if (y > kHeight - line * 2) {
                 break;
@@ -710,14 +735,16 @@ void draw_sheet(render::SceneRenderer& scene, const image::Font& font, assets::A
                 continue;
             const auto name =
                 data::cp1252_to_utf8(row->name) + (who.equipped_broken[i] ? " (broken)" : "");
+            controls.add({22, y, 432, line}, {Action::Remove, static_cast<int>(i)});
             game::draw_text(fb, font, 24, y, game::slot_name(static_cast<game::Slot>(i)), gold,
                             shadow);
-            game::draw_text(fb, font, 164, y, game::fit_text(font, name, 284), white, shadow);
+            game::draw_text(fb, font, 164, y, game::fit_text(font, name, 275), white, shadow);
             y += line;
         }
         if (y == 126)
             game::draw_text(fb, font, 24, y, "Nothing equipped", dim, shadow);
-        game::draw_text(fb, font, 24, 438, "I    Open pack", gold, shadow);
+        game::draw_text(fb, font, 24, 438, "Click a worn item to return it to the pack", gold,
+                        shadow);
     } else {
         // The honors the quests set, worded by Awards.txt itself — all of
         // them, on their own page.
@@ -777,8 +804,8 @@ void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
 // The seats sit at x 17, 176, 334 and 493, measured from the art. The
 // twelve portraits, the six base classes and the names are the game's
 // own; the rolled numbers are this engine's.
-void draw_creation(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const std::array<game::Character, 4>& party, int slot,
+void draw_creation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const std::array<game::Character, 4>& party, int slot,
                    const data::DescriptionTable& stats, const data::DescriptionTable& classes,
                    std::string_view message) {
     if (font.glyph_count() == 0) {
@@ -833,15 +860,25 @@ void draw_creation(render::SceneRenderer& scene, const image::Font& font, assets
             y += line;
         }
     }
-    const auto hint = game::fit_text(
-        font,
-        message.empty() ? "1-4 Select   C Class   F Face   N Name   R Reroll   Enter Begin"
-                        : message,
-        600);
-    const int width = font.text_width(hint);
-    fill_rect(scene.framebuffer(), (kWidth - width) / 2 - 8, 2, width + 16, 20, {19, 30, 46, 255});
-    game::draw_text(scene.framebuffer(), font, (kWidth - width) / 2, 3, hint,
-                    message.empty() ? mark : render::Color{240, 165, 125, 255}, shadow);
+    auto& fb = scene.framebuffer();
+    for (int i = 0; i < 4; ++i) {
+        const int x = kSeats[static_cast<std::size_t>(i)];
+        controls.add({x - 8, 25, 148, 362}, {Action::Member, i});
+        controls.add({x + 68, 30, 31, 20}, {Action::PreviousFace, i});
+        controls.add({x + 100, 30, 32, 20}, {Action::Face, i});
+        if (i == slot)
+            draw_border(fb, x - 8, 25, 148, 362, mark);
+    }
+    controls.button(fb, font, {74, 1, 80, 22}, "C Class", {Action::Key, 'c'});
+    controls.button(fb, font, {157, 1, 80, 22}, "F Face", {Action::Key, 'f'});
+    controls.button(fb, font, {240, 1, 84, 22}, "N Name", {Action::Key, 'n'});
+    controls.button(fb, font, {327, 1, 98, 22}, "R Reroll", {Action::Key, 'r'});
+    controls.button(fb, font, {428, 1, 124, 22}, "Enter Begin", {Action::Confirm});
+    controls.add({482, 429, 121, 43}, {Action::Confirm});
+    if (!message.empty()) {
+        fill_rect(fb, 8, 356, 624, 26, {19, 30, 46, 255});
+        game::draw_text(fb, font, 14, 360, game::fit_text(font, message, 610), mark, shadow);
+    }
 }
 
 void draw_save_selection(render::SceneRenderer& scene, const image::Font& font,
@@ -1165,8 +1202,9 @@ void draw_doll(render::SceneRenderer& scene, assets::AssetCache& cache,
     }
 }
 
-void draw_pack(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const game::Character& who, const game::Pack& pack,  // NOLINT
+void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
+               const image::Font& font, assets::AssetCache& cache, const game::Character& who,
+               const game::Pack& pack,  // NOLINT
                const data::ItemStatsTable& items, const data::StandardBonusTable& standard,
                const data::SpecialBonusTable& special, int cursor_x, int cursor_y, int sale_offer) {
     if (font.glyph_count() == 0) {
@@ -1184,14 +1222,30 @@ void draw_pack(render::SceneRenderer& scene, const image::Font& font, assets::As
     static_assert(kLeft + kGridWidth < 467);
     fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
     game::draw_text(fb, font, 16, 14, who.name + "'s pack", gold, shadow);
-    game::draw_text(fb, font, 350, 14,
+    game::draw_text(fb, font, 190, 14,
                     std::to_string(pack.size()) + (pack.size() == 1 ? " item" : " items"), dim,
                     shadow);
     fill_rect(fb, kLeft, kTop, kGridWidth, kGridHeight, {12, 21, 32, 255});
-    for (int y = 0; y <= kGridHeight; y += game::kCellSize)
-        fill_rect(fb, kLeft, kTop + y, kGridWidth + 1, 1, rule);
-    for (int x = 0; x <= kGridWidth; x += game::kCellSize)
-        fill_rect(fb, kLeft + x, kTop, 1, kGridHeight + 1, rule);
+    const auto& grid = cache.icon("fr_inven");
+    if (!grid.empty()) {
+        blit(fb, grid, kLeft, kTop);
+    } else {
+        for (int y = 0; y <= kGridHeight; y += game::kCellSize)
+            fill_rect(fb, kLeft, kTop + y, kGridWidth + 1, 1, rule);
+        for (int x = 0; x <= kGridWidth; x += game::kCellSize)
+            fill_rect(fb, kLeft + x, kTop, 1, kGridHeight + 1, rule);
+    }
+    controls.members(fb, font, 310, 10, member);
+    for (int y = 0; y < game::kPackHeight; ++y)
+        for (int x = 0; x < game::kPackWidth; ++x)
+            controls.add(
+                {
+                    kLeft + x * game::kCellSize,
+                    kTop + y * game::kCellSize,
+                    game::kCellSize,
+                    game::kCellSize,
+                },
+                {Action::Cell, y * game::kPackWidth + x});
 
     for (const auto& carried : pack.items()) {
         const auto* row = items.at(static_cast<std::size_t>(carried.item_id));
@@ -1212,6 +1266,9 @@ void draw_pack(render::SceneRenderer& scene, const image::Font& font, assets::As
         const auto* row =
             under != nullptr ? items.at(static_cast<std::size_t>(under->item_id)) : nullptr;
         if (row != nullptr) {
+            draw_border(fb, kLeft + under->x * game::kCellSize, kTop + under->y * game::kCellSize,
+                        under->width * game::kCellSize + 1, under->height * game::kCellSize + 1,
+                        gold);
             const bool known = under->identified || row->unidentified_name.empty();
             const auto label =
                 known ? data::cp1252_to_utf8(game::enchanted_name(
@@ -1223,7 +1280,10 @@ void draw_pack(render::SceneRenderer& scene, const image::Font& font, assets::As
                 const auto price = sale_offer >= 0
                                        ? "S    Sell for " + std::to_string(sale_offer) + " gold"
                                        : "Value    " + std::to_string(row->value) + " gold";
-                game::draw_text(fb, font, 16, 384, price, dim, shadow);
+                if (sale_offer >= 0)
+                    controls.button(fb, font, {12, 382, 306, 26}, price, {Action::Key, 's'});
+                else
+                    game::draw_text(fb, font, 16, 384, price, dim, shadow);
             }
         } else {
             game::draw_text(fb, font, 16, 361, "Empty slot", dim, shadow);
@@ -1231,9 +1291,12 @@ void draw_pack(render::SceneRenderer& scene, const image::Font& font, assets::As
     }
     draw_doll(scene, cache, items, who);
     fill_rect(fb, 12, 415, 444, 1, rule);
-    game::draw_text(fb, font, 16, 425, "Arrows    Select      E    Equip      U    Drink", dim,
-                    shadow);
-    game::draw_text(fb, font, 16, 448, "M    Mix      I    Close pack", dim, shadow);
+    controls.button(fb, font, {12, 432, 106, 32}, "E Equip", {Action::Key, 'e'});
+    controls.button(fb, font, {122, 432, 94, 32}, "U Use", {Action::Key, 'u'});
+    controls.button(fb, font, {220, 432, 94, 32}, "M Mix", {Action::Key, 'm'});
+    controls.button(fb, font, {318, 432, 140, 32}, "Equipment", {Action::Page, 2});
+    controls.button(fb, font, {474, 432, 150, 32}, "I Close", {Action::Close});
+    controls.add({467, 0, 173, 353}, {Action::Page, 2});
 }
 // The game's own interface font. A missing font is not fatal: the world still
 // renders, without the overlay.
@@ -1354,61 +1417,59 @@ void draw_panel(render::SceneRenderer& scene, const image::Font& font,
 // A directory of the establishments the design table places on this map,
 // drawn down the left edge. They have no position in the world, so a list is
 // the honest way to show them.
-void draw_directory(render::SceneRenderer& scene, const image::Font& font,
+void draw_directory(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                     const world::MapSession& session, const game::GameClock& clock,
-                    const data::ProfessionTextTable& trade_talk) {
-    if (session.buildings.empty() || font.glyph_count() == 0) {
+                    const data::ProfessionTextTable& trade_talk,
+                    const std::vector<const data::BuildingStatsEntry*>& shops, int page) {
+    if (font.glyph_count() == 0) {
         return;
     }
-    const int line_height = font.height() + 1;
-    const int rows =
-        std::min<int>(static_cast<int>(session.buildings.size()), (kHeight - 60) / line_height);
-
-    auto pixels = scene.framebuffer().color();
-    const int box_h = rows * line_height + 12;
-    for (int y = 30; y < 30 + box_h && y < kHeight; ++y) {
-        for (int x = 0; x < kWidth / 2; ++x) {
-            const auto i = (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-            pixels[i] = static_cast<std::uint8_t>(pixels[i] / 4);
-            pixels[i + 1] = static_cast<std::uint8_t>(pixels[i + 1] / 4);
-            pixels[i + 2] = static_cast<std::uint8_t>(pixels[i + 2] / 4);
-        }
-    }
-
-    int y = 36;
-    for (int i = 0; i < rows; ++i) {
-        const auto& b = session.buildings[static_cast<std::size_t>(i)];
-        // Open or shut, against the hours 2DEvents.txt gives this one.
-        std::string line = b.name + "  (" + b.type + ", " + std::to_string(b.opens) + "-" +
-                           std::to_string(b.closes) +
-                           (clock.open(b.opens, b.closes) ? ", open)" : ", shut)");
-        if (!b.occupants.empty()) {
-            line += "  \x97 " + b.occupants.front();
-            if (b.occupants.size() > 1) {
-                line += " +" + std::to_string(b.occupants.size() - 1);
-            }
-            // What that trade has to say on today's day of the week.
-            const int profession =
-                b.occupant_professions.empty() ? 0 : b.occupant_professions.front();
-            if (const auto* said = trade_talk.at(profession); said != nullptr) {
-                const std::size_t day = static_cast<std::size_t>(clock.day() % 7);
-                if (!said->days[day].topic.empty()) {
-                    line += "  on " + std::string(clock.weekday()) + ": " +
-                            data::cp1252_to_utf8(said->days[day].topic);
+    auto& fb = scene.framebuffer();
+    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
+    const render::Color gold{244, 210, 137, 255};
+    const render::Color shadow{0, 0, 0, 255};
+    const int pages = std::max(1, (static_cast<int>(shops.size()) + 8) / 9);
+    game::draw_text(fb, font, 18, 12,
+                    "Establishments    " + std::to_string(page + 1) + " / " + std::to_string(pages),
+                    gold, shadow);
+    for (int row = 0; row < 9; ++row) {
+        const auto i = static_cast<std::size_t>(page) * 9 + static_cast<std::size_t>(row);
+        if (i >= shops.size())
+            break;
+        const auto& shop = *shops[i];
+        const int y = 42 + row * 43;
+        const auto room =
+            std::ranges::find(session.buildings, shop.id, &world::SessionBuilding::building_id);
+        const auto label =
+            std::to_string(row + 1) + "   " + data::cp1252_to_utf8(shop.name) + "    " + shop.type;
+        game::draw_text(fb, font, 18, y, game::fit_text(font, label, 425), gold, shadow);
+        game::draw_text(fb, font, 450, y,
+                        std::to_string(shop.opens) + "-" + std::to_string(shop.closes) +
+                            (clock.open(shop.opens, shop.closes) ? "  Open" : "  Closed"),
+                        gold, shadow);
+        std::string info = data::cp1252_to_utf8(shop.proprietor);
+        if (room != session.buildings.end() && !room->occupants.empty()) {
+            info = room->occupants.front();
+            if (room->occupants.size() > 1)
+                info += " +" + std::to_string(room->occupants.size() - 1);
+            if (!room->occupant_professions.empty()) {
+                if (const auto* text = trade_talk.at(room->occupant_professions.front())) {
+                    const auto& topic = text->days[static_cast<std::size_t>(clock.day() % 7)].topic;
+                    if (!topic.empty())
+                        info += "    " + data::cp1252_to_utf8(topic);
                 }
             }
         }
-        game::draw_text(scene.framebuffer(), font, 8, y, line, render::Color{220, 220, 220, 255},
-                        render::Color{0, 0, 0, 255});
-        y += line_height;
+        game::draw_text(fb, font, 46, y + 18, game::fit_text(font, info, 570), {190, 200, 215, 255},
+                        shadow);
+        fill_rect(fb, 18, y + 38, 605, 1, {77, 79, 79, 255});
+        controls.add({16, y, 610, 39}, {Action::Key, '1' + row});
     }
-    if (rows < static_cast<int>(session.buildings.size())) {
-        game::draw_text(
-            scene.framebuffer(), font, 8, y,
-            "... " + std::to_string(session.buildings.size() - static_cast<std::size_t>(rows)) +
-                " more",
-            render::Color{160, 160, 160, 255}, render::Color{0, 0, 0, 255});
-    }
+    if (page > 0)
+        controls.button(fb, font, {18, 440, 144, 29}, "< Previous", {Action::Directory, page - 1});
+    if (page + 1 < pages)
+        controls.button(fb, font, {170, 440, 144, 29}, "Next >", {Action::Directory, page + 1});
+    controls.button(fb, font, {470, 440, 150, 29}, "Tab Close", {Action::Close});
 }
 
 }  // namespace starhaven::presentation

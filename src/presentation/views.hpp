@@ -13,6 +13,7 @@
 #include "game/save_repository.hpp"
 #include "game/shop.hpp"
 #include "game/travel.hpp"
+#include "presentation/controls.hpp"
 #include "presentation/environment.hpp"
 #include <algorithm>
 #include <cmath>
@@ -58,9 +59,10 @@ void draw_campaign_panel(render::Framebuffer& fb, const image::Font& font,
                          std::int64_t day);
 void draw_frame(render::SceneRenderer& scene, assets::AssetCache& cache);
 std::vector<starhaven::data::SpellSchool> schools_known(const game::Character& who);
-void draw_book(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const game::Character& who, const data::SpellStatsTable& spells, int school_index,
-               int pick, int readied_id, int school_points);
+void draw_book(Controls& controls, int member, render::SceneRenderer& scene,
+               const image::Font& font, assets::AssetCache& cache, const game::Character& who,
+               const data::SpellStatsTable& spells, int school_index, int pick, int readied_id,
+               int school_points);
 void draw_map_page(render::SceneRenderer& scene, const world::MapSession& session,
                    const render::Vec3& party, const render::Vec3& forward,
                    std::array<render::Color, 256>& tile_colors, bool& colors_ready, int eye_rank,
@@ -68,18 +70,18 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
 void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
                           assets::AssetCache& cache, const std::array<game::Character, 4>& party,
                           const data::DescriptionTable& stats, int gold, int food);
-void draw_options(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
+void draw_options(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                   int scale, bool fullscreen, bool turn_based, bool always_run, bool loud_music);
-void draw_sheet(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                const game::Character& who, const data::DescriptionTable& stats,
-                const data::DescriptionTable& classes, std::int64_t minute,
-                const data::JournalTable& awards, const std::set<int>& earned, int page,
-                const data::ItemStatsTable& items);
+void draw_sheet(Controls& controls, int member, render::SceneRenderer& scene,
+                const image::Font& font, assets::AssetCache& cache, const game::Character& who,
+                const data::DescriptionTable& stats, const data::DescriptionTable& classes,
+                std::int64_t minute, const data::JournalTable& awards, const std::set<int>& earned,
+                int page, const data::ItemStatsTable& items);
 void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
                       const std::array<game::Character, 4>& party,
                       const std::array<bool, 4>& wincing);
-void draw_creation(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const std::array<game::Character, 4>& party, int slot,
+void draw_creation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const std::array<game::Character, 4>& party, int slot,
                    const data::DescriptionTable& stats, const data::DescriptionTable& classes,
                    std::string_view message);
 void draw_save_selection(render::SceneRenderer& scene, const image::Font& font,
@@ -94,8 +96,9 @@ void draw_journal(render::SceneRenderer& scene, const image::Font& font,
                   const std::set<int>& resolved_quests, int page);
 void draw_doll(render::SceneRenderer& scene, assets::AssetCache& cache,
                const data::ItemStatsTable& items, const game::Character& who);
-void draw_pack(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const game::Character& who, const game::Pack& pack,  // NOLINT
+void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
+               const image::Font& font, assets::AssetCache& cache, const game::Character& who,
+               const game::Pack& pack,  // NOLINT
                const data::ItemStatsTable& items, const data::StandardBonusTable& standard,
                const data::SpecialBonusTable& special, int cursor_x = -1, int cursor_y = -1,
                int sale_offer = -1);
@@ -103,31 +106,33 @@ image::Font load_font(const std::filesystem::path& data_dir, const char* name);
 void draw_labels(render::SceneRenderer& scene, const world::MapSession& session,
                  const image::Font& font, const render::Vec3& eye);
 void draw_panel(render::SceneRenderer& scene, const image::Font& font, const game::Inspected& what);
-void draw_directory(render::SceneRenderer& scene, const image::Font& font,
+void draw_directory(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                     const world::MapSession& session, const game::GameClock& clock,
-                    const data::ProfessionTextTable& trade_talk);
+                    const data::ProfessionTextTable& trade_talk,
+                    const std::vector<const data::BuildingStatsEntry*>& shops, int page);
 void dress_service(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
                    const data::BuildingStatsEntry& shop, bool dim = true);
-void draw_audience(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const data::BuildingStatsEntry& shop,
+void draw_audience(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
                    const std::vector<world::SessionNpc>& people);
-void draw_temple(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                 const data::BuildingStatsEntry& shop, const std::array<game::Character, 4>& party,
-                 int gold, const std::string& said);
-void draw_bank(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const data::BuildingStatsEntry& shop, int gold, int balance,
-               const std::string& said);
-void draw_training(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                   const data::BuildingStatsEntry& shop,
+void draw_temple(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                 assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
+                 const std::array<game::Character, 4>& party, int gold, const std::string& said);
+void draw_bank(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+               assets::AssetCache& cache, const data::BuildingStatsEntry& shop, int gold,
+               int balance, const std::string& said);
+void draw_training(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
                    const std::array<game::Character, 4>& party, int gold, const std::string& said);
-void draw_travel(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-                 const data::BuildingStatsEntry& shop, const std::vector<game::TravelRoute>& routes,
-                 int fare, const game::GameClock& clock, int gold, const std::string& said);
-void draw_shop(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
-               const data::BuildingStatsEntry& shop, const std::vector<game::StockItem>& stock,
-               const data::ItemStatsTable& items, const data::MerchantTextTable& words, int gold,
-               const std::string& said, int pick);
-void draw_conversation(render::SceneRenderer& scene, const image::Font& font,
+void draw_travel(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+                 assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
+                 const std::vector<game::TravelRoute>& routes, int fare,
+                 const game::GameClock& clock, int gold, const std::string& said);
+void draw_shop(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
+               assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
+               const std::vector<game::StockItem>& stock, const data::ItemStatsTable& items,
+               int gold, const std::string& said, int pick);
+void draw_conversation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                        assets::AssetCache& cache, int npc_id, const game::Conversation& talk,
                        const std::string& answer, const data::BuildingStatsEntry* shop = nullptr);
 template <typename BoundsFn>
