@@ -7,6 +7,7 @@
 // table gives how far and how fast each kind moves; see docs/formats/dsft.md
 // and docs/formats/text-tables.md.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -17,6 +18,7 @@
 #include "core/random.hpp"
 #include "core/render/math3d.hpp"
 #include "core/world/map_session.hpp"
+#include "game/spatial.hpp"
 
 namespace starhaven::game {
 
@@ -26,11 +28,11 @@ struct MonsterMotion {
     float roam = 0.0f;    // how far from where it started it will wander
     float notice = 0.0f;  // how near the party has to be for it to react
     bool flees = false;   // a Wimp runs the other way
+    bool ranged = false;
     bool flying = false;  // the Fly column: it keeps its height, not the floor's
     // The body, from the DMONLIST record where it states one: a dragon
     // takes up a dragon's worth of floor and a bat a bat's.
-    float radius = 48.0f;
-    float height = 160.0f;
+    ActorBody body;
 
     [[nodiscard]] bool still() const noexcept { return speed <= 0.0f; }
 };
@@ -59,6 +61,7 @@ inline constexpr float kSpeedScale = 1.0f;
     MonsterMotion out;
     out.speed = static_cast<float>(monster.speed) * kSpeedScale;
     out.flying = monster.flying;
+    out.ranged = monster.attacks[0].flies || monster.attacks[1].flies;
 
     if (monster.movement == "Short") {
         out.roam = kRoamShort;
@@ -117,33 +120,6 @@ struct SpriteView {
 // How long a monster keeps one heading before choosing another, in seconds.
 inline constexpr float kWanderInterval = 3.0f;
 
-// How near a monster and the party come to each other before one is pushed
-// back out: a monster's radius plus a body's. `inferred`
-inline constexpr float kPartySpacing = 96.0f;
-
-// Move `at` out of a circle of `radius` around `centre`, if it is inside.
-[[nodiscard]] inline render::Vec3 push_out_of(render::Vec3 at, const render::Vec3& centre,
-                                              float radius) noexcept {
-    const float dx = at.x - centre.x;
-    const float dz = at.z - centre.z;
-    const float squared = dx * dx + dz * dz;
-    if (squared >= radius * radius) {
-        return at;
-    }
-    // Dead centre has no direction to leave by; any one will do.
-    const float length = std::sqrt(squared);
-    const float nx = length > 0.001f ? dx / length : 1.0f;
-    const float nz = length > 0.001f ? dz / length : 0.0f;
-    at.x = centre.x + nx * radius;
-    at.z = centre.z + nz * radius;
-    return at;
-}
-
-// How wide a monster is, and how tall, for the purpose of not walking through
-// things. The monster table gives neither. `inferred`
-inline constexpr float kMonsterRadius = 48.0f;
-inline constexpr float kMonsterHeight = 160.0f;
-
 // How far apart two monsters keep. Less than twice the radius, because a crowd
 // that cannot overlap at all jams in a corridor. `inferred`
 inline constexpr float kMonsterSpacing = 72.0f;
@@ -185,15 +161,7 @@ public:
             if (actor.monster_id > 0 && id <= monsters.entries().size()) {
                 s.motion = motion_for(monsters.entries()[id - 1]);
             }
-            if (const auto* body = session.monsters.at(id - 1);
-                actor.monster_id > 0 && body != nullptr) {
-                if (body->radius > 0) {
-                    s.motion.radius = static_cast<float>(body->radius);
-                }
-                if (body->height > 0) {
-                    s.motion.height = static_cast<float>(body->height);
-                }
-            }
+            s.motion.body = actor_body(session, actor);
             states_.push_back(s);
         }
     }
@@ -231,6 +199,8 @@ private:
         float facing = 0.0f;
         float timer = 0.0f;
         bool moving = true;
+        float sight_timer = 0.0f;
+        bool sees_party = false;
         MonsterMotion motion;
     };
 
@@ -250,9 +220,11 @@ private:
                 continue;
             }
             auto& actor = session.actors[i];
-            // The party keeps a body's radius plus its old margin away.
-            actor.position = push_out(actor.position, party,
-                                      states_[i].motion.radius + (kPartySpacing - kMonsterRadius));
+            const auto body = states_[i].motion.body;
+            const float feet = party.y - kEyeHeight;
+            if (actor.position.y <= feet + kBodyHeight && actor.position.y + body.height >= feet)
+                actor.position = push_out_of(actor.position, party,
+                                             body.radius + kPartySpacing - kMonsterRadius);
             buckets_[key_of(actor.position)].push_back(i);
         }
 
@@ -270,9 +242,11 @@ private:
                             if (j <= i) {
                                 continue;
                             }
-                            session.actors[i].position =
-                                push_out(session.actors[i].position, session.actors[j].position,
-                                         kMonsterSpacing);
+                            auto& at = session.actors[i].position;
+                            const auto other = session.actors[j].position;
+                            if (at.y < other.y + states_[j].motion.body.height &&
+                                other.y < at.y + states_[i].motion.body.height)
+                                at = push_out_of(at, other, kMonsterSpacing);
                         }
                     }
                 }
@@ -288,11 +262,6 @@ private:
         return z * kBucketStride + x;
     }
 
-    static render::Vec3 push_out(render::Vec3 at, const render::Vec3& centre,
-                                 float radius) noexcept {
-        return push_out_of(at, centre, radius);
-    }
-
     static float distance_xz(const render::Vec3& a, const render::Vec3& b) noexcept {
         const float dx = a.x - b.x;
         const float dz = a.z - b.z;
@@ -306,18 +275,28 @@ private:
         }
         const float to_party = distance_xz(actor.position, party);
 
-        if (state.motion.notice > 0.0f && to_party < state.motion.notice) {
-            // Toward the party, or directly away from it.
+        const auto body = state.motion.body;
+        float distance = state.motion.speed * dt;
+        state.sight_timer -= dt;
+        if (to_party >= state.motion.notice) {
+            state.sees_party = false;
+            state.sight_timer = 0.0f;
+        } else if (state.sight_timer <= 0.0f) {
+            state.sees_party = clear_sight(session, party, actor.position, body.height);
+            state.sight_timer = 0.25f;
+        }
+        if (state.sees_party) {
             const float bearing =
                 std::atan2(party.z - actor.position.z, party.x - actor.position.x);
             constexpr float kPi = 3.14159265f;
             state.facing = state.motion.flees ? bearing + kPi : bearing;
-            state.moving = true;
-            // Close enough is close enough: a monster that keeps walking ends
-            // up standing inside the party.
-            if (!state.motion.flees && to_party < kStandOff) {
-                state.moving = false;
-            }
+            // Spend only the part of a turn needed to reach fighting distance.
+            // Shooters keep a lane open and cowards stop once safely away.
+            const float gap = state.motion.flees
+                                  ? 750.0f - to_party
+                                  : to_party - (state.motion.ranged ? kCloseRange : kStandOff);
+            distance = std::min(distance, gap);
+            state.moving = distance > 0;
         } else {
             state.timer -= dt;
             if (state.timer <= 0.0f) {
@@ -336,38 +315,38 @@ private:
         if (!state.moving) {
             return;
         }
-        const float distance = state.motion.speed * dt;
-        const render::Vec3 from = actor.position;
-        render::Vec3 to{from.x + std::cos(state.facing) * distance, from.y,
-                        from.z + std::sin(state.facing) * distance};
-
-        // Walls and buildings: the same swept cylinder the party uses, but
-        // only for monsters near enough to be seen doing it.
-        if (to_party < kWallTestRange) {
-            to = session.collision.slide(from, to, kMonsterRadius, kMonsterHeight);
-        }
-
-        // Trees, rocks and barrels: the map's own list of what stands near
-        // this tile, and each kind's own radius.
-        session.decorations_near(to.x, to.z, nearby_);
-        for (const std::size_t id : nearby_) {
-            const auto& decoration = session.decorations[id];
-            if (!decoration.blocks_movement()) {
-                continue;
+        const render::Vec3 direction{std::cos(state.facing), 0, std::sin(state.facing)};
+        // A whole turn can cover several body diameters. Resolve each piece
+        // independently so that a trunk cannot be skipped between endpoints.
+        const int pieces =
+            std::max(1, static_cast<int>(std::ceil(distance / std::min(32.0f, body.radius))));
+        const float stride = distance / static_cast<float>(pieces);
+        for (int i = 0; i < pieces; ++i) {
+            const auto from = actor.position;
+            auto to = from + direction * stride;
+            if (to_party < kWallTestRange) {
+                to = slide_scenery(session, from, to, body.radius, body.height);
+                // At a head-on contact the slide has no tangent. Pick one
+                // consistently until the direct approach opens up again.
+                if (state.sees_party && flat_squared(from, to) < 0.25f * stride * stride) {
+                    const auto side = render::Vec3{-direction.z, 0, direction.x};
+                    to = slide_scenery(session, from, from + side * stride, body.radius,
+                                       body.height);
+                }
+                to = session.collision.slide(from, to, body.radius, body.height);
+            } else {
+                session.decorations_near(to.x, to.z, nearby_);
+                for (const auto id : nearby_)
+                    to = slide_decoration(session, session.decorations[id], from, to, body.radius,
+                                          body.height);
             }
-            to = push_out(to, decoration.position,
-                          static_cast<float>(decoration.radius) + kMonsterRadius);
-        }
-
-        actor.position = to;
-        if (session.outdoor()) {
-            const float ground = session.terrain_height_at(actor.position.x, actor.position.z);
-            // The Fly column: a flier rides above the ground instead of
-            // on it, one body height up — the record's own number where it
-            // states one. `inferred` for the reading of height as the ride.
-            actor.position.y = state.motion.flying
-                                   ? std::max(actor.position.y, ground + state.motion.height)
-                                   : ground;
+            if (session.outdoor()) {
+                const float ground = session.terrain_height_at(to.x, to.z);
+                if (!state.motion.flying && ground > from.y + kStepHeight)
+                    break;
+                to.y = state.motion.flying ? std::max(from.y, ground + body.height) : ground;
+            }
+            actor.position = to;
         }
     }
 

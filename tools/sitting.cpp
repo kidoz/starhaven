@@ -6,7 +6,7 @@
 // renders frames without a fight. This runs the parts that decide what a
 // character *is*: it makes a party, opens a real map, sets the party in among
 // the actors it places, and steps the world loop for a stretch of game time
-// while everyone strikes what is nearest. Then it says what happened.
+// while the party strikes the nearest enemy. Then it says what happened.
 //
 // Deterministic: the party seed, the battle seed and the fixed timestep are
 // all arguments, and no clock but the game's own is read. The same command
@@ -103,30 +103,33 @@ void print_usage(const char* argv0) {
     return it == who.skills.end() ? 0 : game::skill_points(it->second);
 }
 
-// The nearest living actor within `reach`, or none. The reach matters: the
+// The nearest living enemy within `reach`, or none. The reach matters: the
 // game gives the party the same 400 units the monsters' own melee uses, and
 // an earlier version of this harness let the party strike at any distance —
 // which made it look as though the monsters never fought back, when in fact
 // the party was simply hitting things that could not reach it.
-std::size_t nearest_alive(const world::MapSession& session, const game::Battle& battle,
-                          const render::Vec3& eye, float reach = 0.0F) {
+std::size_t nearest_hostile(const world::MapSession& session, const game::Battle& battle,
+                            const data::MonsterStatsTable& monsters, const render::Vec3& eye,
+                            float reach = 0.0F) {
     std::size_t best = game::kNoActor;
     float closest = 0.0F;
     for (std::size_t i = 0; i < session.actors.size(); ++i) {
         if (!battle.alive(i)) {
             continue;
         }
-        const render::Vec3 d{session.actors[i].position.x - eye.x,
-                             session.actors[i].position.y - eye.y,
-                             session.actors[i].position.z - eye.z};
-        const float range = d.x * d.x + d.y * d.y + d.z * d.z;
-        if (reach > 0.0F && range > reach * reach) {
+        const auto& actor = session.actors[i];
+        const auto id = static_cast<std::size_t>(actor.monster_id);
+        if (id == 0 || id > monsters.entries().size() || monsters.entries()[id - 1].hostility <= 0)
             continue;
-        }
-        if (best == game::kNoActor || range < closest) {
-            best = i;
-            closest = range;
-        }
+        const float height = game::actor_body(session, actor).height;
+        const float range = game::body_range_squared(eye, actor.position, height);
+        if (best != game::kNoActor && range >= closest)
+            continue;
+        if (reach > 0.0F &&
+            (range > reach * reach || !game::clear_sight(session, eye, actor.position, height)))
+            continue;
+        best = i;
+        closest = range;
     }
     return best;
 }
@@ -487,6 +490,9 @@ int main(int argc, char** argv) {
         }
         game::Battle battle;
         battle.reset(session, monsters, seed);
+        game::Mob mob;
+        mob.reset(session, monsters, seed);
+        std::vector<render::Vec3> previous;
         actors_at_start += session.actors.size();
         if (arm) {
             std::cout << "\nWhat they carry\n";
@@ -511,12 +517,17 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Stand where the actors are, so there is something in reach. The party
-        // walks to whatever is nearest and alive, which is what a player does and
-        // what keeps a fight going once the first knot is cleared.
+        // Start near the first enemy even in a town full of civilians.
+        // An eye on the floor would make every terrain sight check fail.
+        const auto eye_at = [](const world::SessionActor& actor) {
+            return actor.position + render::Vec3{0, game::kEyeHeight, 0};
+        };
         render::Vec3 eye{};
         if (!session.actors.empty()) {
-            eye = session.actors.front().position;
+            eye = eye_at(session.actors.front());
+            if (const auto first = nearest_hostile(session, battle, monsters, eye);
+                first != game::kNoActor)
+                eye = eye_at(session.actors[first]);
         }
         if (maps.size() > 1) {
             std::cout << "\n"
@@ -526,17 +537,18 @@ int main(int argc, char** argv) {
 
         for (int step = 0; step < steps; ++step) {
             clock.advance_seconds(dt);
-            // Close on the nearest living thing, so the party is always in a
+            // Close on the nearest hostile actor, so the party is always in a
             // fight rather than standing over the last body.
             bool anyone_up = false;
             for (const auto& who : party) {
                 anyone_up = anyone_up || who.hit_points > 0;
             }
             // A party flat on its back does not walk anywhere.
-            if (const std::size_t near =
-                    advance && anyone_up ? nearest_alive(session, battle, eye) : game::kNoActor;
+            if (const std::size_t near = advance && anyone_up
+                                             ? nearest_hostile(session, battle, monsters, eye)
+                                             : game::kNoActor;
                 near != game::kNoActor) {
-                eye = session.actors[near].position;
+                eye = eye_at(session.actors[near]);
             }
             const std::array<int, 4> before{party[0].hit_points, party[1].hit_points,
                                             party[2].hit_points, party[3].hit_points};
@@ -546,7 +558,8 @@ int main(int argc, char** argv) {
                 if (party[who].hit_points <= 0 || recovery[who] > 0.0F) {
                     continue;
                 }
-                const std::size_t target = nearest_alive(session, battle, eye, game::kPartyReach);
+                const std::size_t target =
+                    nearest_hostile(session, battle, monsters, eye, game::kPartyReach);
                 if (target == game::kNoActor) {
                     continue;
                 }
@@ -687,55 +700,21 @@ int main(int argc, char** argv) {
                 recovery[who] = game::recovery_seconds(std::max(0, points));
             }
 
+            // The party still moves instantly between fights. Use the live
+            // simulation's order, collision and movement rules for enemies.
+            battle.recruit(session, monsters);
+            mob.recruit(session, monsters);
+            previous.clear();
+            for (const auto& actor : session.actors)
+                previous.push_back(actor.position);
+            mob.update(dt, session, eye, [&](std::size_t actor) {
+                return battle.alive(actor) && battle.can_move(actor);
+            });
+            for (std::size_t i = 0; i < previous.size(); ++i)
+                if (game::flat_squared(previous[i], session.actors[i].position) > 0)
+                    ++moves;
             const std::string back =
                 battle.update(dt, session, monsters, spells, party, eye, clock.minutes());
-            // **The monsters move now.** Everything this project has measured so
-            // far was a party walking onto stationary targets. The decision
-            // routine's own two thresholds and its three-way answer are enough to
-            // make them close and back off: within the awareness cut of 5120 an
-            // undisturbed monster walks toward the party until the second
-            // threshold at 1024, and one whose disposition rolled non-zero walks
-            // the other way. That the wavering is what makes it retreat is this
-            // engine's reading; the thresholds and the roll are the routine's.
-            for (std::size_t at = 0; at < session.actors.size(); ++at) {
-                if (!battle.alive(at) || !battle.aware_of_party(at)) {
-                    continue;
-                }
-                auto& actor = session.actors[at];
-                const auto id = static_cast<std::size_t>(actor.monster_id);
-                if (id == 0 || id > monsters.entries().size()) {
-                    continue;
-                }
-                const auto& row = monsters.entries()[id - 1];
-                const float dx = eye.x - actor.position.x;
-                const float dz = eye.z - actor.position.z;
-                const float away = std::sqrt(dx * dx + dz * dz);
-                if (away < 1.0F) {
-                    continue;
-                }
-                const float pace = game::motion_for(row).speed * dt;
-                // The decision routine's own two thresholds, measured its own
-                // way: the approach closes while the octagonal distance is past
-                // the second threshold of 1024 and stops there, and a wavering
-                // actor gives ground. Straight-line pace is still this engine's —
-                // the original takes a velocity out of the position routine's
-                // 28-byte answer, which nothing here reproduces yet.
-                const int reach =
-                    game::octagonal_distance(static_cast<int>(dx), static_cast<int>(dz));
-                float step = 0.0F;
-                if (battle.disposition_of_actor(at) != 0) {
-                    step = -pace;  // wavering: it gives ground
-                } else if (reach > static_cast<int>(game::kCloseRange)) {
-                    step = pace;  // steady: it closes to the second threshold
-                }
-                if (step == 0.0F) {
-                    continue;
-                }
-                actor.position.x += dx / away * step;
-                actor.position.z += dz / away * step;
-                ++moves;
-            }
-            battle.recruit(session, monsters);
             // A Teacher's ten percent, an Instructor's fifteen — read from their
             // own row and applied where the split happens.
             battle.award(party,

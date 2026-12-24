@@ -34,23 +34,23 @@ SimulationResult GameSession::advance(const MoveInput& in, bool fly,
     // Spell-borne flight counts as the flag while it lasts; the spell's
     // own words keep it outdoors.
     const bool fly_now = fly || (session.outdoor() && clock.minutes() < fly_until);
-    game::step_player(camera, fall_speed, fly_now, in, session.collision,
-                      [&](float x, float z) -> std::optional<float> {
-                          if (!session.outdoor())
-                              return std::nullopt;
-                          return session.terrain_height_at(x, z);
-                      });
-
-    // And monsters block the party, the way the party blocks them.
-    if (!fly_now) {
+    const auto terrain = [&](float x, float z) -> std::optional<float> {
+        if (!session.outdoor())
+            return std::nullopt;
+        return session.terrain_height_at(x, z);
+    };
+    const auto obstacles = [&](render::Vec3 from, render::Vec3 to) {
         for (std::size_t i = 0; i < session.actors.size(); ++i) {
-            if (!battle.alive(i)) {
+            const auto& actor = session.actors[i];
+            if (!battle.alive(i) || from.y + kBodyHeight <= actor.position.y)
                 continue;
-            }
-            camera.position =
-                game::push_out_of(camera.position, session.actors[i].position, game::kPartySpacing);
+            const auto body = actor_body(session, actor);
+            if (from.y < actor.position.y + body.height)
+                to = push_out_of(to, actor.position, body.radius + kPartySpacing - kMonsterRadius);
         }
-    }
+        return slide_scenery(session, from, to, kBodyRadius, kBodyHeight);
+    };
+    step_player(camera, fall_speed, fly_now, in, session.collision, terrain, obstacles);
 
     SimulationResult result;
     constexpr float kRoundSeconds = 1.0f;

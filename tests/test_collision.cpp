@@ -518,3 +518,22 @@ TEST_CASE("a fast step does not pass through a thin wall", "[player]") {
     step_player(camera, fall, false, forward(20000.0f), world, flat);
     REQUIRE(camera.position.x < 200.0f);
 }
+
+TEST_CASE("running up a slope keeps the eye above ground and respects intervening ridges",
+          "[player]") {
+    const CollisionWorld empty;
+    auto camera = standing(0, 0, 0);
+    camera.yaw = 1.5707963f;
+    float fall = 0;
+    const auto ridge = [](float x, float) { return x > 100 && x < 200 ? 500.0f : 0.0f; };
+    step_player(camera, fall, false, forward(20000), empty, ridge);
+    REQUIRE(camera.position.x <= 100);
+    const auto slope = [](float x, float) { return x * 1.5f; };
+    camera = standing(0, 0, 0);
+    camera.yaw = 1.5707963f;
+    for (int i = 0; i < 120; ++i) {
+        step_player(camera, fall, false, forward(1200), empty, slope);
+        REQUIRE(camera.position.y > slope(camera.position.x, 0));
+    }
+    REQUIRE(camera.position.x > 500);
+}

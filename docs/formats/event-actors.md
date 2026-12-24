@@ -3,7 +3,7 @@ title: "Event actors in DDM and DLV data"
 summary: "Record layout, runtime behavior, and evidence boundaries for actors stored in Might and Magic VI event data."
 doc_type: reference
 status: partial
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 tags:
   - mm6
   - actors
@@ -1282,10 +1282,7 @@ few instructions later supplies from the party's own globals. `observed`
 **That corrects the reading of state 12.** It was written up as taking "a
 velocity out of the position routine's 28-byte answer". It does not: the
 record carries no velocity, and the word state 12 writes to `+0x8a` comes from
-further along its own frame after work of its own. Where a monster's step
-actually comes from is `unknown`, and the straight-line pace in the headless
-sitting stays this engine's — now for a stated reason rather than an assumed
-one.
+further along its own frame after work of its own. The exact step length remains `unknown`.
 
 ## `0x5e217c` resolved: a variable *and* an array, with element zero never used
 
@@ -1375,5 +1372,7 @@ So the step is two things: the **sixth dword** of the position record goes into
 That is as far as it goes. Turning `speed x 8 per tick` into world units a
 second needs the AI's tick rate, which this project has not established — the
 expiry pass is driven by the world clock but the decision routine's cadence is
-not read. So the headless sitting keeps its own pace, and the note now says
-what the game does rather than guessing at it. `unknown` for the rate.
+unknown. The headless sitting in `tools/sitting.cpp` uses the live
+[monster movement rules](../rendering/collision.md#scenery-and-combat).
+Its party can still move instantly to the nearest hostile actor. The
+reported step count includes wandering and separation movements.

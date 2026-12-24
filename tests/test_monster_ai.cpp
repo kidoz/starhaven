@@ -17,14 +17,14 @@ constexpr float kPi = 3.14159265f;
 
 // One MONSTERS.TXT row, with the movement columns under test.
 data::MonsterStatsTable monsters(const char* move, const char* ai, const char* hostility,
-                                 const char* speed) {
+                                 const char* speed, const char* missile = "0") {
     std::string body =
         "#\tPicture\tName\tLVL\tHP\tAC\tEXP\tTreasure\tQuest\tFly\tMove\tAI Type\tHst\tSpd\tRec"
         "\tPref\tBonus\tType\tDamage\tMiss\tAtt%\tType\tDamage\tMiss\tUse%\tSpells\tFire\tElec"
         "\tCold\tPois\tPhys\tMag\tSpecial\r\n";
     body += std::string("1\tRatA\tCommon Rat\t2\t6\t4\t24\t0\t0\tN\t") + move + "\t" + ai + "\t" +
-            hostility + "\t" + speed +
-            "\t90\t0\t0\tPhys\t1D6\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\r\n";
+            hostility + "\t" + speed + "\t90\t0\t0\tPhys\t1D6\t" + missile +
+            "\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\r\n";
     data::TextTable table;
     REQUIRE(data::TextTable::parse_body(body, table) == data::TextTableError::None);
     data::MonsterStatsTable out;
@@ -176,7 +176,7 @@ TEST_CASE("a monster does not walk through a wall", "[ai]") {
     Mob mob;
     mob.reset(session, monsters("Med", "Aggress", "4", "200"), 7);
 
-    // The party stands beyond the wall, so the monster walks straight at it.
+    // The party stands beyond the wall for the entire encounter.
     const render::Vec3 party{0, 0, 2000};
     for (int i = 0; i < 600; ++i) {
         mob.update(1.0f / 60.0f, session, party);
@@ -250,9 +250,12 @@ TEST_CASE("a monster does not walk through a tree", "[ai]") {
     Mob mob;
     mob.reset(session, monsters("Med", "Aggress", "4", "200"), 7);
     for (int i = 0; i < 300; ++i) {
-        mob.update(1.0f / 60.0f, session, {0, 0, 1000});
+        mob.update(1.0f / 60.0f, session, {0, 160, 1000});
+        REQUIRE(flat_squared(session.actors[0].position, session.decorations[0].position) >=
+                143 * 143);
     }
     const auto& at = session.actors[0].position;
+    REQUIRE(at.z > 400.0f);
     const float dz = at.z - 300.0f;
     REQUIRE(std::sqrt(at.x * at.x + dz * dz) >= 96.0f + kMonsterRadius - 1.0f);
 }
@@ -280,4 +283,57 @@ TEST_CASE("a monster's attacks are decoded once, at load", "[monsters]") {
     // And the percentage sits on the attack whose block carries it.
     REQUIRE(m.attacks[0].chance == 0);
     REQUIRE(m.attacks[1].chance == 25);
+}
+
+TEST_CASE("a full round stops at the fighting distance for each role", "[ai]") {
+    const auto approach = [](const char* ai, const char* missile, float x) {
+        auto session = one_monster();
+        Mob mob;
+        mob.reset(session, monsters("Med", ai, "4", "300", missile), 7);
+        mob.update(1, session, {x, 160, 0});
+        return session.actors[0].position.x;
+    };
+    REQUIRE(std::abs(approach("Aggress", "0", 350) - 150) < 0.01f);
+    REQUIRE(std::abs(approach("Aggress", "Arrow", 1200) - 176) < 0.01f);
+    REQUIRE(std::abs(approach("Wimp", "0", 700) + 50) < 0.01f);
+}
+
+TEST_CASE("monsters on separate floors do not displace one another or a distant party", "[ai]") {
+    auto session = one_monster();
+    session.actors.push_back({"ratA", "Common Rat", 1, {0, 500, 0}});
+    Mob mob;
+    mob.reset(session, monsters("Med", "Aggress", "4", "0"), 7);
+    mob.update(1, session, {0, 1500, 0});
+    for (const auto& actor : session.actors)
+        REQUIRE(flat_squared(actor.position, {}) == 0);
+}
+
+TEST_CASE("a wall hides the party until a door opens", "[ai]") {
+    auto blocked = walled();
+    auto idle = one_monster();
+    const auto stats = monsters("Med", "Aggress", "4", "200");
+    Mob first;
+    Mob second;
+    first.reset(blocked, stats, 7);
+    second.reset(idle, stats, 7);
+    const render::Vec3 party{0, kEyeHeight, 1000};
+    first.update(0.25f, blocked, party);
+    second.update(0.25f, idle, {0, kEyeHeight, 5000});
+    REQUIRE(flat_squared(blocked.actors[0].position, idle.actors[0].position) < 0.01f);
+    const float before = blocked.actors[0].position.z;
+    blocked.collision = {};
+    first.update(0.25f, blocked, party);
+    REQUIRE(blocked.actors[0].position.z > before + 45);
+}
+
+TEST_CASE("a whole turn cannot skip a narrow tree without a tile index", "[ai]") {
+    auto session = one_monster();
+    session.decorations.push_back({"tree", {150, 0, 0}, 0, 32});
+    Mob mob;
+    mob.reset(session, monsters("Med", "Aggress", "4", "300"), 7);
+    mob.update(1, session, {1000, kEyeHeight, 0});
+    const auto at = session.actors[0].position;
+    REQUIRE(std::abs(at.z) > 40);
+    REQUIRE(at.x < 280);
+    REQUIRE(flat_squared(at, session.decorations[0].position) >= 79 * 79);
 }

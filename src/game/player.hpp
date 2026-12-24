@@ -15,18 +15,9 @@
 #include "core/platform/paths.hpp"
 #include "core/render/scene.hpp"
 #include "core/world/collision.hpp"
-#include "core/world/map_session.hpp"
+#include "game/spatial.hpp"
 
 namespace starhaven::game {
-
-// Player proportions, in MM6 world units. A terrain cell is 512 across, so a
-// body a little under a third of a cell wide walks through doorways.
-inline constexpr float kBodyRadius = 64.0f;
-// Leave clearance in 256-unit rooms such as the Alamos crystal chamber.
-// An eye above that ceiling cannot see or use the decoration below it.
-inline constexpr float kBodyHeight = 192.0f;
-inline constexpr float kEyeHeight = 160.0f;
-inline constexpr float kStepHeight = 96.0f;  // stairs this tall are walked up
 
 // How fast the feet rise onto a ledge, in units per second. A 96-unit step
 // takes about a sixth of a second, which reads as a step rather than a jump.
@@ -52,14 +43,17 @@ struct MoveInput {
     float dt = 1.0f / 60.0f;
 };
 
+inline constexpr auto kNoObstacles = [](render::Vec3, render::Vec3 to) { return to; };
+
 // Advance the camera. When `fly` is set the camera moves freely; otherwise the
 // body is slid against the world and pulled down by gravity.
 //
 // `ground_extra` lets the outdoor walker add its heightfield, which is not part
 // of the collision polygons. Indoor maps supply no heightfield.
-template <typename GroundFn>
+template <typename GroundFn, typename ObstacleFn = decltype(kNoObstacles)>
 void step_player(render::Camera& camera, float& fall_speed, bool fly, const MoveInput& in,
-                 const world::CollisionWorld& collision, GroundFn ground_extra) {
+                 const world::CollisionWorld& collision, GroundFn ground_extra,
+                 ObstacleFn obstacles = kNoObstacles) {
     const render::Vec3 flat = camera.forward_flat();
     const render::Vec3 side = camera.right();
 
@@ -88,45 +82,31 @@ void step_player(render::Camera& camera, float& fall_speed, bool fly, const Move
                                  camera.position.z};
     const render::Vec3 feet_to{wish.x, wish.y - kEyeHeight, wish.z};
 
-    // Sweep the body along the move instead of testing only its endpoints. A
-    // single test lets a fast step cross a thin wall entirely between frames.
-    auto sweep = [&](const render::Vec3& from, const render::Vec3& to) {
-        const float dx = to.x - from.x;
-        const float dz = to.z - from.z;
-        const float distance = std::sqrt(dx * dx + dz * dz);
-        const int pieces = std::max(1, static_cast<int>(std::ceil(distance / kSweepStep)));
-        render::Vec3 at = from;
-        for (int i = 1; i <= pieces; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(pieces);
-            at = collision.slide(at, {from.x + dx * t, at.y, from.z + dz * t}, kBodyRadius,
-                                 kBodyHeight);
-        }
-        return at;
-    };
-
-    // Terrain is sampled rather than collided, so without a rise limit any
-    // slope is climbable — walking into a cliff teleports the player up it.
-    // A destination whose ground is more than a step above the current one is
-    // refused, and the move is retried along each axis so a cliff can be
-    // walked along rather than only away from.
+    // Check each piece against the terrain as well as solid objects. Bound
+    // the rise from the actual feet so a sustained ascent cannot leave the
+    // eye underground while the camera is catching up.
     const std::optional<float> ground_here = ground_extra(feet_from.x, feet_from.z);
-    const float rise_limit = std::max(feet_from.y, ground_here.value_or(feet_from.y)) + kStepHeight;
-    const auto walkable = [&](const render::Vec3& p) {
-        const std::optional<float> terrain = ground_extra(p.x, p.z);
-        return !terrain || *terrain <= rise_limit;
-    };
-
-    render::Vec3 feet = sweep(feet_from, feet_to);
-    if (!walkable(feet)) {
-        const render::Vec3 along_x = sweep(feet_from, {feet_to.x, feet_from.y, feet_from.z});
-        const render::Vec3 along_z = sweep(feet_from, {feet_from.x, feet_from.y, feet_to.z});
-        if (walkable(along_x)) {
-            feet = along_x;
-        } else if (walkable(along_z)) {
-            feet = along_z;
-        } else {
-            feet = feet_from;
-        }
+    const float rise_limit = std::max(feet_from.y + kStepHeight, ground_here.value_or(feet_from.y));
+    const auto delta = feet_to - feet_from;
+    const int pieces =
+        std::max(1, static_cast<int>(std::ceil(std::hypot(delta.x, delta.z) / kSweepStep)));
+    const auto stride = delta * (1.0f / static_cast<float>(pieces));
+    render::Vec3 feet = feet_from;
+    for (int i = 0; i < pieces; ++i) {
+        const auto attempt = [&](float dx, float dz) {
+            render::Vec3 to{feet.x + dx, feet.y, feet.z + dz};
+            to = obstacles(feet, to);
+            to = collision.slide(feet, to, kBodyRadius, kBodyHeight);
+            const std::optional<float> terrain = ground_extra(to.x, to.z);
+            if (terrain && *terrain > rise_limit)
+                return false;
+            feet = to;
+            return true;
+        };
+        if (attempt(stride.x, stride.z))
+            continue;
+        if (stride.x != 0 && stride.z != 0 && !attempt(stride.x, 0))
+            attempt(0, stride.z);
     }
 
     fall_speed += kGravity * in.dt;
@@ -145,7 +125,7 @@ void step_player(render::Camera& camera, float& fall_speed, bool fly, const Move
         // stair does not jolt the view. Falling is unaffected: gravity has
         // already moved the feet down this frame, and this only ever moves
         // them up.
-        feet.y = std::min(ground, feet.y + kStepRate * in.dt);
+        feet.y = std::min(ground, std::max(feet.y, feet_from.y) + kStepRate * in.dt);
         fall_speed = 0.0f;
     }
     camera.position = {feet.x, feet.y + kEyeHeight, feet.z};

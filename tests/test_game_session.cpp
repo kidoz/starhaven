@@ -430,3 +430,51 @@ TEST_CASE("unequipping is atomic and keeps a broken spent wand spent", "[session
     CHECK(who.worn_charges[0] == 0);
     CHECK(who.max_hit_points == 50);
 }
+
+TEST_CASE("a fast walk stops at a trunk, slides along it and can leave an overlapping save",
+          "[session]") {
+    GameSession live;
+    live.session.kind = world::MapKind::Outdoor;
+    live.session.decorations.push_back({"tree", {0, 0, -250}, 0, 96});
+    live.camera.position = {0, kEyeHeight, 0};
+    live.camera.yaw = 0;
+    MoveInput input;
+    input.forward = true;
+    input.speed = 30000;
+    const auto walk = [&] { (void)live.advance(input, false, {}, {}); };
+    walk();
+    REQUIRE(std::abs(live.camera.position.z + 90) < 0.01f);
+    input.speed = 400;
+    input.right = true;
+    walk();
+    REQUIRE(live.camera.position.x > 0);
+    REQUIRE(flat_squared(live.camera.position, live.session.decorations[0].position) >= 159 * 159);
+    live.camera.position = {0, kEyeHeight, -200};
+    input.right = false;
+    input.forward = false;
+    walk();
+    REQUIRE(live.camera.position.z == -200);
+    input.back = true;
+    walk();
+    REQUIRE(live.camera.position.z > -200);
+    live.session.decorations[0].descriptor_flags = 1;
+    input.back = false;
+    input.forward = true;
+    input.speed = 30000;
+    walk();
+    REQUIRE(live.camera.position.z < -500);
+}
+
+TEST_CASE("decorations above and below the party leave the path clear", "[session]") {
+    GameSession live;
+    live.session.kind = world::MapKind::Indoor;
+    live.session.decorations.push_back({"tree", {0, 300, -250}, 0, 96});
+    live.session.decorations.push_back({"tree", {0, -300, -250}, 0, 96});
+    live.camera.position = {0, kEyeHeight, 0};
+    live.camera.yaw = 0;
+    MoveInput input;
+    input.forward = true;
+    input.speed = 30000;
+    (void)live.advance(input, false, {}, {});
+    REQUIRE(live.camera.position.z < -490);
+}

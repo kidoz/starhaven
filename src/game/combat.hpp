@@ -98,7 +98,6 @@ inline constexpr float kMissileRange = 2048.0f;
 // and uses **1024** as its second threshold within that. `observed` at
 // 0x4021a3 and 0x402317; see docs/formats/event-actors.md.
 inline constexpr float kAwarenessRange = 5120.0f;
-inline constexpr float kCloseRange = 1024.0f;
 
 // Whether any of a monster's two attacks is a missile: the Miss column's
 // "0" means none.
