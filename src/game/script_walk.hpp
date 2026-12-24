@@ -201,7 +201,8 @@ struct WalkOutcome {
     // Gold that was found rather than paid: type 22's sums, already added
     // to the purse, reported apart so a Factor's "bonus on all gold found"
     // can ride on exactly these.
-    int gold_found = 0;
+    std::int64_t gold_found = 0;
+    int experience_paid = 0;
 
     // A cure's healing, and the permanent gains a barrel or shrine gives:
     // the seven attributes in 32..38 order, the five resistances in 46..50
@@ -570,6 +571,11 @@ walk_event(const world::MapScript& script, std::uint16_t id, WalkState& state, i
             break;
         case world::kOpcodeTravel:
             if (auto travel = world::parse_travel(step)) {
+                // A zero-distance room transition prefixes the actual throne
+                // counter. Stop at real travel, but let Enter select that room.
+                if (travel->destination.empty() && travel->x == 0 && travel->y == 0 &&
+                    travel->z == 0 && at < steps.size() && steps[at].opcode == world::kOpcodeEnter)
+                    break;
                 out.travel = std::move(travel);
                 return out;
             }

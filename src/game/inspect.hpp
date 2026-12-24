@@ -160,11 +160,8 @@ struct AimedFace {
 // How far the party can read a sign or reach a door. `inferred`
 inline constexpr float kUseRange = 512.0f;
 
-[[nodiscard]] inline AimedFace aimed_face(const world::MapSession& session, const render::Vec3& eye,
-                                          const render::Vec3& forward, float range = kUseRange) {
-    AimedFace out;
-    float nearest = range;
-
+template <typename Visitor>
+void visit_event_faces(const world::MapSession& session, Visitor visit) {
     // Outdoors the event sits on a model's facet rather than a level face.
     if (session.outdoor()) {
         for (const auto& mesh : session.meshes) {
@@ -188,17 +185,10 @@ inline constexpr float kUseRange = 512.0f;
                 const auto count = static_cast<float>(facet.vertex_count);
                 centre = {centre.x / count, centre.y / count, centre.z / count};
 
-                float distance = 0.0f;
-                const float aim = detail::aim_score(eye, forward, centre, distance);
-                if (aim < kInspectAim || distance > nearest) {
-                    continue;
-                }
-                nearest = distance;
-                out.event_id = facet.event_id;
-                out.distance = distance;
+                visit(facet.event_id, 0, centre);
             }
         }
-        return out;
+        return;
     }
     for (const auto& extra : session.blv.face_extras) {
         if (extra.event_id == 0 || extra.face_index >= session.blv.faces.size()) {
@@ -225,16 +215,22 @@ inline constexpr float kUseRange = 512.0f;
         const auto count = static_cast<float>(face.vertex_ids.size());
         centre = {centre.x / count, centre.y / count, centre.z / count};
 
+        visit(extra.event_id, extra.face_index, centre);
+    }
+}
+
+[[nodiscard]] inline AimedFace aimed_face(const world::MapSession& session, const render::Vec3& eye,
+                                          const render::Vec3& forward, float range = kUseRange) {
+    AimedFace out;
+    float nearest = range;
+    visit_event_faces(session, [&](std::uint16_t event, std::size_t index, render::Vec3 centre) {
         float distance = 0.0f;
         const float aim = detail::aim_score(eye, forward, centre, distance);
-        if (aim < kInspectAim || distance > nearest) {
-            continue;
-        }
+        if (aim < kInspectAim || distance > nearest)
+            return;
         nearest = distance;
-        out.index = extra.face_index;
-        out.event_id = extra.event_id;
-        out.distance = distance;
-    }
+        out = {index, event, distance};
+    });
     return out;
 }
 

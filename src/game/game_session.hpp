@@ -8,6 +8,7 @@
 #include "game/map_memory.hpp"
 #include "game/monster_ai.hpp"
 #include "game/new_game.hpp"
+#include "game/party_event.hpp"
 #include "game/script_object_effects.hpp"
 #include "game/script_walk.hpp"
 #include "game/shop.hpp"
@@ -85,6 +86,21 @@ struct GameSession {
     void apply_party(const SaveState& pending_load, const data::NpcProfessionTable& professions);
     void initialize_timers();
     void update_month();
+    void credit_kill(int monster_id);
+    [[nodiscard]] std::optional<std::uint16_t> council_event(int room) const;
+    [[nodiscard]] bool claim_chest(int chest, const data::RandomItemTable& random_items,
+                                   const data::ItemStatsTable& items,
+                                   const data::StandardBonusTable& standard,
+                                   const data::SpecialBonusTable& special);
+    [[nodiscard]] bool has_item(int item_id) const;
+    [[nodiscard]] int audience(int building_id);
+    [[nodiscard]] int survey_stable(int building_id);
+    [[nodiscard]] std::vector<world::SessionNpc> occupants(int building_id) const;
+    [[nodiscard]] bool won() const;
+    [[nodiscard]] WalkOutcome interact(const world::MapScript& global_script,
+                                       ScriptContinuation& request, int selected,
+                                       const data::ItemStatsTable& items,
+                                       ScriptItemGenerator* generator = nullptr);
     void arrive_at_start();
     void tick_conditions();
     [[nodiscard]] std::string update_hirelings();

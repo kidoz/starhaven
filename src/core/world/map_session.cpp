@@ -715,82 +715,85 @@ MapSessionError load_map_session(const std::filesystem::path& games_lod,
         }
     }
 
-    // The establishments the design table places here. Only outdoor maps have
-    // a code it references (see docs/formats/text-tables.md).
-    if (const std::string code = data::map_code_of(out.file_name); !code.empty()) {
+    // Some buildings belong to a nested room rather than an outdoor map code.
+    {
         data::BuildingStatsTable buildings;
         if (data::load_building_stats(data_dir, buildings) == data::GameDataError::None) {
-            data::NpcTable npcs;
-            data::NpcProfessionTable professions;
-            data::NpcDialogueTable dialogue;
-            (void)data::load_npcs(data_dir, npcs);
-            (void)data::load_npc_professions(data_dir, professions);
-            (void)data::load_npc_dialogue(data_dir, dialogue);
+            const auto rooms = buildings.for_session(out.file_name);
+            if (!rooms.empty()) {
+                data::NpcTable npcs;
+                data::NpcProfessionTable professions;
+                data::NpcDialogueTable dialogue;
+                (void)data::load_npcs(data_dir, npcs);
+                (void)data::load_npc_professions(data_dir, professions);
+                (void)data::load_npc_dialogue(data_dir, dialogue);
 
-            for (const auto* b : buildings.on_map(code)) {
-                SessionBuilding entry{data::cp1252_to_utf8(b->name),
-                                      b->type,
-                                      data::cp1252_to_utf8(b->proprietor),
-                                      b->id,
-                                      b->opens,
-                                      b->closes,
-                                      {},
-                                      {},
-                                      {}};
-                for (const auto* n : npcs.in_building(b->id)) {
-                    std::string who = data::cp1252_to_utf8(n->name);
-                    if (const auto* p = professions.at(n->profession_id); p != nullptr) {
-                        who += ", " + p->name;
-                    }
-                    // What they can be asked about, from their event columns.
-                    std::string topics;
-                    for (const int event : n->events) {
-                        const auto* said = dialogue.at(event);
-                        if (said == nullptr) {
-                            continue;
+                for (const auto* b : rooms) {
+                    SessionBuilding entry{data::cp1252_to_utf8(b->name),
+                                          b->type,
+                                          data::cp1252_to_utf8(b->proprietor),
+                                          b->id,
+                                          b->opens,
+                                          b->closes,
+                                          {},
+                                          {},
+                                          {}};
+                    for (const auto* n : npcs.in_building(b->id)) {
+                        std::string who = data::cp1252_to_utf8(n->name);
+                        if (const auto* p = professions.at(n->profession_id); p != nullptr) {
+                            who += ", " + p->name;
+                        }
+                        // What they can be asked about, from their event columns.
+                        std::string topics;
+                        for (const int event : n->events) {
+                            const auto* said = dialogue.at(event);
+                            if (said == nullptr) {
+                                continue;
+                            }
+                            if (!topics.empty()) {
+                                topics += "/";
+                            }
+                            topics += data::cp1252_to_utf8(said->topic);
                         }
                         if (!topics.empty()) {
-                            topics += "/";
+                            who += " (" + topics + ")";
                         }
-                        topics += data::cp1252_to_utf8(said->topic);
-                    }
-                    if (!topics.empty()) {
-                        who += " (" + topics + ")";
-                    }
-                    entry.occupants.push_back(std::move(who));
-                    entry.occupant_professions.push_back(n->profession_id);
+                        entry.occupants.push_back(std::move(who));
+                        entry.occupant_professions.push_back(n->profession_id);
 
+                        SessionNpc person;
+                        person.name = data::cp1252_to_utf8(n->name);
+                        person.npc_id = n->id;
+                        person.profession_id = n->profession_id;
+                        if (const auto* p = professions.at(n->profession_id); p != nullptr) {
+                            person.profession = p->name;
+                            person.personality = p->personality;
+                        }
+                        for (std::size_t k = 0; k < person.topics.size() && k < n->events.size();
+                             ++k) {
+                            person.topics[k] = n->events[k];
+                        }
+                        entry.people.push_back(std::move(person));
+                    }
+                    out.buildings.push_back(std::move(entry));
+                }
+                // The whole roster too, so a person the quest chain moves to
+                // one of this map's establishments can arrive from anywhere —
+                // even from no establishment at all.
+                for (const auto& n : npcs.entries()) {
                     SessionNpc person;
-                    person.name = data::cp1252_to_utf8(n->name);
-                    person.npc_id = n->id;
-                    person.profession_id = n->profession_id;
-                    if (const auto* p = professions.at(n->profession_id); p != nullptr) {
+                    person.name = data::cp1252_to_utf8(n.name);
+                    person.npc_id = n.id;
+                    person.profession_id = n.profession_id;
+                    if (const auto* p = professions.at(n.profession_id); p != nullptr) {
                         person.profession = p->name;
                         person.personality = p->personality;
                     }
-                    for (std::size_t k = 0; k < person.topics.size() && k < n->events.size(); ++k) {
-                        person.topics[k] = n->events[k];
+                    for (std::size_t k = 0; k < person.topics.size() && k < n.events.size(); ++k) {
+                        person.topics[k] = n.events[k];
                     }
-                    entry.people.push_back(std::move(person));
+                    out.everyone.push_back(std::move(person));
                 }
-                out.buildings.push_back(std::move(entry));
-            }
-            // The whole roster too, so a person the quest chain moves to
-            // one of this map's establishments can arrive from anywhere —
-            // even from no establishment at all.
-            for (const auto& n : npcs.entries()) {
-                SessionNpc person;
-                person.name = data::cp1252_to_utf8(n.name);
-                person.npc_id = n.id;
-                person.profession_id = n.profession_id;
-                if (const auto* p = professions.at(n.profession_id); p != nullptr) {
-                    person.profession = p->name;
-                    person.personality = p->personality;
-                }
-                for (std::size_t k = 0; k < person.topics.size() && k < n.events.size(); ++k) {
-                    person.topics[k] = n.events[k];
-                }
-                out.everyone.push_back(std::move(person));
             }
         }
     }

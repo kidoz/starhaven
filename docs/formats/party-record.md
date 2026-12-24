@@ -3,7 +3,7 @@ title: "Party runtime record"
 summary: "Observed structure and partially named fields of the Might and Magic VI in-memory party record."
 doc_type: reference
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - mm6
   - runtime
@@ -79,7 +79,11 @@ the running one. `observed`
 **`+0x0fd` (57 references) is the quest-bit array.** `0x4031bf` loads it as
 `this` and calls `0x43fdf0` with a number and a set/clear flag; that routine
 shifts the number right three for a byte index and masks the low three bits
-for the bit — a plain bit array. The site sets **bit 202**. `observed`
+for the bit — a plain bit array. The site sets **bit 202**. The death handler at
+`0x4031b3` compares the actor's monster ID at `+0x34` with 172, the Demon
+Queen. The branch at `0x4031e7` handles 173, the reactor, separately.
+`observed` in the local 1.2 executable. The Hive exit tests bit 202 before
+checking for item 544.
 
 **`+0x0e0` (41 references) is script variable 20**, a party-level dword. The
 script-variable getter's own jump table lands variable 20 on it, and the

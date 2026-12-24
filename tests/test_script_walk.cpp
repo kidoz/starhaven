@@ -648,3 +648,22 @@ TEST_CASE("both resistance runs reach the same five", "[script]") {
     REQUIRE(outcome.resist_gains[4] == 3);
     REQUIRE(outcome.resist_gains[2] == 0);
 }
+
+TEST_CASE("a throne entrance opens its counter without moving the party to zero", "[walk]") {
+    std::vector<std::uint8_t> payload;
+    std::vector<std::uint8_t> args(26, 0);
+    args.insert(args.end(), {'0', 0});
+    push_step(payload, 43, 0, kOpcodeTravel, args);
+    push_step(payload, 43, 1, kOpcodeEnter, {154, 0, 0, 0});
+    args.front() = 1;
+    push_step(payload, 44, 0, kOpcodeTravel, args);
+    push_step(payload, 44, 1, kOpcodeEnter, {154, 0, 0, 0});
+    WalkState state;
+    const auto script = parse(payload);
+    const auto door = walk_event(script, 43, state);
+    REQUIRE(door.building == 154);
+    REQUIRE_FALSE(door.travel);
+    const auto portal = walk_event(script, 44, state);
+    REQUIRE(portal.travel);
+    REQUIRE(portal.building == 0);
+}

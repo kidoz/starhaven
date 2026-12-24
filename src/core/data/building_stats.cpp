@@ -120,6 +120,27 @@ std::vector<const BuildingStatsEntry*> BuildingStatsTable::on_map(std::string_vi
     return out;
 }
 
+std::vector<const BuildingStatsEntry*>
+BuildingStatsTable::for_session(std::string_view file) const {
+    const auto code = map_code_of(file);
+    auto result = on_map(code);
+    for (const auto& entry : entries_) {
+        // The throne's map field says "From 153 (D3)" or "From 159 (C1,R)".
+        // Match the parenthesized district exactly, never every multi-map row.
+        const std::string_view field = entry.map;
+        const auto start = field.find('(');
+        if (!code.empty() && entry.type == "Throne" && field.starts_with("From ") &&
+            start != field.npos && field.size() > start + 3 &&
+            iequals(field.substr(start + 1, 2), code) &&
+            (field[start + 3] == ')' || field[start + 3] == ',')) {
+            result.push_back(&entry);
+        } else if (iequals(file, "oracle.blv") && field.starts_with("Oracle1 (")) {
+            result.push_back(&entry);
+        }
+    }
+    return result;
+}
+
 std::string map_code_of(std::string_view file_name) {
     // "OutE3.Odm" -> "E3". Anything else, including every indoor map, has no
     // code: the table only ever names outdoor ones.

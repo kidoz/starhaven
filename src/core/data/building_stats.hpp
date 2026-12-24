@@ -68,6 +68,9 @@ public:
     // belong to is not established.
     [[nodiscard]] std::vector<const BuildingStatsEntry*> on_map(std::string_view code) const;
 
+    // Also resolve nested throne rooms and the indoor Oracle audience.
+    [[nodiscard]] std::vector<const BuildingStatsEntry*> for_session(std::string_view file) const;
+
 private:
     std::vector<BuildingStatsEntry> entries_;
 };

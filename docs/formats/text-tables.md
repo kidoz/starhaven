@@ -3,7 +3,7 @@ title: "Design data tables"
 summary: "Container, syntax, schemas, and cross-table joins for Might and Magic VI tab-separated design data."
 doc_type: reference
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-24
 tags:
   - mm6
   - text-tables
@@ -341,8 +341,12 @@ screens, and whose two extra row ids are exactly the two stray `NPC553`
 and `NPC554` portrait plates. The reading: the executable swaps the
 library's row as the story advances and grants the award itself; the
 `archie` string sits in the same EVENTS.CPP block. `observed` for the
-rows, screens and plates; the freeing's true precondition is `unknown` —
-StarHaven grants award 35 on walking in, its own choice, and says so.
+rows, screens and plates. The original freeing condition remains `unknown`.
+
+StarHaven uses the bell from global topic 27 (item 461) to open the
+audience in room 553 and grant award 35. Earlier visits use room 168.
+After the Ritual conversation sets bit 177, visits use room 554.
+This progression rule is `inferred`.
 
 ### The entrance rows name their maps
 

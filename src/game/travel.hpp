@@ -177,6 +177,9 @@ struct TravelRoute {
     return fare < 1 ? 1 : fare;
 }
 
+// StarHaven overland policy: one five-day trek to a cardinal neighbor.
+[[nodiscard]] std::vector<TravelRoute> overland_routes(std::string_view origin,
+                                                       const data::MapStatsTable& maps);
 }  // namespace starhaven::game
 
 #endif  // STARHAVEN_GAME_TRAVEL_HPP

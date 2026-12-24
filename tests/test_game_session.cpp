@@ -243,6 +243,72 @@ TEST_CASE("daily services, wages and map refill settle only once when due", "[se
     REQUIRE(live.next_wage_day == 14);
 }
 
+TEST_CASE("the stable survey counts distinct visits after accepting the job", "[session]") {
+    GameSession live;
+    live.session = destination("A.blv");
+    REQUIRE(live.survey_stable(48) == 0);
+    live.script_state.bits.insert(116);
+    REQUIRE(live.survey_stable(47) == 0);
+    REQUIRE(live.survey_stable(49) == 1);
+    REQUIRE(live.survey_stable(49) == 1);
+    for (int id = 50; id <= 56; ++id)
+        REQUIRE(live.survey_stable(id) == id - 48);
+    REQUIRE_FALSE(live.script_state.bits.contains(117));
+    SaveState saved;
+    REQUIRE(parse_save(save_text(live.snapshot()), saved));
+    GameSession restored;
+    restored.apply_party(saved, {});
+    REQUIRE(restored.survey_stable(48) == 9);
+    REQUIRE(restored.script_state.bits.contains(117));
+    restored.script_state.awards.insert(6);
+    REQUIRE(restored.survey_stable(48) == 0);
+}
+
+TEST_CASE("library audience and the ending depend on earned progress", "[session]") {
+    GameSession live;
+    REQUIRE(live.audience(168) == 168);
+    REQUIRE(live.audience(553) == 168);
+    REQUIRE_FALSE(live.script_state.awards.contains(35));
+    REQUIRE(live.packs[0].add(461, 1, 1));
+    REQUIRE(live.audience(168) == 553);
+    REQUIRE(live.script_state.awards.contains(35));
+    live.script_state.bits.insert(177);
+    REQUIRE(live.audience(168) == 554);
+    live.credit_kill(173);
+    REQUIRE_FALSE(live.script_state.bits.contains(202));
+    live.credit_kill(172);
+    REQUIRE(live.script_state.bits.contains(202));
+    REQUIRE_FALSE(live.won());
+    live.script_state.bits.insert(237);
+    REQUIRE_FALSE(live.won());
+    live.script_state.awards.insert(36);
+    REQUIRE(live.won());
+}
+
+TEST_CASE("dungeon switches survive revisits separately and expire on refill", "[session]") {
+    GameSession live;
+    assets::AssetCache cache;
+    const auto loaded = [](int id) {
+        auto map = destination(id == 1 ? "A.blv" : "B.blv");
+        map.map_id = id;
+        return map;
+    };
+    live.session = loaded(1);
+    auto& vars = live.script_state.variables;
+    vars[154] = 3;
+    vars[239] = 7;
+    REQUIRE(live.enter_map(loaded(2), {}, {}, cache));
+    REQUIRE_FALSE(vars.contains(154));
+    vars[154] = 1;
+    REQUIRE(live.enter_map(loaded(1), {}, {}, cache));
+    REQUIRE(vars.at(154) == 3);
+    REQUIRE(live.enter_map(loaded(2), {}, {}, cache));
+    REQUIRE(vars.at(154) == 1);
+    REQUIRE(live.enter_map(loaded(1), {}, {}, cache, nullptr, {0, 7}));
+    REQUIRE_FALSE(vars.contains(154));
+    REQUIRE(vars.at(239) == 7);
+}
+
 TEST_CASE("an indoor floor below zero supports the walking party", "[session]") {
     GameSession live;
     live.session = destination("Below.blv");

@@ -96,3 +96,19 @@ TEST_CASE("a table without the expected header is refused", "[buildings]") {
     BuildingStatsTable out;
     REQUIRE(BuildingStatsTable::parse(table, out) == BuildingStatsError::NoHeader);
 }
+
+TEST_CASE("sessions include only the throne and Oracle rooms for this map", "[buildings]") {
+    auto source = body();
+    source += "4\t1\tThrone\tFrom 159 "
+              "(C1,R)\t1\tCourt\t\t\t0\t0\t0\t0\t1\t0\t0\t0\t\t\t0\t0\t0\t0\t0\t\r\n";
+    source += "5\t1\tLibrary\tOracle1 "
+              "(C2)\t1\tOracle\t\t\t0\t0\t0\t0\t1\t0\t0\t0\t\t\t0\t0\t0\t0\t0\t\r\n";
+    TextTable table;
+    REQUIRE(TextTable::parse_body(source, table) == TextTableError::None);
+    BuildingStatsTable buildings;
+    REQUIRE(BuildingStatsTable::parse(table, buildings) == BuildingStatsError::None);
+    REQUIRE(buildings.for_session("outc1.odm").size() == 1);
+    REQUIRE(buildings.for_session("outc2.odm").empty());
+    REQUIRE(buildings.for_session("Oracle.Blv").size() == 1);
+    REQUIRE(buildings.for_session("other.Blv").empty());
+}

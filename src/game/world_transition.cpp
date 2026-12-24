@@ -38,6 +38,31 @@ bool GameSession::enter_map(world::MapSession&& next, const data::MonsterStatsTa
         map_memory = std::move(*snapshot_maps);
     else if (departure)
         map_memory[source] = std::move(*departure);
+    // A switch number is local to the dungeon. Store parked switches
+    // above the byte-sized script IDs in the existing save variable bank.
+    // The active map keeps the original unqualified IDs for older saves.
+    if (!loading) {
+        auto& vars = script_state.variables;
+        for (int id = 105; id < 205; ++id) {
+            const auto key_for = [id](int map) { return 1024 + 256 * map + id; };
+            const auto valid = [](int map) { return map > 0 && map <= 65535; };
+            if (valid(session.map_id)) {
+                const auto parked = key_for(session.map_id);
+                if (const auto active = vars.find(id); active != vars.end())
+                    vars[parked] = active->second;
+                else
+                    vars.erase(parked);
+            }
+            vars.erase(id);
+            if (valid(next.map_id)) {
+                if (const auto stored = vars.find(key_for(next.map_id)); stored != vars.end()) {
+                    if (!expired)
+                        vars[id] = stored->second;
+                    vars.erase(stored);
+                }
+            }
+        }
+    }
     gold -= cost.fare;
     clock.advance_hours(cost.days * kHoursPerDay);
     session = std::move(next);
