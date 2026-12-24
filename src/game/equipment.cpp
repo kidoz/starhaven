@@ -34,4 +34,25 @@ bool equip(Character& who, Pack& pack, Slot slot, int x, int y, int old_width, i
     return true;
 }
 
+bool unequip(Character& who, Pack& pack, Slot slot, int width, int height,
+             const EnchantPower& off) {
+    const auto i = static_cast<std::size_t>(slot);
+    if (i >= kSlotCount || who.equipped[i] <= 0)
+        return false;
+    if (!pack.add(who.equipped[i], width, height, true, who.worn_standard[i], who.worn_strength[i],
+                  who.worn_special[i], who.worn_charges[i], who.equipped_broken[i], true))
+        return false;
+    who.max_hit_points -= off.hit_points;
+    who.hit_points = std::min(who.hit_points, who.max_hit_points);
+    who.max_spell_points -= off.spell_points;
+    who.spell_points = std::min(who.spell_points, who.max_spell_points);
+    who.equipped[i] = 0;
+    who.worn_standard[i] = 0;
+    who.worn_strength[i] = 0;
+    who.worn_special[i] = 0;
+    who.worn_charges[i] = 0;
+    who.equipped_broken[i] = false;
+    return true;
+}
+
 }  // namespace starhaven::game

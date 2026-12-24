@@ -86,6 +86,9 @@ struct GameSession {
     void apply_party(const SaveState& pending_load, const data::NpcProfessionTable& professions);
     void initialize_timers();
     void update_month();
+    // In turn mode a strike during recovery spends one round waiting.
+    [[nodiscard]] bool prepare_strike();
+    [[nodiscard]] bool wait_turn();
     void credit_kill(int monster_id);
     [[nodiscard]] std::optional<std::uint16_t> council_event(int room) const;
     [[nodiscard]] bool claim_chest(int chest, const data::RandomItemTable& random_items,
@@ -102,6 +105,7 @@ struct GameSession {
                                        const data::ItemStatsTable& items,
                                        ScriptItemGenerator* generator = nullptr);
     void arrive_at_start();
+    [[nodiscard]] std::string defeat_destination() const;
     void tick_conditions();
     [[nodiscard]] std::string update_hirelings();
     [[nodiscard]] bool refill_if_due(const data::MonsterStatsTable& monster_stats,

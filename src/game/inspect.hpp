@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/data/item_stats.hpp"
@@ -14,6 +15,7 @@
 #include "core/data/spell_stats.hpp"
 #include "core/render/math3d.hpp"
 #include "core/world/map_session.hpp"
+#include "game/combat.hpp"
 
 namespace starhaven::game {
 
@@ -85,11 +87,15 @@ inline std::string spell_names(const data::SpellStatsTable& spells, std::string_
 
 // Describe a monster row the way a player would want it: what it is, how hard
 // it hits, and what it shrugs off.
-inline Inspected describe(const data::MonsterStatsEntry& m, const data::SpellStatsTable& spells) {
+inline Inspected describe(const data::MonsterStatsEntry& m, const data::SpellStatsTable& spells,
+                          std::pair<int, int> health = {}) {
     Inspected out;
     out.title = m.name;
-    out.lines.push_back("level " + std::to_string(m.level) + ", " + std::to_string(m.hit_points) +
-                        " hit points, armour " + std::to_string(m.armor_class));
+    const auto [current, maximum] = health;
+    const auto hp = maximum > 0 ? "HP " + std::to_string(current) + "/" + std::to_string(maximum)
+                                : std::to_string(m.hit_points) + " hit points";
+    out.lines.push_back("level " + std::to_string(m.level) + ", " + hp + ", armour " +
+                        std::to_string(m.armor_class));
     out.lines.push_back(std::to_string(m.experience) + " experience");
 
     for (const auto& a : m.attacks) {
@@ -279,11 +285,13 @@ void visit_event_faces(const world::MapSession& session, Visitor visit) {
 template <typename VisibleFn>
 inline Inspected inspect(const world::MapSession& session, const data::MonsterStatsTable& monsters,
                          const data::ItemStatsTable& items, const data::SpellStatsTable& spells,
-                         const render::Vec3& eye, const render::Vec3& forward, VisibleFn visible) {
+                         const render::Vec3& eye, const render::Vec3& forward, VisibleFn visible,
+                         const Battle* battle = nullptr) {
     float best = kInspectAim;
     Inspected found;
 
-    for (const auto& a : session.actors) {
+    for (std::size_t index = 0; index < session.actors.size(); ++index) {
+        const auto& a = session.actors[index];
         float distance = 0.0f;
         const float score = detail::aim_score(eye, forward, a.position, distance);
         if (score <= best || distance > kInspectRange || !visible(a.position)) {
@@ -293,8 +301,13 @@ inline Inspected inspect(const world::MapSession& session, const data::MonsterSt
             static_cast<std::size_t>(a.monster_id) > monsters.entries().size()) {
             continue;
         }
+        // Actors of the same type share a table row but take damage independently.
+        const auto health = battle != nullptr ? battle->health_of(index) : std::pair{0, 0};
+        if (health.second > 0 && health.first <= 0)
+            continue;
         best = score;
-        found = describe(monsters.entries()[static_cast<std::size_t>(a.monster_id) - 1], spells);
+        found = describe(monsters.entries()[static_cast<std::size_t>(a.monster_id) - 1], spells,
+                         health);
     }
 
     // Decorations are not searched: the outdoor maps ship a list of what

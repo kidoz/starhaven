@@ -68,6 +68,53 @@ TEST_CASE("pauses discard wall time and deterministic frames advance exactly onc
     REQUIRE(live.hourglass_turn == 1);
 }
 
+TEST_CASE("defeat in a town region cannot leave the party on the battlefield", "[session]") {
+    GameSession live;
+    live.session.file_name = "OutB3.Odm";
+    CHECK(live.defeat_destination() == kNewGameMap);
+    live.visited_towns = {"OutD3.Odm"};
+    CHECK(live.defeat_destination() == "OutD3.Odm");
+    live.visited_towns.emplace_back("outb3.odm");
+    CHECK(live.defeat_destination() == kNewGameMap);
+    CHECK(live.visited_towns.size() == 2);
+}
+
+TEST_CASE("a long weapon recovery cannot stall the next turn", "[session]") {
+    GameSession live;
+    live.turn_based = true;
+    live.party_recovery = recovery_seconds(100);
+    live.pending_round = true;
+    REQUIRE(live.advance({}, true, {}, {}).elapsed == 1);
+    REQUIRE(live.party_recovery > 0);
+    REQUIRE(live.advance({}, true, {}, {}).elapsed == 0);
+    REQUIRE_FALSE(live.prepare_strike());
+    REQUIRE_FALSE(live.wait_turn());
+    CHECK(live.striker == 0);
+    REQUIRE(live.advance({}, true, {}, {}).elapsed == 1);
+    CHECK(live.party_recovery == 0);
+    CHECK(live.hourglass_turn == 2);
+    CHECK(live.prepare_strike());
+    CHECK_FALSE(live.pending_round);
+    REQUIRE(live.wait_turn());
+    CHECK_FALSE(live.prepare_strike());
+    REQUIRE(live.advance({}, true, {}, {}).elapsed == 1);
+    CHECK(live.hourglass_turn == 3);
+    CHECK(live.advance({}, true, {}, {}).elapsed == 0);
+}
+
+TEST_CASE("real-time attacks respect cooldowns without spending turns", "[session]") {
+    GameSession live;
+    live.party_recovery = 0.25f;
+    CHECK_FALSE(live.wait_turn());
+    CHECK_FALSE(live.prepare_strike());
+    CHECK_FALSE(live.pending_round);
+    MoveInput input;
+    input.dt = 0.25f;
+    REQUIRE(live.advance(input, true, {}, {}).elapsed == 0.25f);
+    CHECK(live.prepare_strike());
+    CHECK(live.hourglass_turn == 0);
+}
+
 TEST_CASE("equipment swaps keep the old item and stats intact on failure", "[session]") {
     Pack pack;
     Character who;
@@ -349,4 +396,37 @@ TEST_CASE("outdoor arrivals use an authored platform or a dry fallback", "[sessi
     REQUIRE(live.camera.position.x == 100);
     REQUIRE(live.camera.position.y == 180 + kEyeHeight);
     REQUIRE(live.camera.position.z == 200);
+}
+
+TEST_CASE("unequipping is atomic and keeps a broken spent wand spent", "[session]") {
+    Pack pack;
+    Character who;
+    who.equipped[0] = 7;
+    who.worn_standard[0] = 2;
+    who.worn_strength[0] = 3;
+    who.worn_special[0] = 5;
+    who.equipped_broken[0] = true;
+    who.hit_points = who.max_hit_points = 50;
+    who.spell_points = who.max_spell_points = 22;
+    EnchantPower bonus;
+    bonus.hit_points = 4;
+    bonus.spell_points = 2;
+    REQUIRE(pack.add(1, kPackWidth, kPackHeight));
+    REQUIRE_FALSE(unequip(who, pack, Slot::Weapon, 1, 2, bonus));
+    CHECK(who.equipped[0] == 7);
+    CHECK(who.hit_points == 50);
+    CHECK(who.spell_points == 22);
+    REQUIRE(pack.remove(0, 0) == 1);
+    REQUIRE(unequip(who, pack, Slot::Weapon, 1, 2, bonus));
+    CHECK(who.hit_points == 46);
+    CHECK(who.spell_points == 20);
+    CHECK(who.equipped[0] == 0);
+    REQUIRE(pack.at(0, 1) != nullptr);
+    CHECK(pack.at(0, 1)->standard_strength == 3);
+    CHECK(pack.at(0, 1)->special_bonus == 5);
+    CHECK(pack.at(0, 1)->broken);
+    CHECK(pack.at(0, 1)->charges_initialized);
+    REQUIRE(equip(who, pack, Slot::Weapon, 0, 1, 1, 1, {}, bonus, 12));
+    CHECK(who.worn_charges[0] == 0);
+    CHECK(who.max_hit_points == 50);
 }

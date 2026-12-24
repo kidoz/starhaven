@@ -4,6 +4,30 @@
 
 namespace starhaven::game {
 
+std::string GameSession::defeat_destination() const {
+    // A region with shops can itself be the battlefield. In that case
+    // use the starting town instead of reviving beside the same enemies.
+    if (!visited_towns.empty() &&
+        map_memory_key(visited_towns.back()) != map_memory_key(session.file_name))
+        return visited_towns.back();
+    return std::string(kNewGameMap);
+}
+
+bool GameSession::wait_turn() {
+    if (!turn_based || pending_round)
+        return false;
+    pending_round = true;
+    return true;
+}
+
+bool GameSession::prepare_strike() {
+    if (party_recovery > 0) {
+        (void)wait_turn();
+        return false;
+    }
+    return !turn_based || !pending_round;
+}
+
 SimulationResult GameSession::advance(const MoveInput& in, bool fly,
                                       const data::MonsterStatsTable& monster_stats,
                                       const data::SpellStatsTable& spell_stats) {

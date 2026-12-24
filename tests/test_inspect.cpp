@@ -133,6 +133,26 @@ TEST_CASE("looking at a monster inspects it", "[inspect]") {
     REQUIRE(d.title == "Archer");
 }
 
+TEST_CASE("inspection tracks the selected actor's health and skips a corpse", "[inspect]") {
+    auto session = two_things();
+    session.actors.push_back({"arc1sta", "Archer", 1, {1000, 0, 0}});
+    session.objects.clear();
+    const auto monsters = monsters_with(archer());
+    game::Battle battle;
+    battle.reset(session, monsters, 7);
+    const auto look = [&](render::Vec3 direction) {
+        return game::inspect(session, monsters, {}, {}, {}, direction, game::AlwaysVisible{},
+                             &battle);
+    };
+    REQUIRE_FALSE(
+        battle.smite(0, {7, 7}, {}, 0, "Magic", "Caster", session, monsters, {}, {}, {}, {})
+            .empty());
+    REQUIRE(look({0, 0, -1}).lines.at(0).find("HP 28/35") != std::string::npos);
+    REQUIRE(look({1, 0, 0}).lines.at(0).find("HP 35/35") != std::string::npos);
+    battle.kill(0);
+    CHECK(look({0, 0, -1}).empty());
+}
+
 TEST_CASE("something too far away is not inspected", "[inspect]") {
     world::MapSession session;
     session.actors.push_back({"arc1sta", "Archer", 1, {0, 0, -100000}});
