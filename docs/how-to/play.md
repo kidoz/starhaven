@@ -109,6 +109,17 @@ world, the party). The world appears only after every step succeeds; until
 then nothing of it is rendered, simulated, or saved. Map music starts when the
 world is live.
 
+## Explore and talk
+
+Move with `W A S D` and look with the mouse. Aim at a nearby door, object
+or enemy and press `Space` to interact or strike. At a counter press `T`
+to talk, use the left and right arrows to change speakers, and choose a
+numbered topic. Press `T` again to return to the counter or `B` to leave.
+
+Outdoors, press `G` and choose a numbered destination. Each crossing takes
+five days and costs no gold. Press `Esc` to cancel. The
+[main quest guide](main-quest.md) has a region grid and story spoilers.
+
 ## Saving in the world
 
 - `F5` writes the current slot.
@@ -144,7 +155,9 @@ or exposes a half-built world.
 ## Verify the journey
 
 The optional acceptance run skips the movies, starts a party, walks, toggles
-turn mode, saves and reloads. It prints a result for each step.
+turn mode, saves and reloads. From New Sorpigal the first run also travels to
+Castle Ironfist and changes speakers after saving. The second run loads
+the original slot. Each step prints its result.
 
 ```bash
 just smoke                                  # uses STARHAVEN_GAME_DIR

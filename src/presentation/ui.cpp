@@ -46,6 +46,40 @@ void fill_rect(render::Framebuffer& framebuffer, int x, int y, int width, int he
     }
 }
 
+void draw_campaign_panel(render::Framebuffer& fb, const image::Font& font,
+                         const std::vector<game::TravelRoute>& routes, bool victory,
+                         std::int64_t day) {
+    constexpr render::Color kGold{244, 210, 137, 255};
+    constexpr render::Color kPaper{238, 233, 215, 255};
+    constexpr render::Color kShadow{8, 9, 16, 255};
+    constexpr int kLeft = 99;
+    constexpr int kTop = 107;
+    fill_rect(fb, kLeft + 5, kTop + 6, 442, 254, kShadow);
+    fill_rect(fb, kLeft, kTop, 442, 254, {19, 30, 46, 255});
+    draw_border(fb, kLeft, kTop, 442, 254, kGold);
+    draw_border(fb, kLeft + 5, kTop + 5, 432, 244, {107, 94, 73, 255});
+    const auto line = [&](int dy, const std::string& text, render::Color color) {
+        game::draw_text(fb, font, kLeft + 28, kTop + dy, text, color, kShadow);
+    };
+    line(22, victory ? "Victory" : "Overland travel", kGold);
+    fill_rect(fb, kLeft + 28, kTop + 51, 386, 1, {107, 94, 73, 255});
+    if (victory) {
+        line(72, "The Hive has fallen.", kPaper);
+        line(109, "Your party saved Enroth on day " + std::to_string(day) + ".", kPaper);
+        line(151, "Your journal keeps the record of your deeds.", kPaper);
+        line(207, "Enter    Continue exploring", kGold);
+    } else {
+        for (std::size_t i = 0; i < routes.size() && i < 4; ++i) {
+            const auto& route = routes[i];
+            line(66 + static_cast<int>(i) * 31, std::to_string(i + 1) + "     " + route.destination,
+                 kPaper);
+            game::draw_text(fb, font, kLeft + 326, kTop + 66 + static_cast<int>(i) * 31,
+                            std::to_string(route.days) + " days", kGold, kShadow);
+        }
+        line(207, "Choose a number to travel.  Esc    Cancel", kGold);
+    }
+}
+
 // Draw a decoded bitmap straight into the framebuffer, one pixel to one
 // pixel. The portraits are 59x79 and belong on the panel at their own size.
 void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top) {

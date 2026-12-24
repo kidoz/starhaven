@@ -49,6 +49,9 @@ void draw_border(render::Framebuffer& framebuffer, int x, int y, int width, int 
 void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top);
 void blit_gauge(render::Framebuffer& fb, const render::Texture& texture, int left, int top,
                 float frac);
+void draw_campaign_panel(render::Framebuffer& fb, const image::Font& font,
+                         const std::vector<game::TravelRoute>& routes, bool victory,
+                         std::int64_t day);
 void draw_frame(render::SceneRenderer& scene, assets::AssetCache& cache);
 std::vector<starhaven::data::SpellSchool> schools_known(const game::Character& who);
 void draw_book(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,

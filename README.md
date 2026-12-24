@@ -30,10 +30,12 @@ and stores saves separately.
 Explore outdoor areas and dungeons, switch between real-time and turn-based
 combat, learn spells, hire companions, trade, travel and save your party.
 
-All 55 playable maps load in the installation check. Scripted quest tests
-supply prerequisites and check individual outcomes. A continuous campaign
-playthrough remains unverified. See [campaign coverage](docs/explanation/campaign-completion.md)
-and [known gaps](docs/open-questions.md).
+All 55 playable maps load in the installation check. A fresh party can reach
+the ending in the [main quest check](docs/explanation/campaign-completion.md#main-quest-check).
+It tests interactions and saves. Walking every route and surviving every
+fight still need playtesting.
+
+[Follow the main quest](docs/how-to/main-quest.md) · [Known gaps](docs/open-questions.md)
 
 ## Contributing
 

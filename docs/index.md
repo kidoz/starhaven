@@ -30,6 +30,8 @@ behavior stays explicit in the open-question register.
 - [Campaign completion](explanation/campaign-completion.md) and
   [event-script coverage](explanation/event-script-coverage.md) describe
   what the tests establish and where gaps remain.
+- [Follow the main quest](how-to/main-quest.md) covers travel, the council,
+  the Oracle and the ending. It contains spoilers.
 - [Play StarHaven](how-to/play.md) covers launch, installation recovery,
   party creation, saves and error messages.
 - [LOD archives](formats/lod.md) and

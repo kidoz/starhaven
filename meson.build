@@ -204,6 +204,11 @@ executable('ddm_info', 'tools/ddm_info.cpp',
   install : true,
 )
 
+executable('campaign', 'tools/campaign.cpp',
+  dependencies : starhaven_dep,
+  install : false,
+)
+
 executable('completion_census', 'tools/completion_census.cpp',
   dependencies : starhaven_dep,
   install : false,

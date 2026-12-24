@@ -5,6 +5,8 @@ doc_type: explanation
 status: partial
 last_updated: 2026-12-24
 source_files:
+  - src/game/campaign.cpp
+  - tools/campaign.cpp
   - src/game/completion.cpp
   - src/game/script_walk.hpp
   - src/game/save.cpp
@@ -133,12 +135,54 @@ state. The synthetic reward/travel/return/save/reload regression also checks
 found gold, packed and waiting chest rewards, doors, and defeated enemies.
 This verifies the engine's state lifecycle, not an uninterrupted MM6 campaign.
 
+## Main quest check
+
+`just campaign` builds and runs a single party from New Game through the
+[main quest](../how-to/main-quest.md) using the installed data. It starts
+with the ordinary letter and opening assignment. Each subsequent quest
+item, topic change, seal and award must come from play commands. It checks
+that the exit cannot grant victory before the Queen falls, that the Ritual
+is consumed on success and that the Hive stays sealed after reloading.
+
+The local run reached the ending after 102 event calls. Leaving the Hive
+and trying the sealed entrance brought the totals to 104 calls and 80 map
+transfers. Three in-memory save round trips restored the party and map
+memories. The journal measured 17/52 quests, 11/58 awards and 0/93 notes
+(13%). Award 35 is outside the script-granted manifest.
+
+The check selects a nearby point on terrain or a floor and uses the game's
+aiming rules for placed interactions. It checks opening hours, current
+speakers and topics, takes chest rewards and makes weapon attacks. It moves
+between those points directly and omits trap damage, combat timing and
+enemy turns. It cannot certify walking paths, fight balance or all optional
+quests. The separate [startup check](../how-to/play.md#verify-the-journey)
+exercises SDL input and on-disk saves.
+
+### Progression rules
+
+- The engine records each distinct open stable visited after accepting the
+  survey. Visiting all nine sets bit 117. The acceptance and turn-in scripts
+  name the gates. The visit rule is `inferred`.
+- After council clearance, Enter at the council invokes the transfer in
+  Free Haven event 153. The event exists without a clickable surface.
+  The counter shortcut and five-day overland travel are StarHaven choices.
+- The [library audience](../formats/text-tables.md#the-kings-library-carries-the-archibald-machinery)
+  depends on the bell. The [Queen's defeat](../formats/party-record.md)
+  sets bit 202. Hive event 60 checks that bit and the Ritual, then sets bit
+  237 and grants award 36. Both ending markers survive saving.
+- Local variables 105–204 travel with their map. On departure, the engine
+  stores them under map-specific keys above the script range. Returning to
+  an expired map discards its parked values. Earlier saves retain the active
+  values they recorded. The engine cannot reconstruct older maps' lost
+  switches.
+
 ## Reproduction
 
 With the user's own installation configured:
 
 ```bash
 export STARHAVEN_GAME_DIR=/path/to/MM6
+just campaign
 ./buildDir/completion_census "$STARHAVEN_GAME_DIR/data"
 ./buildDir/evt_info --arc
 meson test -C buildDir completion script_walk save save_repository --print-errorlogs

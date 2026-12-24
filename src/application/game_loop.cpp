@@ -99,6 +99,8 @@ void print_usage(const char* argv0) {
               << "  Shift      move faster\n"
               << "  Mouse      look around\n"
               << "  Arrows     look left/right/up/down\n"
+              << "  G          travel to an adjacent outdoor region\n"
+              << "  T          talk at a counter, Left/Right change speaker, B leaves\n"
               << "  Tab        list the establishments on this map\n"
               << "  C          the character sheet; 1-4 choose a character\n"
               << "  I          the inventory; walk over a thing to pick it up\n"
@@ -193,6 +195,8 @@ int run(int argc, char** argv) {
     bool list_only = false;
     bool show_labels = false;
     bool show_directory = false;
+    bool show_victory = false;
+    std::vector<game::TravelRoute> overland;
     int bench_frames = 0;
     bool have_pos = false;
     std::optional<std::filesystem::path> command_line_install;
@@ -772,7 +776,7 @@ int run(int argc, char** argv) {
     (void)data::load_random_items(data_dir, random_items);
     (void)data::load_standard_bonuses(data_dir, standard_bonuses);
     (void)data::load_special_bonuses(data_dir, special_bonuses);
-    auto shops_here = all_buildings.on_map(data::map_code_of(session.file_name));
+    auto shops_here = all_buildings.for_session(session.file_name);
 
     auto& gold = live.gold;
     // Food rations, the counter quest events give to and take from and a
@@ -905,37 +909,8 @@ int run(int argc, char** argv) {
         return standing;
     };
 
-    // The design table's row and the session's building are two views of one
-    // establishment, joined by the row id. The people answered are as the
-    // quest chain has them: whoever an event moved away is gone, and whoever
-    // it moved here from elsewhere on this map stands at this counter. A
-    // person moved in from another map cannot be seated — their record is
-    // not in this session.
-    const auto people_of = [&](const data::BuildingStatsEntry& shop) {
-        std::vector<world::SessionNpc> out;
-        std::set<int> seated;
-        for (const auto& b : session.buildings) {
-            for (const auto& person : b.people) {
-                const auto moved = script_state.npc_places.find(person.npc_id);
-                const bool placed_here = moved != script_state.npc_places.end()
-                                             ? moved->second == shop.id
-                                             : b.building_id == shop.id;
-                if (placed_here) {
-                    seated.insert(person.npc_id);
-                    out.push_back(person);
-                }
-            }
-        }
-        // Whoever the chain sent here from anywhere else — Archibald to
-        // his library — arrives off the full roster.
-        for (const auto& person : session.everyone) {
-            const auto moved = script_state.npc_places.find(person.npc_id);
-            if (moved != script_state.npc_places.end() && moved->second == shop.id &&
-                !seated.contains(person.npc_id)) {
-                out.push_back(person);
-            }
-        }
-        return out;
+    const auto people_of = [&](const data::BuildingStatsEntry& room) {
+        return live.occupants(room.id);
     };
     // A door in the world: the entrance establishments — Dungeon Ent,
     // Castle Ent and their kin — join their maps by name: 34 of the 39
@@ -1280,20 +1255,6 @@ int run(int argc, char** argv) {
         // The b take when the face has one for this line, else the a.
         const bool other = (SDL_GetTicks() / 731) % 2 == 1 && ambient.has(name + 'b');
         ambient.play_once(name + (other ? 'b' : 'a'));
-    };
-
-    // A person as the quest chain has rewritten them: topic slots overridden
-    // by the walked events' own opcode-39 steps, so Andover offers the next
-    // thing once the letter is paid for. Where an NPC has been moved is
-    // recorded and saved but not yet drawn.
-    const auto patched = [&](world::SessionNpc person) {
-        for (int slot = 0; slot < 3; ++slot) {
-            if (const auto it = script_state.npc_topics.find({person.npc_id, slot});
-                it != script_state.npc_topics.end()) {
-                person.topics[static_cast<std::size_t>(slot)] = it->second;
-            }
-        }
-        return person;
     };
 
     // The named conditions a spell can set, matched by the spell's own name
@@ -1652,7 +1613,7 @@ int run(int argc, char** argv) {
     // Accuracy — the prose join's own order — where the sheet's runs the
     // other way, hence the index maps.
     const auto reward_note = [&](const game::WalkOutcome& outcome, std::size_t acting_member,
-                                 std::int64_t found_gold) -> std::string {
+                                 int food_before) -> std::string {
         static constexpr std::size_t kEventStatOrder[7] = {0, 1, 2, 3, 5, 4, 6};
         static constexpr const char* kStatNames[7] = {
             "Might", "Intellect", "Personality", "Endurance", "Speed", "Accuracy", "Luck"};
@@ -1704,26 +1665,12 @@ int run(int argc, char** argv) {
         }
         if (outcome.gold_found > 0) {
             speak(party[0], 30);  // line 30: the finder's word
-            add("+" + std::to_string(found_gold) + " gold found");
+            add("+" + std::to_string(outcome.gold_found) + " gold found");
         }
-        if (script_state.experience > 0) {
-            // A hired teacher's percent rides on top; the best one speaks
-            // for the party rather than stacking. `inferred`
-            int bonus = 0;
-            for (const auto& h : hirelings) {
-                bonus = std::max(bonus, h.benefit.experience_percent);
-            }
-            const int paid = script_state.experience + script_state.experience * bonus / 100;
-            for (auto& member : party) {
-                member.experience += paid;
-            }
-            add("+" + std::to_string(paid) + " experience");
-            script_state.experience = 0;
-        }
-        if (script_state.food > party_food) {
-            add("+" + std::to_string(script_state.food - party_food) + " food");
-        }
-        party_food = script_state.food;
+        if (outcome.experience_paid > 0)
+            add("+" + std::to_string(outcome.experience_paid) + " experience");
+        if (party_food > food_before)
+            add("+" + std::to_string(party_food - food_before) + " food");
         auto& who = party[acting_member];
         if (outcome.healed_hp > 0) {
             who.hit_points = std::min(who.max_hit_points, who.hit_points + outcome.healed_hp);
@@ -1807,7 +1754,7 @@ int run(int argc, char** argv) {
             session.music_track > 0) {
             (void)music.start(install_root, session.music_track);
         }
-        shops_here = all_buildings.on_map(data::map_code_of(session.file_name));
+        shops_here = all_buildings.for_session(session.file_name);
         note_town();
         bake_lights();
         bake_sector_bounds();
@@ -1826,6 +1773,9 @@ int run(int argc, char** argv) {
         spell_bursts.clear();
         map_colors_ready = false;
         show_map = false;
+        show_victory = false;
+        show_directory = false;
+        overland.clear();
 
         refresh_decoration_sounds();
         SDL_SetWindowTitle(
@@ -1890,6 +1840,8 @@ int run(int argc, char** argv) {
     bool smoke_shop_seen = false;
     bool smoke_event_ran = false;
     bool smoke_saved = false;
+    bool smoke_overland = false;
+    std::int64_t smoke_departed = 0;
     std::string smoke_trace;
     auto smoke_press = [](SDL_Keycode key) {
         SDL_Event synthetic{};
@@ -2055,6 +2007,44 @@ int run(int argc, char** argv) {
                     } else {
                         smoke_fail("save", smoke_saved ? slot.message : "slot was not written");
                     }
+                    // Leave the saved party in place for the independent load leg.
+                    // Exercise travel and both speakers on the running copy.
+                    smoke_overland = data::map_code_of(session.file_name) == "E3" &&
+                                     !script_message.active() && open_shop < 0;
+                    if (smoke_overland) {
+                        smoke_departed = clock.day();
+                        smoke_press(SDLK_G);
+                    }
+                }
+                if (smoke_mode == 1 && smoke_overland) {
+                    if (at == 252) {
+                        for (std::size_t i = 0; i < overland.size(); ++i)
+                            if (data::map_code_of(overland[i].map_file) == "D3")
+                                smoke_press(SDLK_1 + static_cast<SDL_Keycode>(i));
+                    }
+                    if (at == 255) {
+                        if (data::map_code_of(session.file_name) == "D3" &&
+                            clock.day() == smoke_departed + 5 && overland.empty()) {
+                            smoke_pass("travel", "reached D3 after five days");
+                            walk_on_start = 43;
+                        } else {
+                            smoke_fail("travel", "expected D3 after five days");
+                        }
+                    }
+                    if (at == 258)
+                        smoke_press(SDLK_T);
+                    if (at == 260)
+                        smoke_press(SDLK_RIGHT);
+                    if (at == 262) {
+                        if (open_shop >= 0 &&
+                            shops_here[static_cast<std::size_t>(open_shop)]->id == 154 &&
+                            talking_to == 1)
+                            smoke_pass("audience", "changed speakers in the throne room");
+                        else
+                            smoke_fail("audience", "second throne room speaker unavailable");
+                    }
+                }
+                if (smoke_mode == 1 && at == 264) {
                     smoke_line("result", smoke_failures == 0 ? "PASS" : "FAIL",
                                std::to_string(smoke_failures) + " failing steps");
                     running = false;
@@ -2159,19 +2149,6 @@ int run(int argc, char** argv) {
                     launches.push_back(std::move(bolt));
                 }
             }
-            live.update_month();
-            for (const int killed : battle.take_kills()) {
-                kills_this_month.insert(killed);
-                // What a death costs the party's standing: fifty, once per body,
-                // as the death handler takes it. Prison waits at the bound.
-                if (game::reputation_after_death(reputation)) {
-                    game::PartyRecord standing_record{reputation, party_deaths, prison_terms};
-                    game::serve_prison_term(standing_record, script_state.awards);
-                    reputation = standing_record.reputation;
-                    prison_terms = standing_record.prison_terms;
-                    shop_said = "The watch has seen enough. A term is served.";
-                }
-            }
             for (const auto& noise : battle.take_noises()) {
                 if (noise.actor >= session.actors.size()) {
                     continue;
@@ -2219,6 +2196,29 @@ int run(int argc, char** argv) {
                 } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                            event.button.button == SDL_BUTTON_LEFT) {
                     script_message.dismiss();
+                }
+            } else if (show_victory) {
+                if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+                    (event.key.key == SDLK_RETURN || event.key.key == SDLK_ESCAPE ||
+                     event.key.key == SDLK_KP_ENTER))
+                    show_victory = false;
+            } else if (!overland.empty()) {
+                if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat)
+                    continue;
+                const auto key = event.key.key;
+                if (key == SDLK_ESCAPE || key == SDLK_G)
+                    overland.clear();
+                else if (key >= SDLK_1 && key <= SDLK_9 && key - SDLK_1 < overland.size()) {
+                    const auto route = overland[key - SDLK_1];
+                    if (open_map(route.map_file, true, {0, route.days})) {
+                        live.arrive_at_start();
+                        pick_up_message = "After " + std::to_string(route.days) +
+                                          " days you arrive in " + session.title();
+                    } else {
+                        overland.clear();
+                        pick_up_message = "The road is closed";
+                    }
+                    pick_up_shown = SDL_GetTicks();
                 }
             } else if (queued_script) {
                 // Dispatch the selected NPC event before accepting another action.
@@ -2548,6 +2548,16 @@ int run(int argc, char** argv) {
                 // pixels square either way.
                 fullscreen = !fullscreen;
                 SDL_SetWindowFullscreen(window, fullscreen);
+            } else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+                       event.key.key == SDLK_G && startup.world_active() && open_shop < 0 &&
+                       shown_pack < 0 && shown_member < 0 && !rest_screen) {
+                overland = game::overland_routes(session.file_name, map_stats);
+                if (overland.empty()) {
+                    pick_up_message = "Return outdoors to travel overland";
+                    pick_up_shown = SDL_GetTicks();
+                } else {
+                    show_directory = false;
+                }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_TAB) {
                 show_directory = !show_directory;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_C) {
@@ -2837,6 +2847,17 @@ int run(int argc, char** argv) {
                         }
                     }
                 }
+            } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop >= 0 && talking_to >= 0 &&
+                       (event.key.key == SDLK_LEFT || event.key.key == SDLK_RIGHT)) {
+                const auto people = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
+                const int size = static_cast<int>(people.size());
+                if (talking_to < size)
+                    greeted_npcs.insert(people[static_cast<std::size_t>(talking_to)].npc_id);
+                talking_to =
+                    size == 0 ? -1
+                              : (talking_to + size + (event.key.key == SDLK_RIGHT ? 1 : -1)) % size;
+                talk_answer.clear();
+                approaches_used.clear();
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_T &&
                        open_shop >= 0) {
                 // Talk to whoever the NPC table puts in this establishment.
@@ -2846,12 +2867,17 @@ int run(int argc, char** argv) {
                         greeted_npcs.insert(met[static_cast<std::size_t>(talking_to)].npc_id);
                     }
                 }
-                talking_to = talking_to >= 0 ? -1 : 0;
+                talking_to =
+                    talking_to >= 0 ||
+                            people_of(*shops_here[static_cast<std::size_t>(open_shop)]).empty()
+                        ? -1
+                        : 0;
                 talk_answer.clear();
                 approaches_used.clear();
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_B &&
                        open_shop >= 0) {
                 open_shop = -1;
+                talking_to = -1;
                 shop_said.clear();
             } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop >= 0 &&
                        event.key.key == SDLK_F) {
@@ -3032,9 +3058,13 @@ int run(int argc, char** argv) {
                        (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) &&
                        (shops_here[static_cast<std::size_t>(open_shop)]->type == "Town Hall" ||
                         shops_here[static_cast<std::size_t>(open_shop)]->type == "City Council")) {
-                if (const auto* head = bounty_of(); head != nullptr &&
-                                                    bounty_month_paid != bounty_month() &&
-                                                    kills_this_month.contains(head->id)) {
+                if (const auto transfer =
+                        live.council_event(shops_here[static_cast<std::size_t>(open_shop)]->id)) {
+                    queued_script = game::ScriptContinuation{
+                        session.file_name, *transfer, -1, false, false, {}};
+                } else if (const auto* head = bounty_of(); head != nullptr &&
+                                                           bounty_month_paid != bounty_month() &&
+                                                           kills_this_month.contains(head->id)) {
                     const int purse = head->level * 100;
                     gold += purse;
                     bounty_month_paid = bounty_month();
@@ -3051,9 +3081,11 @@ int run(int argc, char** argv) {
                 const std::string inside =
                     entrance_map_of(*shops_here[static_cast<std::size_t>(open_shop)]);
                 open_shop = -1;
+                talking_to = -1;
                 shop_said.clear();
                 ambient.stop_room();
                 if (open_map(inside)) {
+                    live.arrive_at_start();
                     pick_up_message = "The party descends";
                     pick_up_shown = SDL_GetTicks();
                 }
@@ -3136,7 +3168,7 @@ int run(int argc, char** argv) {
                     // taken — the letter is handed over and the purse fills.
                     const auto here = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
                     if (talking_to < static_cast<int>(here.size())) {
-                        const auto person = patched(here[static_cast<std::size_t>(talking_to)]);
+                        const auto person = here[static_cast<std::size_t>(talking_to)];
                         const int id =
                             game::topic_id(person, dialogue, static_cast<std::size_t>(chosen));
                         talk_answer.clear();
@@ -3343,10 +3375,19 @@ int run(int argc, char** argv) {
                                           std::to_string(shop.closes);
                         pick_up_shown = SDL_GetTicks();
                     } else {
-                        open_shop = chosen;
+                        const auto audience = live.audience(shop.id);
+                        const auto room = std::ranges::find_if(
+                            shops_here, [&](const auto* b) { return b->id == audience; });
+                        open_shop = room == shops_here.end()
+                                        ? chosen
+                                        : static_cast<int>(room - shops_here.begin());
+                        talking_to = -1;
                         shop_stock =
                             stock_for(shop, static_cast<std::uint32_t>(shop.id) * 2654435761U);
                         shop_said.clear();
+                        if (const int visited = live.survey_stable(shop.id); visited > 0)
+                            shop_said =
+                                "Prices recorded at " + std::to_string(visited) + " of 9 stables";
                     }
                 } else if (shown_member >= 0 && chosen >= 4 && chosen < 9) {
                     // Raise the numbered skill, at the staircase's price.
@@ -3743,7 +3784,7 @@ int run(int argc, char** argv) {
                 // news table — and the fifty-gold bribe are the engine's.
                 const auto here = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
                 if (talking_to < static_cast<int>(here.size())) {
-                    const auto person = patched(here[static_cast<std::size_t>(talking_to)]);
+                    const auto person = here[static_cast<std::size_t>(talking_to)];
                     const auto* personality = personalities.find(person.personality);
                     const int which = static_cast<int>(event.key.key - SDLK_5);
                     const game::Speech who{person.name, party[0].name,
@@ -3795,7 +3836,7 @@ int run(int argc, char** argv) {
                 // cost — or let a follower go. Two seats, the panel's own.
                 const auto here = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
                 if (talking_to < static_cast<int>(here.size())) {
-                    const auto person = patched(here[static_cast<std::size_t>(talking_to)]);
+                    const auto person = here[static_cast<std::size_t>(talking_to)];
                     const auto hired =
                         std::find_if(hirelings.begin(), hirelings.end(),
                                      [&](const auto& h) { return h.npc_id == person.npc_id; });
@@ -4244,7 +4285,8 @@ int run(int argc, char** argv) {
         in.right = startup.world_active() && keys[SDL_SCANCODE_D];
         in.down = startup.world_active() && keys[SDL_SCANCODE_Q];
         in.up = startup.world_active() && keys[SDL_SCANCODE_E];
-        const bool message_paused = script_message.active() || queued_script.has_value();
+        const bool message_paused = script_message.active() || queued_script.has_value() ||
+                                    !overland.empty() || show_victory || open_shop >= 0;
         const int steps = simulation_steps.advance(game::FixedSteps::Clock::now(),
                                                    startup.world_active() && !message_paused,
                                                    smoke_mode != 0 || !screenshot.empty());
@@ -4328,42 +4370,7 @@ int run(int argc, char** argv) {
         }
         game::AimedFace aimed{};
         std::optional<game::DecorationInteraction> aimed_decoration;
-        if (startup.world_active()) {
-            {
-                int xp_bonus = 0;
-                for (const auto& h : hirelings) {
-                    xp_bonus = std::max(xp_bonus, h.benefit.experience_percent);
-                }
-                battle.award(party, xp_bonus);
-                // The experience is banked and no more: the executable raises
-                // no level by itself, so it is the training hall that spends it.
-            }
-            // What the kills left: the gold goes to the purse, the items to
-            // whichever pack has room, and one line names the lot.
-            std::string found_text;
-            if (int found = battle.take_gold(); found > 0) {
-                int gold_bonus = 0;
-                for (const auto& h : hirelings) {
-                    gold_bonus = std::max(gold_bonus, h.benefit.gold_percent);
-                }
-                found += found * gold_bonus / 100;
-                gold += found;
-                found_text = std::to_string(found) + " gold";
-            }
-            for (auto rolled : battle.take_loot()) {
-                if (const auto* row = item_stats.at(static_cast<std::size_t>(rolled.item_id))) {
-                    rolled.identified = arrives_identified(*row);
-                    script_item_state.pending.push_back(rolled);
-                }
-            }
-            if (!found_text.empty()) {
-                pick_up_message = "You find " + found_text;
-                pick_up_shown = SDL_GetTicks();
-            }
-            if (const int cut = battle.take_stolen(); cut > 0) {
-                gold = std::max(0, gold - cut);
-            }
-
+        if (startup.world_active() && !show_victory && overland.empty()) {
             live.tick_conditions();
 
             // Nobody left standing: the party loses. Somebody drags the four
@@ -4593,25 +4600,13 @@ int run(int argc, char** argv) {
                         request.decoration = aimed_decoration->index;
                 }
                 queued_script.reset();
-                // The walker's view of the purse and the packs.
-                script_state.gold = gold;
-                script_state.food = party_food;
-                script_state.items.clear();
-                for (const auto& pack : packs) {
-                    for (const auto& carried : pack.items()) {
-                        script_state.items.push_back(carried.item_id);
-                    }
-                }
-                for (const auto& item : script_item_state.pending) {
-                    script_state.items.push_back(item.item_id);
-                }
                 const bool local = !request.global;
-                for (std::size_t i = 0; i < party.size(); ++i) {
-                    party[i].quick_spell = quick[i];
-                }
-                const game::WalkOutcome outcome = game::walk_party_event(
-                    local ? session.script : global_script, request, script_state, party,
-                    shown_member, &script_item_generator);
+                const int food_before = party_food;
+                const bool already_won = live.won();
+                const auto outcome = live.interact(global_script, request, shown_member, item_stats,
+                                                   &script_item_generator);
+                if (!already_won && live.won())
+                    show_victory = true;
                 if (exercise_event && request.event == smoke_event)
                     smoke_event_ran = outcome.ran;
                 report_script_gaps(outcome, local ? session.file_name : "GLOBAL.EVT",
@@ -4629,10 +4624,8 @@ int run(int argc, char** argv) {
                     }
                 }
                 apply_decorations(outcome);
-                const auto found_gold = game::settle_script_gold(
-                    script_state, outcome,
-                    game::best_hired(hirelings, &game::HireBenefit::gold_percent), gold);
-                const std::string rewards = reward_note(outcome, request.actor->member, found_gold);
+                const std::string rewards =
+                    reward_note(outcome, request.actor->member, food_before);
 
                 // What it said, resolved before any travel drops these strings.
                 // The map's own events speak through its `.STR`; the global
@@ -4674,8 +4667,6 @@ int run(int argc, char** argv) {
                     pending_round = false;
                 }
 
-                game::apply_script_items(outcome.item_changes, packs, script_item_state,
-                                         item_stats);
                 if (!outcome.failed_items.empty()) {
                     said_text += (said_text.empty() ? "" : "  ") +
                                  std::string("An item reward could not be created.");
@@ -4798,17 +4789,8 @@ int run(int argc, char** argv) {
 
                 // A door into an establishment opens its counter.
                 if (outcome.building != 0) {
-                    // Award 35, Freed Archibald, is granted by no script — the
-                    // measured negative — and everything about it converges on
-                    // the King's Library, row 168: its three 2DEvents rows are
-                    // the statue, freed and gone screens, and the two stray NPC
-                    // plates are its extra rows' ids. The executable does the
-                    // freeing; this engine reads walking in as the deed, and
-                    // marks the trigger's true precondition `unknown`.
-                    if (outcome.building == 168 && !script_state.awards.contains(35)) {
-                        script_state.awards.insert(35);
-                        pick_up_message = "The statue stirs: Archibald Ironfist is freed";
-                        pick_up_shown = SDL_GetTicks();
+                    if (outcome.building == 601) {
+                        said_text = "The sequence needs containment. Return with the Ritual.";
                     }
                     for (std::size_t i = 0; i < shops_here.size(); ++i) {
                         if (static_cast<std::uint32_t>(shops_here[i]->id) != outcome.building) {
@@ -4823,9 +4805,13 @@ int run(int argc, char** argv) {
                             break;
                         }
                         open_shop = static_cast<int>(i);
+                        talking_to = -1;
                         shop_stock = stock_for(*shops_here[static_cast<std::size_t>(open_shop)],
                                                outcome.building * 2654435761U);
                         shop_said.clear();
+                        if (const int visited = live.survey_stable(shops_here[i]->id); visited > 0)
+                            shop_said =
+                                "Prices recorded at " + std::to_string(visited) + " of 9 stables";
                         break;
                     }
                 }
@@ -4898,19 +4884,11 @@ int run(int argc, char** argv) {
                     // The chest's own slots: the designers' fixed items and the
                     // −1..−6 placeholders the generator resolves against the
                     // map's treasure class.
-                    static const std::vector<world::MapItemInstance> kNoSlots;
-                    const auto& slots = chest_index < session.chest_items.size()
-                                            ? session.chest_items[chest_index]
-                                            : kNoSlots;
-                    auto rewards = game::chest_contents(
-                        slots, static_cast<std::size_t>(session.treasure_level), random_items,
-                        item_stats, standard_bonuses, special_bonuses,
-                        static_cast<std::uint32_t>(outcome.chest + 1) * 40503U);
-                    std::erase_if(rewards, [&](const auto& item) {
-                        return item.item_id <= 0 ||
-                               item_stats.at(static_cast<std::size_t>(item.item_id)) == nullptr;
-                    });
-                    for (auto& item : rewards) {
+                    const auto first = script_item_state.pending.size();
+                    (void)live.claim_chest(outcome.chest, random_items, item_stats,
+                                           standard_bonuses, special_bonuses);
+                    for (std::size_t i = first; i < script_item_state.pending.size(); ++i) {
+                        auto& item = script_item_state.pending[i];
                         const auto& row = *item_stats.at(static_cast<std::size_t>(item.item_id));
                         item.identified = item.identified || arrives_identified(row);
                         took +=
@@ -4919,8 +4897,6 @@ int run(int argc, char** argv) {
                                                      ? row.name
                                                      : row.unidentified_name);
                     }
-                    (void)game::claim_chest_items(outcome.chest, rewards, opened_chests,
-                                                  script_item_state);
                     said_text = took.empty() ? "The chest is empty" : took;
                     // The chest's own face: its record's first word is the
                     // DCHEST row, and that table's art runs CHEST01..CHEST08.
@@ -5198,6 +5174,54 @@ int run(int argc, char** argv) {
                     }
                 }
             }
+            live.update_month();
+            for (const int killed : battle.take_kills()) {
+                live.credit_kill(killed);
+                // What a death costs the party's standing: fifty, once per body,
+                // as the death handler takes it. Prison waits at the bound.
+                if (game::reputation_after_death(reputation)) {
+                    game::PartyRecord standing_record{reputation, party_deaths, prison_terms};
+                    game::serve_prison_term(standing_record, script_state.awards);
+                    reputation = standing_record.reputation;
+                    prison_terms = standing_record.prison_terms;
+                    shop_said = "The watch has seen enough. A term is served.";
+                }
+            }
+            {
+                int xp_bonus = 0;
+                for (const auto& h : hirelings) {
+                    xp_bonus = std::max(xp_bonus, h.benefit.experience_percent);
+                }
+                battle.award(party, xp_bonus);
+                // The experience is banked and no more: the executable raises
+                // no level by itself, so it is the training hall that spends it.
+            }
+            // What the kills left: the gold goes to the purse, the items to
+            // whichever pack has room, and one line names the lot.
+            std::string found_text;
+            if (int found = battle.take_gold(); found > 0) {
+                int gold_bonus = 0;
+                for (const auto& h : hirelings) {
+                    gold_bonus = std::max(gold_bonus, h.benefit.gold_percent);
+                }
+                found += found * gold_bonus / 100;
+                gold += found;
+                found_text = std::to_string(found) + " gold";
+            }
+            for (auto rolled : battle.take_loot()) {
+                if (const auto* row = item_stats.at(static_cast<std::size_t>(rolled.item_id))) {
+                    rolled.identified = arrives_identified(*row);
+                    script_item_state.pending.push_back(rolled);
+                }
+            }
+            if (!found_text.empty()) {
+                pick_up_message = "You find " + found_text;
+                pick_up_shown = SDL_GetTicks();
+            }
+            if (const int cut = battle.take_stolen(); cut > 0) {
+                gold = std::max(0, gold - cut);
+            }
+
             if (!message_paused && !script_message.active()) {
                 for (auto it = script_item_state.pending.begin();
                      it != script_item_state.pending.end();) {
@@ -5595,13 +5619,18 @@ int run(int argc, char** argv) {
         if (talking_to >= 0 && open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
             const auto here = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
             if (talking_to < static_cast<int>(here.size())) {
-                const auto person = patched(here[static_cast<std::size_t>(talking_to)]);
+                const auto person = here[static_cast<std::size_t>(talking_to)];
                 draw_conversation(scene, font, cache, person.npc_id,
                                   game::talk_to(person, dialogue, personalities, trade_talk, clock,
                                                 interface_words, party[0].name,
                                                 game::face_is_female(party[0].face),
                                                 standing_for(person.npc_id)),
                                   talk_answer, shops_here[static_cast<std::size_t>(open_shop)]);
+                if (here.size() > 1)
+                    game::draw_text(scene.framebuffer(), font, 12, 12,
+                                    "Left / Right    Speaker " + std::to_string(talking_to + 1) +
+                                        " of " + std::to_string(here.size()),
+                                    {245, 220, 150, 255}, {0, 0, 0, 255});
             }
         } else if (open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
             data::BuildingStatsEntry shop = *shops_here[static_cast<std::size_t>(open_shop)];
@@ -5619,6 +5648,9 @@ int run(int argc, char** argv) {
             } else if (shop.type == "Town Hall" || shop.type == "City Council") {
                 dress_service(scene, font, cache, shop);
                 const auto* head = bounty_of();
+                if (live.council_event(shop.id))
+                    game::draw_text(scene.framebuffer(), font, 184, 275, "Enter   Visit the Oracle",
+                                    {245, 220, 150, 255}, {0, 0, 0, 255});
                 const int line2 = font.height() + 2;
                 int y = 44;
                 if (head != nullptr) {
@@ -5955,6 +5987,8 @@ int run(int argc, char** argv) {
                                 std::to_string(script_item_state.pending.size()),
                             render::Color{255, 236, 170, 255}, render::Color{0, 0, 0, 255});
         }
+        if (!overland.empty() || show_victory)
+            draw_campaign_panel(scene.framebuffer(), font, overland, show_victory, clock.day() + 1);
         game::draw_script_message(scene.framebuffer(), font, script_message);
 
         SDL_UpdateTexture(screen, nullptr, scene.framebuffer().color().data(), kWidth * 4);

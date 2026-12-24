@@ -15,6 +15,7 @@ nav:
   - How-to guides:
       - Build and test: how-to/build.md
       - Play StarHaven: how-to/play.md
+      - Follow the main quest: how-to/main-quest.md
   - Open-question register: open-questions.md
   - Contributing:
       - Documentation standard: contributing/documentation-standard.md

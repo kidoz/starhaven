@@ -46,6 +46,10 @@ smoke *args: build
     python3 tools/smoke.py ./{{build_dir}}/starhaven {{args}}
     @echo "The acceptance journey passed."
 
+# Exercise the main quest with one party in the local installation.
+campaign: release
+    ./{{release_dir}}/campaign
+
 # Build and run the launcher.
 run *args: build
     ./{{build_dir}}/starhaven {{args}}
