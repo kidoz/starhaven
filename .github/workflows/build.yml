@@ -1,21 +1,28 @@
-# The portability claim's witness: the same three commands the README
-# gives, run on the three platforms it names. The game data stays where
-# it belongs — on the user's machine — so only the hermetic tests run.
+# Build and test on each target platform using synthetic fixtures only.
 name: build
 on: [push, pull_request]
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        sanitizer: [false]
+        include:
+          - os: ubuntu-latest
+            sanitizer: true
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - run: pip install meson ninja
+      - run: python -m pip install meson==1.10.1 ninja==1.13.0
       - name: SDL's Linux build dependencies
         if: runner.os == 'Linux'
         run: >
@@ -25,26 +32,23 @@ jobs:
           libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev libasound2-dev
           libpulse-dev libdbus-1-dev libudev-dev libdrm-dev libgbm-dev
           libpipewire-0.3-dev
-      # Windows has no system SDL3 or zlib; the wraps in tree build both
-      # from source, and forcing the fallback there keeps the three
-      # runners building the same code rather than whatever each has
-      # lying around. Verified end to end on macOS: clean checkout,
-      # wraps downloaded, SDL3 and zlib compiled, 66 tests green.
       - name: Configure
         run: >
           meson setup buildDir
           ${{ runner.os == 'Windows' && '--force-fallback-for=sdl3,zlib' || '' }}
+          ${{ matrix.sanitizer && '-Db_sanitize=address,undefined -Db_lundef=false' || '' }}
       - run: ninja -C buildDir
+      - run: python tools/build_inventory.py buildDir
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-inventory-${{ matrix.os }}-${{ matrix.sanitizer }}
+          path: buildDir/dependency-inventory.json
       - run: meson test -C buildDir --print-errorlogs
-      # The smoke check needs a real install, which no runner has; it is
-      # listed here so the command is on the record beside the ones that
-      # do run. Locally: `data_info --smoke` loads all 55 shipped maps.
-      - name: Whole-install smoke check (skipped without game data)
-        if: ${{ env.STARHAVEN_GAME_DIR != '' }}
-        run: ./buildDir/data_info --smoke
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
       - name: Keep the logs of a failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: meson-logs-${{ matrix.os }}
+          name: meson-logs-${{ matrix.os }}-${{ matrix.sanitizer }}
           path: buildDir/meson-logs/

@@ -43,8 +43,7 @@ smoke *args: build
         echo "Set STARHAVEN_GAME_DIR=/path/to/mm6 (or pass --game-dir DIR) to run the acceptance journey"; \
         exit 2; \
     fi
-    ./{{build_dir}}/starhaven --smoke-new {{args}} || exit 1
-    ./{{build_dir}}/starhaven --smoke-load {{args}} || exit 1
+    python3 tools/smoke.py ./{{build_dir}}/starhaven {{args}}
     @echo "The acceptance journey passed."
 
 # Build and run the launcher.
@@ -116,6 +115,7 @@ release:
         meson setup {{release_dir}} --buildtype=release; \
     fi
     meson compile -C {{release_dir}}
+    python3 tools/build_inventory.py {{release_dir}}
 
 # Time the renderer on one map, e.g. `just bench CD1.Blv`. Always optimised.
 bench map frames="60": release
