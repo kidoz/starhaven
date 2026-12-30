@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,14 +46,16 @@ bool play_opening_media(assets::AssetCache& cache, SDL_Renderer* renderer) {
     std::string warning;
     bool quit = false;
 
-    const auto finish_report = [&](const StartupMediaReport& report) {
+    const auto finish_report = [&](const StartupMediaReport& report,
+                                   std::optional<StartupAction> override_action = std::nullopt) {
         std::cout << "opening " << report.reel << ": " << startup_media_outcome_name(report.outcome)
                   << " (" << clock.frames() << " frames in " << clock.elapsed(SDL_GetTicks())
                   << " ms)\n";
         audio.stop_room();
         destroy_picture(picture);
         clock = {};
-        (void)flow.dispatch(startup_action_for_media_outcome(report.outcome));
+        (void)flow.dispatch(
+            override_action.value_or(startup_action_for_media_outcome(report.outcome)));
         if ((report.outcome == StartupMediaOutcome::Unavailable && report.reel != "jvc") ||
             report.outcome == StartupMediaOutcome::DecodeFailed) {
             warning = warning_for(report);
@@ -69,8 +72,13 @@ bool play_opening_media(assets::AssetCache& cache, SDL_Renderer* renderer) {
             }
             if (media.active() && ((event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) ||
                                    event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+                const bool escape =
+                    event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE;
                 if (const auto report = media.skip()) {
-                    finish_report(*report);
+                    finish_report(
+                        *report,
+                        escape ? std::optional<StartupAction>{StartupAction::MediaEscapeSkipped}
+                               : std::nullopt);
                 }
             }
         }

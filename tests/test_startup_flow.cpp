@@ -178,3 +178,22 @@ TEST_CASE("Quick Start publishes only after a successful load and can be retried
     REQUIRE(flow.dispatch(StartupAction::QuickStart).to == StartupState::LoadingWorld);
     CHECK(flow.dispatch(StartupAction::LoadSucceeded).to == StartupState::Playing);
 }
+
+TEST_CASE("Escape skips all opening reels to Title while non-Escape skips one reel", "[startup]") {
+    for (const auto start :
+         {StartupState::OpeningLogo, StartupState::OpeningJvc, StartupState::OpeningIntro}) {
+        StartupFlow flow{start};
+        const auto t = flow.dispatch(StartupAction::MediaEscapeSkipped);
+        REQUIRE(t.from == start);
+        REQUIRE(t.to == StartupState::Title);
+        REQUIRE_FALSE(flow.media_active());
+    }
+
+    StartupFlow logo{StartupState::OpeningLogo};
+    REQUIRE(logo.dispatch(StartupAction::MediaSkipped).to == StartupState::OpeningJvc);
+    StartupFlow jvc{StartupState::OpeningJvc};
+    REQUIRE(jvc.dispatch(StartupAction::MediaSkipped).to == StartupState::OpeningIntro);
+
+    StartupFlow credits{StartupState::Credits};
+    REQUIRE(credits.dispatch(StartupAction::MediaEscapeSkipped).to == StartupState::Title);
+}

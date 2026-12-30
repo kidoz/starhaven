@@ -55,9 +55,12 @@ StartupTransition StartupFlow::dispatch(StartupAction action) noexcept {
     case StartupState::OpeningLogo:
     case StartupState::OpeningJvc:
     case StartupState::OpeningIntro:
-        if (action == StartupAction::MediaFinished || action == StartupAction::MediaSkipped ||
-            action == StartupAction::MediaUnavailable ||
-            action == StartupAction::MediaDecodeFailed) {
+        if (action == StartupAction::MediaEscapeSkipped) {
+            state_ = StartupState::Title;
+        } else if (action == StartupAction::MediaFinished ||
+                   action == StartupAction::MediaSkipped ||
+                   action == StartupAction::MediaUnavailable ||
+                   action == StartupAction::MediaDecodeFailed) {
             if (state_ == StartupState::OpeningLogo)
                 state_ = StartupState::OpeningJvc;
             else if (state_ == StartupState::OpeningJvc)
@@ -113,6 +116,7 @@ StartupTransition StartupFlow::dispatch(StartupAction action) noexcept {
         break;
     case StartupState::Credits:
         if (action == StartupAction::MediaFinished || action == StartupAction::MediaSkipped ||
+            action == StartupAction::MediaEscapeSkipped ||
             action == StartupAction::MediaUnavailable ||
             action == StartupAction::MediaDecodeFailed || action == StartupAction::Back) {
             state_ = StartupState::Title;

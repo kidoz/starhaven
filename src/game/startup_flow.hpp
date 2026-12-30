@@ -33,6 +33,7 @@ enum class StartupAction : std::uint8_t {
     Retry,
     MediaFinished,
     MediaSkipped,
+    MediaEscapeSkipped,
     MediaUnavailable,
     MediaDecodeFailed,
     ChooseNewGame,

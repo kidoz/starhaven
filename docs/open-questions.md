@@ -54,9 +54,13 @@ are calibrated against a published gate view. Native frames at known
 poses are still needed to verify the projection, atmosphere and scale.
 
 The [opening media check](explanation/startup-journey.md#opening-media-in-mm6-12)
-found an intermediate `jvc` request in MM6 1.2. A native run must still
-establish which reels appear, what each skip input does, how the smaller
-intro is displayed and which of its two audio tracks play.
+found an intermediate `jvc` request in MM6 1.2. A Sikarugir Wine run of the
+unmodified 1.2 build confirmed the order `3dologo` → `jvc` → `MM6Intro` → Title
+and that Escape (including a held Escape) skips all remaining opening reels to
+Title without selecting a menu item — now implemented via
+`MediaEscapeSkipped`. Full-canvas intro presentation was observed in Wine.
+Bare-metal Windows confirmation, exact mouse/other-key skip scope, and which
+intro audio track is audible (plus physical audio mix) remain open.
 The [New Game routes](explanation/startup-journey.md#new-path) and
 [preset assignments](formats/party-record.md#where-a-new-game-begins)
 are supported by the 1.2 dispatcher and initialization data. Starting

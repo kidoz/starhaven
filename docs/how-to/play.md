@@ -3,7 +3,7 @@ title: Play StarHaven
 summary: Launch the engine, recover a missing installation, reach the title screen, shape a party, and save through the player journey.
 doc_type: how-to
 status: verified
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 tags:
   - starhaven
   - player
@@ -49,10 +49,12 @@ export STARHAVEN_GAME_DIR=/path/to/your/MM6/install   # contains MM6.exe and Dat
 ## Opening movies
 
 A normal launch plays the 3DO logo, the JVC reel when installed, and
-the introduction. Press a key or click once to skip the current reel.
-Holding a key does not skip the next one. Missing JVC media is silently
-bypassed. Other missing or damaged videos show a brief warning and startup
-continues in the same window.
+the introduction. Press **Escape** to skip all remaining opening videos
+straight to the title screen (matching the native 1.2 behavior observed
+under Sikarugir Wine). Pressing another key or clicking skips the current
+reel. Holding Escape does not select a title choice. Missing JVC media is
+silently bypassed. Other missing or damaged videos show a brief warning and
+startup continues in the same window.
 
 `--no-movies` goes straight from launch to the title screen. It is a
 development and accessibility option and changes nothing about saves or game
