@@ -3,7 +3,7 @@ title: "Bitmap font format (FNT)"
 summary: "Header, glyph metrics, and pixel layout for Might and Magic VI bitmap font entries."
 doc_type: reference
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-25
 tags:
   - mm6
   - font
@@ -79,9 +79,11 @@ over. On thirteen fonts every consecutive pair satisfies
 `offset[next] − offset[this] == width[this] × height`, and the last glyph ends
 exactly at the region's end. `observed`
 
-Only three byte values ever appear: **0** leaves the background alone, **1** is
-the glyph body, **255** its outline. The font says nothing about what colours
-those are. `observed`
+The three pixel values are **0**, **255** and **1**. In the decoded
+Lucida and Smallnum glyphs, 255 forms continuous strokes and 1 follows
+the lower-right edges. `observed` StarHaven leaves 0 transparent, draws
+255 in the foreground colour and uses 1 for the shadow. The choice of
+colours belongs to the caller.
 
 ## Two traps
 

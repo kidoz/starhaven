@@ -11,8 +11,8 @@ namespace starhaven::image {
 // One character of a bitmap font. `pixels` is `width × height` bytes, one per
 // pixel, row-major from the top.
 //
-// Only three values ever appear: 0 leaves the background alone, 1 is the
-// glyph's body, and 255 is its outline. The font says nothing about what
+// Only three values ever appear: 0 leaves the background alone, 255 draws the glyph,
+// and 1 is its lower-right shadow. The font says nothing about what
 // colours those are, so a caller supplies them.
 struct FontGlyph {
     std::int32_t left_spacing = 0;
@@ -27,8 +27,8 @@ struct FontGlyph {
 };
 
 inline constexpr std::uint8_t kFontPixelTransparent = 0;
-inline constexpr std::uint8_t kFontPixelBody = 1;
-inline constexpr std::uint8_t kFontPixelOutline = 255;
+inline constexpr std::uint8_t kFontPixelBody = 255;
+inline constexpr std::uint8_t kFontPixelOutline = 1;
 
 enum class FontError : std::uint8_t {
     None,

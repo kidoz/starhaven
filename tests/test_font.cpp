@@ -180,3 +180,18 @@ TEST_CASE("bitmap wrapping respects pixel widths, word boundaries and line limit
     CHECK(wrap_text(f, "ABC", 2, 1) == std::vector<std::string>{""});
     CHECK(wrap_text(f, "ABC", 16, 0).empty());
 }
+
+TEST_CASE("bitmap text paints the glyph, its shadow and transparent space separately", "[font]") {
+    auto body = make_body({{'A', {0, 3, 0}}}, 1, 'A', 'A');
+    body[body.size() - 3] = 255;
+    body[body.size() - 2] = 1;
+    body.back() = 0;
+    Font f;
+    REQUIRE(Font::parse(wrap(body), f) == FontError::None);
+    starhaven::render::Framebuffer fb(3, 1);
+    fb.color()[8] = 44;
+    starhaven::game::draw_text(fb, f, 0, 0, "A", {240, 210, 120, 255}, {15, 10, 5, 255});
+    CHECK(fb.color()[0] == 240);
+    CHECK(fb.color()[4] == 15);
+    CHECK(fb.color()[8] == 44);
+}
