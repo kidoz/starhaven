@@ -89,12 +89,18 @@ own nine slots. The original slot selection rules remain unknown.
 
 `Border2.pcx`'s four dark ovals, measured from the decoded pixels, are 59
 wide at the widest — exactly the portraits' width — spaced **113 pixels
-apart with the first at x=22**, spanning rows 6..90 of the bar. A narrow
-gauge groove sits either side of each seat, at the oval's left edge −5 and
-+68. `observed` StarHaven stands `HITSFULL` in the left groove and
-`MANAFULL` in the right, drawn from the bottom up by the fraction they
-report; which groove the game meant for which gauge is not stated in the
-art. `inferred`
+apart with the first at x=22**, spanning rows 6..90 of the bar. Each paired gauge occupies one gold-capped recess to the
+right of the portrait. `observed`
+
+MM6 1.2 loads the gauge art at `0x41843a` onward. Its drawing routine
+at `0x417c10` adds the four offsets at `0x4bd0fc` to x=93 for health
+and x=102 for mana. The row lookup at `0x4cad14` gives y=383. The
+horizontal offsets are 0, 113, 226 and **338**. `observed` On the
+640×480 framebuffer, both six-pixel columns end at y=460 inclusive.
+Health uses the 19-row `HITSQTR`, 40-row `HITSHALF` and 78-row
+`HITSFULL` images, switching above 25% and 50%. StarHaven clips the
+bottom of each image to the filled height and preserves a row for
+positive values. The one-row minimum is an engine choice.
 
 ## `0x52d0a8`: the loading screen
 

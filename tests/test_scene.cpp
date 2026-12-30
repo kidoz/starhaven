@@ -366,6 +366,11 @@ TEST_CASE("menu targets match the painted controls and leave the gaps inert", "[
     CHECK(hud_button_at(609, 429) == 7);
     CHECK(hud_button_at(614, 278) == 3);
     CHECK(hud_button_at(605, 385) == -1);
+    CHECK(gauge_bounds(0, false).contains(93, 383));
+    CHECK(gauge_bounds(1, true).contains(220, 460));
+    CHECK(gauge_bounds(2, false).x == 319);
+    CHECK(gauge_bounds(3, true).x == 440);
+    CHECK_FALSE(gauge_bounds(3, true).contains(440, 461));
     CHECK(portrait_at(22, 380) == 0);
     CHECK(portrait_at(22, 361) == -1);
     CHECK(portrait_at(419, 458) == 3);

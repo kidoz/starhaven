@@ -134,15 +134,16 @@ void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int
     }
 }
 
-// The bottom `frac` of a vertical gauge, bottom-anchored the way a
-// draining column reads.
-void blit_gauge(render::Framebuffer& fb, const render::Texture& texture, int left, int top,
-                float frac) {
-    if (texture.empty() || frac <= 0.0f) {
+// Crop the filled rows from the bottom. All three health images and
+// the mana image finish immediately above the same gold cap.
+static void blit_gauge(render::Framebuffer& fb, const render::Texture& texture,
+                       render::Viewport bar, float rows) {
+    if (texture.empty() || rows <= 0)
         return;
-    }
-    const int height = static_cast<int>(texture.height());
-    const int skip = height - std::min(height, static_cast<int>(frac * static_cast<float>(height)));
+    const int height = texture.height();
+    const int skip = height - std::clamp(static_cast<int>(rows), 1, std::min(height, bar.height));
+    const int left = bar.x;
+    const int top = bar.bottom() - height;
     auto pixels = fb.color();
     const auto source = texture.pixels();
     for (int y = skip; y < height; ++y) {
@@ -502,7 +503,7 @@ void draw_hud_details(render::Framebuffer& fb, assets::AssetCache& cache, const 
     for (int i = 0; i < 4; ++i) {
         const auto seat = portrait_bounds(i);
         if (live.party[static_cast<std::size_t>(i)].can_act() && live.party_recovery <= 0)
-            blit(fb, cache.icon("BUTTGEM"), seat.x + 51, seat.y - 1);
+            blit(fb, cache.icon("BUTTGEM"), seat.x + 56, seat.y - 2);
     }
     label(numbers, 526, 362, 40, std::to_string(live.party_food));
     label(numbers, 579, 362, 60, std::to_string(live.gold));
@@ -519,7 +520,9 @@ std::string hud_hint(const game::GameSession& live, int x, int y) {
     if (const int button = hud_button_at(x, y); button >= 0)
         return kHudArt[static_cast<std::size_t>(button)].hint;
     for (std::size_t i = 0; i < live.party.size(); ++i) {
-        if (portrait_bounds(static_cast<int>(i)).contains(x, y)) {
+        const int index = static_cast<int>(i);
+        if (portrait_bounds(index).contains(x, y) || gauge_bounds(index, false).contains(x, y) ||
+            gauge_bounds(index, true).contains(x, y)) {
             const auto& who = live.party[i];
             return who.name + "   HP " + std::to_string(who.hit_points) + "/" +
                    std::to_string(who.max_hit_points) + "   SP " +
@@ -920,13 +923,23 @@ void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
             const float hits = std::clamp(static_cast<float>(who.hit_points) /
                                               static_cast<float>(who.max_hit_points),
                                           0.0f, 1.0f);
-            blit_gauge(scene.framebuffer(), cache.icon("HITSFULL"), left - 8, seat.y, hits);
+            const auto bar = gauge_bounds(static_cast<int>(i), false);
+            const auto& art = cache.icon(hits > 0.5f    ? "HITSFULL"
+                                         : hits > 0.25f ? "HITSHALF"
+                                                        : "HITSQTR");
+            // The three pieces cover 38, 21 and 19 rows respectively.
+            const float rows = hits > 0.5f    ? 40 + (hits - 0.5f) * 76
+                               : hits > 0.25f ? 19 + (hits - 0.25f) * 84
+                                              : hits * 76;
+            blit_gauge(scene.framebuffer(), art, bar, rows);
         }
         if (who.max_spell_points > 0) {
             const float mana = std::clamp(static_cast<float>(who.spell_points) /
                                               static_cast<float>(who.max_spell_points),
                                           0.0f, 1.0f);
-            blit_gauge(scene.framebuffer(), cache.icon("MANAFULL"), left + 65, seat.y, mana);
+            const auto bar = gauge_bounds(static_cast<int>(i), true);
+            blit_gauge(scene.framebuffer(), cache.icon("MANAFULL"), bar,
+                       mana * static_cast<float>(bar.height));
         }
     }
 }

@@ -22,6 +22,13 @@ inline constexpr render::Viewport kHudParty{0, 371, 469, 109};
 constexpr render::Viewport portrait_bounds(int index) {
     return {22 + 113 * index, kHudParty.y + 9, 59, 79};
 }
+// The final column is one pixel closer. Both bars share one gold socket.
+constexpr render::Viewport gauge_bounds(int index, bool mana) {
+    constexpr std::array kOffsets{0, 113, 226, 338};
+    if (index < 0 || index >= 4)
+        return {};
+    return {kOffsets[static_cast<std::size_t>(index)] + (mana ? 102 : 93), 383, 6, 78};
+}
 constexpr int portrait_at(int x, int y) {
     for (int i = 0; i < 4; ++i)
         if (portrait_bounds(i).contains(x, y))
