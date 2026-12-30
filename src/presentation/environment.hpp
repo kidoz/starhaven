@@ -95,6 +95,10 @@ struct ActorPose {
     using Kind = world::MonsterAnimation;
     Kind kind = Kind::Count;
     render::Vec3 last{};
+    float walking_direction = 0;
+    [[nodiscard]] float facing(float intended) const {
+        return kind == Kind::Walk ? walking_direction : intended;
+    }
     float age = 0;
     std::uint32_t ticks = 0;
     std::uint32_t duration = 0;
@@ -103,9 +107,13 @@ struct ActorPose {
             return false;
         const auto delta = position - last;
         last = position;
-        if (kind != Kind::Count && reaction == Kind::Stand &&
-            delta.x * delta.x + delta.z * delta.z > 0.0001f)
+        if (kind != Kind::Count && (reaction == Kind::Stand || reaction == Kind::Walk) &&
+            delta.x * delta.x + delta.z * delta.z > 0.0001f) {
+            // Collision slides and separation can redirect a step without
+            // changing the heading the AI will try on its next move.
+            walking_direction = std::atan2(delta.z, delta.x);
             reaction = Kind::Walk;
+        }
         const bool changed = reaction != kind;
         const bool restored = kind == Kind::Count && reaction == Kind::Death;
         kind = reaction;

@@ -101,7 +101,7 @@ struct SpriteView {
 // The five views are angles relative to the viewer, not compass headings: view
 // 0 is the front, view 4 the back, view 2 the profile, and the other half of
 // the circle is the same five mirrored. Measured, not assumed — see
-// docs/formats/dsft.md. Which side is mirrored is `inferred`.
+// docs/formats/dsft.md. The native profile faces screen right.
 [[nodiscard]] inline SpriteView sprite_view(float facing, float to_viewer) noexcept {
     constexpr float kPi = 3.14159265f;
     float relative = to_viewer - facing;
@@ -114,7 +114,9 @@ struct SpriteView {
     const float step = kPi / 4.0f;  // five views spanning half a turn
     int index = static_cast<int>(std::lround(std::fabs(relative) / step));
     index = index < 0 ? 0 : (index > 4 ? 4 : index);
-    return {index, relative < 0.0f};
+    // The camera reflects X to put east on the right when looking north.
+    // The front and rear have no second view to flip between.
+    return {index, index != 0 && index != 4 && relative > 0.0f};
 }
 
 // How long a monster keeps one heading before choosing another, in seconds.

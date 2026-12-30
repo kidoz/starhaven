@@ -195,7 +195,10 @@ void draw_billboards(render::SceneRenderer& scene, const world::MapSession& sess
         if (i < poses.size() && !time)
             time = poses[i].frame();
         draw(i >= shown.size() || shown[i].empty() ? a.animation : shown[i], a.position,
-             kActorScale, game::sprite_view(mob.facing(i), to_eye), time);
+             kActorScale,
+             game::sprite_view(i < poses.size() ? poses[i].facing(mob.facing(i)) : mob.facing(i),
+                               to_eye),
+             time);
     }
     for (const auto& o : session.objects) {
         const auto* descriptor = session.object_descriptors.at(o.descriptor_index);

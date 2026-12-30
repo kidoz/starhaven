@@ -3,7 +3,7 @@ title: "Sprite frame table (DSFT.BIN)"
 summary: "Frame layout, animation groups, palette variants, and archive joins for Might and Magic VI sprites."
 doc_type: reference
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-30
 tags:
   - mm6
   - dsft
@@ -242,8 +242,12 @@ between — the same two angles seen from opposite sides. Compass headings would
 have no reason to pair up this way. `observed`
 
 Five views therefore cover half a circle, and the other half is the same five
-**mirrored**. Which side is mirrored is `unknown` — nothing in the table says,
-and a sprite drawn on the wrong side is not something the data can contradict.
+**mirrored**. On the installed peasant walk frames, view 0 is frontal,
+view 2 faces screen right and view 4 faces away. `observed` With east on
+screen right when looking north, StarHaven mirrors views 1–3 only for
+screen-left travel. Head-on views remain stable across the sign change.
+The walking pose uses actual displacement after collision. The intended
+heading still controls pursuit and standing. `inferred`
 
 Reproduce with `sft_info --views`.
 

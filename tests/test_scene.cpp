@@ -292,9 +292,14 @@ TEST_CASE("actor motion follows displacement, freezes and holds a death pose", "
     CHECK(pose.frame() == 14);
     CHECK(pose.advance(Kind::Stand, {1, 0, 0}, 0.1f, 2));
     CHECK(pose.kind == Kind::Walk);
-    CHECK_FALSE(pose.advance(Kind::Stand, {1, 0, 0}, 0, 2));
+    CHECK(pose.facing(1.0f) == 0.0f);
+    CHECK_FALSE(pose.advance(Kind::Stand, {1, 0, 1}, 0.1f, 2));
+    CHECK(pose.facing(0.0f) > 1.5f);
+    CHECK_FALSE(pose.advance(Kind::Stand, {1, 0, 1}, 0, 2));
+    CHECK(pose.facing(0.0f) > 1.5f);
     CHECK(pose.kind == Kind::Walk);
-    CHECK(pose.advance(Kind::Stand, {1, 0, 0}, 0.1f, 2));
+    CHECK(pose.advance(Kind::Stand, {1, 0, 1}, 0.1f, 2));
+    CHECK(pose.facing(0.75f) == 0.75f);
     CHECK(pose.advance(Kind::Wince, {1, 0, 0}, 0.1f, 2));
     CHECK(pose.frame() == 0);
     CHECK(pose.advance(Kind::Death, {1, 0, 0}, 0.1f, 2));

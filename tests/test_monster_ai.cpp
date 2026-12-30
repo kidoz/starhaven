@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 
+#include "core/render/scene.hpp"
 #include "game/monster_ai.hpp"
 
 using namespace starhaven;
@@ -72,13 +73,25 @@ TEST_CASE("the view is the angle between facing and viewer", "[ai]") {
     REQUIRE(sprite_view(kPi, kPi).index == 0);
 }
 
-TEST_CASE("the other half of the circle is the same five mirrored", "[ai]") {
-    // Five views cover half a turn. The rest is the mirror, which is why a
-    // sprite with five views can be seen from any side.
-    REQUIRE(sprite_view(0.0f, kPi / 2.0f).index == sprite_view(0.0f, -kPi / 2.0f).index);
-    REQUIRE_FALSE(sprite_view(0.0f, kPi / 2.0f).mirror);
-    REQUIRE(sprite_view(0.0f, -kPi / 2.0f).mirror);
-    REQUIRE_FALSE(sprite_view(0.0f, 0.0f).mirror);
+TEST_CASE("walking sprites face their projected motion at every heading", "[ai]") {
+    for (int i = 0; i < 8; ++i) {
+        render::Camera camera;
+        camera.yaw = static_cast<float>(i) * kPi / 4;
+        const auto forward = camera.forward_flat();
+        const auto right = camera.right();
+        const float eye = std::atan2(-forward.z, -forward.x);
+        for (int side : {-1, 1}) {
+            for (int depth : {-1, 0, 1}) {
+                const auto move =
+                    right * static_cast<float>(side) + forward * static_cast<float>(depth);
+                const auto view = sprite_view(std::atan2(move.z, move.x), eye);
+                CHECK(view.index == 2 + depth);
+                CHECK(view.mirror == (side < 0));
+            }
+        }
+        CHECK_FALSE(sprite_view(eye + 0.01f, eye).mirror);
+        CHECK_FALSE(sprite_view(eye + kPi, eye).mirror);
+    }
 }
 
 TEST_CASE("the view never runs off the end of the five", "[ai]") {
