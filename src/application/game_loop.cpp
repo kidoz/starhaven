@@ -579,7 +579,7 @@ int run(int argc, char** argv) {
 
         for (int i = 0; i < bench_frames; ++i) {
             const auto t0 = std::chrono::steady_clock::now();
-            bench_scene.begin(camera, bench_sky);
+            bench_scene.begin(camera, bench_sky, session.outdoor() ? kOutdoorLens : render::Lens{});
             if (session.outdoor()) {
                 draw_outdoor(bench_scene, session, cache, bench_light);
             } else {
@@ -4656,7 +4656,7 @@ int run(int argc, char** argv) {
                 }
             } else if (event.type == SDL_EVENT_MOUSE_MOTION && startup.world_active() &&
                        mouse_look && !cursor_free && active == Panel::World) {
-                camera.yaw += event.motion.xrel * game::kMouseSensitivity;
+                camera.yaw -= event.motion.xrel * game::kMouseSensitivity;
                 camera.pitch -= event.motion.yrel * game::kMouseSensitivity;
             }
         }
@@ -5713,7 +5713,7 @@ int run(int argc, char** argv) {
         }
         // Outdoors, both the sun and the sky follow the clock.
         const render::Color sky = session.outdoor() ? game::sky_colour(clock) : indoor_sky;
-        scene.begin(camera, sky);
+        scene.begin(camera, sky, session.outdoor() ? kOutdoorLens : render::Lens{});
         controls.reset(panel());
         const auto ticks = game::sprite_ticks(frame_ms);
         const float indoor_glow = clock.minutes() < torch_until ? 1.45f : 1.0f;
@@ -6523,6 +6523,7 @@ int run(int argc, char** argv) {
             draw_campaign_panel(scene.framebuffer(), font, overland, show_victory, clock.day() + 1);
         game::draw_script_message(scene.framebuffer(), font, script_message);
 
+        scene.framebuffer().quantize_rgb565();
         SDL_UpdateTexture(screen, nullptr, scene.framebuffer().color().data(), kWidth * 4);
         SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 255);
         SDL_RenderClear(sdl_renderer);

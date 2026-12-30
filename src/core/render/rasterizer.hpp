@@ -64,6 +64,10 @@ public:
     std::span<std::uint8_t> color() { return color_; }
     std::span<const std::uint8_t> color() const { return color_; }
 
+    // Present the original 5/6/5 color precision after compositing.
+    // Replicate the high bits when expanding to SDL's eight-bit channels.
+    void quantize_rgb565();
+
     // The z-buffer, so an overlay can tell whether the world already drew
     // something nearer than the point it is about to annotate. Values are the
     // same [0,1] NDC depth `project_point` reports; 1 is the cleared far

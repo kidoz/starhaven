@@ -192,7 +192,8 @@ TEST_CASE("oversized triangles stay inside the world viewport including their de
 
 TEST_CASE("water fills a shoreline mask without painting over the bank", "[scene]") {
     SceneRenderer scene(32, 24);
-    const std::array<Vec3, 3> points = {{{-20, -20, -10}, {20, -20, -10}, {0, 20, -10}}};
+    // Looking south, east is on the left. Keep the opaque UV there.
+    const std::array<Vec3, 3> points = {{{20, -20, -10}, {-20, -20, -10}, {0, 20, -10}}};
     const std::array<Vec2, 3> uv = {{{0, 0}, {1, 0}, {0.5f, 1}}};
     const std::array<float, 3> shade{1, 1, 1};
     Texture bank;
@@ -343,4 +344,32 @@ TEST_CASE("a fading billboard blends with distant scenery and respects nearer de
     REQUIRE(pixels[kCenter + 2] == 100);
     scene.draw_billboard({0, -100, -400}, 200, 200, tree);
     REQUIRE(pixels[kCenter + 2] == 100);
+}
+TEST_CASE("display precision replicates RGB565 bits and retains alpha", "[scene]") {
+    Framebuffer frame(1, 1);
+    frame.clear({175, 122, 243, 37});
+    for (int pass = 0; pass < 2; ++pass) {
+        frame.quantize_rgb565();
+        CHECK(frame.color()[0] == 173);
+        CHECK(frame.color()[1] == 121);
+        CHECK(frame.color()[2] == 247);
+        CHECK(frame.color()[3] == 37);
+    }
+}
+
+TEST_CASE("outdoor horizon, visibility and picking share the calibrated projection", "[scene]") {
+    SceneRenderer scene(640, 480, {8, 8, 460, 344});
+    Camera view;
+    scene.begin(view, {}, starhaven::presentation::kOutdoorLens);
+    ScreenVertex p;
+    REQUIRE(scene.project_point(view.forward() * 1000, p));
+    CHECK(std::abs(p.x - 238) < 0.01f);
+    CHECK(std::abs(p.y - 160) < 0.01f);
+    for (float y : {8.5f, 160.f, 351.5f}) {
+        const auto at = scene.ray(140, y) * 500;
+        CHECK(scene.might_see(at, 1));
+        REQUIRE(scene.project_point(at, p));
+        CHECK(std::abs(p.x - 140) < 0.01f);
+        CHECK(std::abs(p.y - y) < 0.01f);
+    }
 }

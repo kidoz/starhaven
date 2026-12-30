@@ -447,7 +447,8 @@ TEST_CASE("a fast walk stops at a trunk, slides along it and can leave an overla
     input.speed = 400;
     input.right = true;
     walk();
-    REQUIRE(live.camera.position.x > 0);
+    // A right strafe follows the camera basis even when facing south.
+    REQUIRE(live.camera.position.x * live.camera.right().x > 0);
     REQUIRE(flat_squared(live.camera.position, live.session.decorations[0].position) >= 159 * 159);
     live.camera.position = {0, kEyeHeight, -200};
     input.right = false;

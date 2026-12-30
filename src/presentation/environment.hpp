@@ -7,12 +7,15 @@
 #include <span>
 #include <vector>
 
-#include "core/render/math3d.hpp"
+#include "core/render/scene.hpp"
 #include "core/world/blv_map.hpp"
 #include "core/world/monster_list.hpp"
 #include "game/sprites.hpp"
 
 namespace starhaven::presentation {
+
+// Inferred from the gate's apparent width in a 4:3 starting view.
+inline constexpr render::Lens kOutdoorLens{47.0f, -20.0f / 344.0f};
 
 // Four horizontal repeats retain the panorama's original display scale.
 // Sample the direction of the pixel, so pitch, yaw and the visible horizon

@@ -24,7 +24,7 @@ struct Camera {
     static constexpr float kMaxPitch = 1.4f;
 
     [[nodiscard]] Vec3 forward() const { return camera_forward(yaw, pitch); }
-    [[nodiscard]] Vec3 right() const { return camera_right(yaw); }
+    [[nodiscard]] Vec3 right() const { return camera_right(yaw) * -1.0f; }
     // Forward with the vertical component removed, for walking.
     [[nodiscard]] Vec3 forward_flat() const {
         const Vec3 f = forward();
@@ -32,7 +32,12 @@ struct Camera {
     }
 
     [[nodiscard]] Mat4 view() const {
-        return mat4_look_at(position, position + forward(), {0, 1, 0});
+        // MM6 maps north to +Z and east to +X. The Y/Z swap reverses
+        // handedness, so reflect the entire horizontal row including translation.
+        auto result = mat4_look_at(position, position + forward(), {0, 1, 0});
+        for (int col = 0; col < 4; ++col)
+            result(col, 0) = -result(col, 0);
+        return result;
     }
     // Static in effect: the projection depends on the viewport, not on where
     // the camera is, but it lives here so a frame asks one object for both.
@@ -40,6 +45,12 @@ struct Camera {
                                          float near_plane = 1.0f, float far_plane = 20000.0f) {
         return mat4_perspective(radians(fov_degrees), aspect, near_plane, far_plane);
     }
+};
+
+struct Lens {
+    float vertical_fov = 60.0f;
+    // Vertical shift of the forward ray as a fraction of viewport height.
+    float shift_y = 0;
 };
 
 // Draws world geometry into a framebuffer for one camera.
@@ -54,7 +65,7 @@ public:
     [[nodiscard]] Viewport viewport() const { return framebuffer_.viewport(); }
 
     // Clear the colour and depth buffers and fix the camera for this frame.
-    void begin(const Camera& camera, Color clear_color);
+    void begin(const Camera& camera, Color clear_color, Lens lens = {});
 
     // Rasterize one flat-shaded world-space triangle. `shade` scales all three
     // colour channels, so a scalar Lambert term modulates the texture.

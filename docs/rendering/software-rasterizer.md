@@ -3,7 +3,7 @@ title: "Software rasterizer"
 summary: "Architecture, depth convention, scene pipeline, and SDL3 presentation path of the StarHaven software renderer."
 doc_type: explanation
 status: verified
-last_updated: 2026-12-25
+last_updated: 2026-12-30
 source_files:
   - src/core/render/math3d.hpp
   - src/core/render/rasterizer.cpp
@@ -64,8 +64,19 @@ reciprocal of `w` at each fragment.
 
 Gameplay uses a 460 × 344 world viewport at (8, 8) inside a 640 × 480
 framebuffer. Projection, depth tests, labels, and the sky use the same
-viewport. The forward ray crosses (238, 180). The interface can use the
-entire framebuffer. Tools that omit the viewport use the full buffer.
+viewport. North is positive Z and east is positive X. Swapping the map
+height and north axes reverses handedness. The horizontal view row,
+billboard direction and triangle winding account for this. A single
+projection drives screen coordinates, culling, terrain sampling and
+pointer rays. The interface uses the entire framebuffer.
+
+The default lens has a 60° vertical field and a forward ray at (238, 180).
+The outdoor lens uses 47° and (238, 160). These are estimates based on the
+spacing and height of the posts in the [New Sorpigal gate view](https://oubliette37.com/2025/08/08/might-and-magic-vi-guide-to-newcomers/).
+The centered sign spans about 72 pixels. Decorations use their sprite
+frame scale directly. Outdoor walls receive 55% ambient light and up to
+45% directional light, scaled by the hour. The lens, light mix, sky and
+haze still need a native capture with a known camera pose for validation.
 
 ## Frame pipeline
 
@@ -90,7 +101,9 @@ For each visible game frame the application
    Opacity tops out at 82%. The pass preserves depth and skips the sky.
 5. Draws temporary particle points, depth-tested labels and world overlays,
    then the game frame, party strip, books and dialogs.
-6. Uploads `Framebuffer::color()` with `SDL_UpdateTexture` and presents it.
+6. Quantizes the composited framebuffer to RGB565 precision and replicates
+   the high bits to expand each channel to eight bits. Both PPM capture
+   and SDL presentation use those pixels.
 
 World geometry is near-clipped, projected, depth-tested, and shaded through
 `SceneRenderer::draw_triangle`. Alpha-zero textured fragments do not write

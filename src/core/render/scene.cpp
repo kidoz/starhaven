@@ -7,10 +7,12 @@
 
 namespace starhaven::render {
 
-void SceneRenderer::begin(const Camera& camera, Color clear_color) {
+void SceneRenderer::begin(const Camera& camera, Color clear_color, Lens lens) {
     view_ = camera.view();
     projection_ = Camera::projection(static_cast<float>(viewport().width) /
-                                     static_cast<float>(viewport().height));
+                                         static_cast<float>(viewport().height),
+                                     lens.vertical_fov);
+    projection_(2, 1) = 2.0f * lens.shift_y;
     view_projection_ = projection_ * view_;
     billboard_right_ = camera.right();
 
@@ -60,7 +62,8 @@ Vec3 SceneRenderer::ray(float x, float y) const {
     const float fy =
         1.0f - (y - static_cast<float>(view.y)) * 2.0f / static_cast<float>(view.height);
     const auto axis = [&](int row) { return Vec3{view_(0, row), view_(1, row), view_(2, row)}; };
-    return axis(0) * (fx / projection_(0, 0)) + axis(1) * (fy / projection_(1, 1)) - axis(2);
+    return axis(0) * (fx / projection_(0, 0)) +
+           axis(1) * ((fy + projection_(2, 1)) / projection_(1, 1)) - axis(2);
 }
 
 float SceneRenderer::pixel_span(Vec3 center, float size) const {
@@ -124,19 +127,17 @@ bool SceneRenderer::draw_point(Vec3 world, Color color) {
 bool SceneRenderer::might_see(Vec3 center, float radius) const {
     // View space: the camera looks down -z, so a sphere wholly at positive
     // z is behind the eye. Sideways, the frustum widens with depth by the
-    // projection's own 60-degree field; comparing against that width plus
+    // projection's own field; comparing against that width plus
     // the radius errs toward keeping.
     const Vec4 v = view_ * Vec4{center.x, center.y, center.z, 1};
     if (v.z - radius > 0.0f) {
         return false;
     }
     const float depth = -v.z + radius;
-    constexpr float kTanHalfFov = 0.57735f;  // tan(30 degrees)
-    const float half_h = depth * kTanHalfFov;
-    const float half_w =
-        half_h * (static_cast<float>(viewport().width) / static_cast<float>(viewport().height)) +
-        radius;
-    return v.x >= -half_w && v.x <= half_w && v.y >= -(half_h + radius) && v.y <= half_h + radius;
+    const float half_h = depth / projection_(1, 1);
+    const float half_w = depth / projection_(0, 0) + radius;
+    const float y = v.y - half_h * projection_(2, 1);
+    return std::abs(v.x) <= half_w && std::abs(y) <= half_h + radius;
 }
 
 void SceneRenderer::draw_triangle(std::span<const Vec3, 3> world, std::span<const Vec2, 3> uv,
@@ -176,6 +177,9 @@ void SceneRenderer::draw_lit_triangle(std::span<const Vec3, 3> world, std::span<
         if (!ok) {
             continue;
         }
+        // Preserve the mesh front faces under the reflected world view.
+        if (cull_backfaces)
+            std::swap(screen[1], screen[2]);
         if (texture.empty()) {
             framebuffer_.draw_triangle(screen[0], screen[1], screen[2], cull_backfaces);
         } else {

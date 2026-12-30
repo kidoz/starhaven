@@ -15,7 +15,7 @@ namespace starhaven::presentation {
 // Sprite pixels are not world units and no table states the absolute scale, so
 // these are calibrated by eye against the models. The frame table's per-sprite
 // multiplier is applied on top (see docs/formats/dsft.md). `inferred`
-constexpr float kDecorationScale = 4.0f;
+constexpr float kDecorationScale = 1.0f;
 constexpr float kActorScale = 1.2f;
 constexpr float kObjectScale = 2.0f;
 
@@ -105,7 +105,7 @@ void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session
             }
             const render::Vec3 n = render::normalize(render::Vec3{f.nx(), f.nz(), f.ny()});
             const float lambert =
-                (std::clamp(std::abs(render::dot(n, sun)), 0.0f, 1.0f) * 0.8f + 0.2f) * level;
+                (std::clamp(std::abs(render::dot(n, sun)), 0.0f, 1.0f) * 0.45f + 0.55f) * level;
             const render::Texture& tex = cache.bitmap(
                 world::texture_frame_name(f.texture_name, session.texture_animations, ticks, true));
             const float inv_w = tex.width() > 0 ? 1.0f / static_cast<float>(tex.width()) : 0.0f;

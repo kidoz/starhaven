@@ -6,6 +6,17 @@
 
 namespace starhaven::render {
 
+void Framebuffer::quantize_rgb565() {
+    for (std::size_t i = 0; i < color_.size(); i += 4) {
+        const unsigned r = color_[i];
+        const unsigned g = color_[i + 1];
+        const unsigned b = color_[i + 2];
+        color_[i] = static_cast<std::uint8_t>((r & 248U) | (r >> 5));
+        color_[i + 1] = static_cast<std::uint8_t>((g & 252U) | (g >> 6));
+        color_[i + 2] = static_cast<std::uint8_t>((b & 248U) | (b >> 5));
+    }
+}
+
 void Framebuffer::clear(Color c) {
     for (int i = 0, n = width_ * height_; i < n; ++i) {
         color_[i * 4 + 0] = c.r;
