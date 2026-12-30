@@ -20,13 +20,16 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "core/data/game_data.hpp"
 #include "core/data/journal.hpp"
 #include "core/lod/lod_archive.hpp"
 #include "core/world/map_script.hpp"
+#include "game/completion.hpp"
 
 namespace {
 
@@ -70,7 +73,10 @@ void note(BitCensus& census, int kind, const std::string& script, int event_id) 
     }
 }
 
-int run(const std::filesystem::path& data_dir, bool with_text) {
+int run(const std::filesystem::path& data_dir, bool with_text, bool check) {
+    using starhaven::game::CompletionCategory;
+    std::set<std::pair<CompletionCategory, int>> observed;
+    bool complete = true;
     starhaven::lod::LodArchive icons;
     if (starhaven::lod::LodArchive::open(data_dir / "icons.lod", icons) !=
         starhaven::lod::LodError::None) {
@@ -81,9 +87,13 @@ int run(const std::filesystem::path& data_dir, bool with_text) {
     starhaven::data::JournalTable quests;
     starhaven::data::JournalTable awards;
     starhaven::data::JournalTable autonotes;
-    (void)starhaven::data::load_quests(data_dir, quests);
-    (void)starhaven::data::load_awards(data_dir, awards);
-    (void)starhaven::data::load_autonotes(data_dir, autonotes);
+    constexpr auto kOk = starhaven::data::GameDataError::None;
+    if (starhaven::data::load_quests(data_dir, quests) != kOk ||
+        starhaven::data::load_awards(data_dir, awards) != kOk ||
+        starhaven::data::load_autonotes(data_dir, autonotes) != kOk) {
+        std::cerr << "Could not read all journal tables\n";
+        return 2;
+    }
 
     std::map<int, BitCensus> quest_bits;
     std::map<int, BitCensus> award_bits;
@@ -96,11 +106,13 @@ int run(const std::filesystem::path& data_dir, bool with_text) {
         }
         std::span<const std::byte> raw;
         if (icons.payload(entry.name, raw) != starhaven::lod::LodArchive::PayloadError::None) {
+            complete = false;
             continue;
         }
         starhaven::world::MapScript script;
         if (starhaven::world::MapScript::parse(raw, script) !=
             starhaven::world::MapScriptError::None) {
+            complete = false;
             continue;
         }
         ++scripts;
@@ -143,8 +155,9 @@ int run(const std::filesystem::path& data_dir, bool with_text) {
         }
     }
 
-    const auto dump = [&with_text](const char* what, const starhaven::data::JournalTable& table,
-                                   std::map<int, BitCensus>& census) {
+    const auto dump = [&](CompletionCategory category, const char* what,
+                          const starhaven::data::JournalTable& table,
+                          std::map<int, BitCensus>& census) {
         std::size_t text_rows = 0;
         std::size_t settable = 0;
         for (const auto& row : table.entries()) {
@@ -153,7 +166,11 @@ int run(const std::filesystem::path& data_dir, bool with_text) {
             }
             const BitCensus& seen = census[row.bit];
             const int has_text = row.text.empty() ? 0 : 1;
-            if (!seen.sources.empty()) {
+            if (!row.text.empty() &&
+                (category == CompletionCategory::Quests ? seen.clear : seen.set) > 0) {
+                observed.emplace(category, row.bit);
+            }
+            if (seen.set > 0) {
                 ++settable;
             }
             if (!row.text.empty()) {
@@ -174,22 +191,45 @@ int run(const std::filesystem::path& data_dir, bool with_text) {
     };
 
     std::cout << "scripts=" << scripts << '\n';
-    dump("QUEST", quests, quest_bits);
-    dump("AWARD", awards, award_bits);
-    dump("NOTE", autonotes, note_bits);
+    dump(CompletionCategory::Quests, "QUEST", quests, quest_bits);
+    dump(CompletionCategory::Awards, "AWARD", awards, award_bits);
+    dump(CompletionCategory::Autonotes, "NOTE", autonotes, note_bits);
+    if (check) {
+        if (!complete) {
+            std::cerr << "Incomplete script census\n";
+            return 2;
+        }
+        bool matched = true;
+        const auto& manifest = starhaven::game::completion_manifest();
+        for (const auto& entry : manifest) {
+            if (observed.erase({entry.category, entry.bit}) == 0) {
+                std::cerr << "Missing " << completion_category_name(entry.category) << " "
+                          << entry.bit << '\n';
+                matched = false;
+            }
+        }
+        for (const auto& [category, id] : observed) {
+            std::cerr << "Unexpected " << completion_category_name(category) << " " << id << '\n';
+        }
+        if (!matched || !observed.empty())
+            return 1;
+        std::cout << "Manifest matches " << manifest.size() << " entries across " << scripts
+                  << " scripts\n";
+    }
     return 0;
 }
 
 }  // namespace
 
 int main(int argc, const char* const* argv) {
-    if (argc < 2) {
-        std::cerr << "Usage: " << argv[0] << " <data-dir> [--text]\n";
+    const bool with_text = argc == 3 && std::string_view(argv[2]) == "--text";
+    const bool check = argc == 3 && std::string_view(argv[2]) == "--check";
+    if (argc != 2 && !with_text && !check) {
+        std::cerr << "Usage: " << argv[0] << " <data-dir> [--text|--check]\n";
         return 2;
     }
     try {
-        const bool with_text = argc > 2 && std::string(argv[2]) == "--text";
-        return run(std::filesystem::path(argv[1]), with_text);
+        return run(std::filesystem::path(argv[1]), with_text, check);
     } catch (const std::exception& error) {
         std::cerr << "error: " << error.what() << "\n";
         return 2;

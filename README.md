@@ -32,8 +32,9 @@ combat, learn spells, hire companions, trade, travel and save your party.
 
 All 55 playable maps load in the installation check. A fresh party can reach
 the ending in the [main quest check](docs/explanation/campaign-completion.md#main-quest-check).
-It tests interactions and saves. Walking every route and surviving every
-fight still need playtesting.
+Run `just campaign --side` for additional quest and save checks. The
+[walking check](docs/explanation/campaign-completion.md#extended-and-walking-checks)
+covers the opening assignment. A full walking playthrough remains open.
 
 [Follow the main quest](docs/how-to/main-quest.md) · [Known gaps](docs/open-questions.md)
 

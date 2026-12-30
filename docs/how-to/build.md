@@ -3,13 +3,14 @@ title: Build and test StarHaven
 summary: Compile the engine, run its tests, check an installation and preview the documentation.
 doc_type: how-to
 status: verified
-last_updated: 2026-12-25
+last_updated: 2026-12-30
 source_files:
   - meson.build
   - tests/meson.build
   - justfile
   - tools/build_inventory.py
   - tools/smoke.py
+  - tools/campaign.cpp
   - tools/render_check.py
 ---
 # Build and test StarHaven
@@ -80,6 +81,14 @@ placeholder rows separately. The second drives startup, party creation,
 movement, directory input, a combat turn, saving and reloading in a temporary profile. It skips
 opening movies. Add `--smoke-event N` to check a particular starting-map
 event. An event that opens a building also exercises the establishment screen.
+
+## Check campaign progress
+
+Run `just campaign` for the main quest or `just campaign --side` to include
+two optional hand-ins and all fifteen obelisks. Use `just campaign --opening`
+to exercise movement, combat and recovery through the first council award.
+The longer `--walk` diagnostic can stop at an unfinished route. See
+[what each run verifies](../explanation/campaign-completion.md#extended-and-walking-checks).
 
 ## Inspect maps and rendering
 

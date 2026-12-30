@@ -205,7 +205,7 @@ executable('ddm_info', 'tools/ddm_info.cpp',
   install : true,
 )
 
-executable('campaign', 'tools/campaign.cpp',
+executable('campaign', 'tools/campaign.cpp', 'tools/campaign_route.cpp',
   dependencies : starhaven_dep,
   install : false,
 )

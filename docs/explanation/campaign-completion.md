@@ -3,10 +3,12 @@ title: Campaign completion
 summary: How StarHaven records quest resolutions and measures its frozen journal manifest across saves.
 doc_type: explanation
 status: partial
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 source_files:
   - src/game/campaign.cpp
   - tools/campaign.cpp
+  - tools/campaign_route.cpp
+  - src/game/party_actions.cpp
   - src/game/completion.cpp
   - src/game/script_walk.hpp
   - src/game/save.cpp
@@ -45,8 +47,8 @@ before accepting the assignment. Repeating it counts only once.
 
 Treating these executed clears as quest resolutions is `inferred` engine
 policy. A static census alone does not establish reachability, reward delivery,
-or full campaign compatibility. Unsupported opcodes still need implementation;
-the runtime reports their script, event, sequence and opcode to standard error.
+or full campaign compatibility. The [event census](event-script-coverage.md) distinguishes
+original default paths, short records and partial runtime support.
 
 ## What the percentage includes
 
@@ -144,8 +146,8 @@ item, topic change, seal and award must come from play commands. It checks
 that the exit cannot grant victory before the Queen falls, that the Ritual
 is consumed on success and that the Hive stays sealed after reloading.
 
-The local run reached the ending after 102 event calls. Leaving the Hive
-and trying the sealed entrance brought the totals to 104 calls and 80 map
+The local run reached the ending after 103 event calls. Leaving the Hive
+and trying the sealed entrance brought the totals to 105 calls and 80 map
 transfers. Three in-memory save round trips restored the party and map
 memories. The journal measured 17/52 quests, 11/58 awards and 0/93 notes
 (13%). Award 35 is outside the script-granted manifest.
@@ -157,6 +159,39 @@ between those points directly and omits trap damage, combat timing and
 enemy turns. It cannot certify walking paths, fight balance or all optional
 quests. The separate [startup check](../how-to/play.md#verify-the-journey)
 exercises SDL input and on-disk saves.
+
+### Extended and walking checks
+
+`just campaign --side` adds the candelabra and Goblinwatch hand-ins and
+the fifteen obelisks before the main quest. It opens the cabinet before
+taking the code and the hatch before the sewer transfer. Reloads check
+quest history, items, awards and fragments. The same party finishes with
+19/52 quests, 13/58 awards and 15/93 notes (23%) over 136 events, 112
+transfers and six save round trips. A separate synthetic test fills all
+203 entries and checks the audit after serialization. That test makes no
+claim about reaching all entries in play.
+
+`just campaign --opening` starts with the preset party, equips its starting
+gear, fights a goblin and travels to D07 for the key. It uses the D18
+switches and lift to reach the quest chest, returns for the first council
+award and pays for training. A trap can incapacitate everyone. The run
+then spends the normal week of recovery, returns to town and consumes
+food to rest. A successful run can include these defeats.
+
+`just campaign --walk` continues that party toward later assignments.
+The planner searches eight movement directions and replays forward input
+at 60 ticks per second. It turns the camera, checks actual targeting and
+waits for moving doors. Attacks spend turns and recovery time. Both modes
+still issue dialogue and travel commands directly. Neither drives the SDL
+interface. A failed search or defeat in combat stops the run and reports
+the map. The full walking route remains unverified.
+
+On 2026-12-30 the opening check passed after 36 events and 8,340
+movement ticks. The goblin fight took 15 rounds. Both trapped chests
+led to recovery in New Sorpigal with the quest items intact. The longer
+run reached the Devil Outpost at level 10 with starting gear and trained
+weapon skills. The party fell after 11 rounds against monster 30, which
+had 528 of 540 HP remaining. This result measures that party and strategy.
 
 ### Progression rules
 
@@ -176,6 +211,14 @@ exercises SDL input and on-disk saves.
   values they recorded. The engine cannot reconstruct older maps' lost
   switches.
 
+## Checking the manifest against an installation
+
+The census with `--check` compares the actual IDs in each category.
+A journal row needs text and a script that clears the quest or sets
+the award or note. Of 94 note IDs set by scripts, note 10 has no text,
+leaving 93 entries. Missing or extra IDs fail the comparison. Unreadable
+tables or scripts fail the census.
+
 ## Reproduction
 
 With the user's own installation configured:
@@ -183,7 +226,9 @@ With the user's own installation configured:
 ```bash
 export STARHAVEN_GAME_DIR=/path/to/MM6
 just campaign
-./buildDir/completion_census "$STARHAVEN_GAME_DIR/data"
+just campaign --side
+just campaign --opening
+./buildDir/completion_census "$STARHAVEN_GAME_DIR/data" --check
 ./buildDir/evt_info --arc
 meson test -C buildDir completion script_walk save save_repository --print-errorlogs
 ```

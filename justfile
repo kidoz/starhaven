@@ -47,8 +47,8 @@ smoke *args: build
     @echo "The acceptance journey passed."
 
 # Exercise the main quest with one party in the local installation.
-campaign: release
-    ./{{release_dir}}/campaign
+campaign *args: release
+    ./{{release_dir}}/campaign {{args}}
 
 # Build and run the launcher.
 run *args: build

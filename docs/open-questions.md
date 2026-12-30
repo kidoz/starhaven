@@ -177,9 +177,9 @@ The audit reduces the old sections to these bounded unknowns:
 - `map-events.md`: why unused `OUT.EVT` husks exist, headerless framing for all
   shared scripts, and the authoring provenance of orphaned topic, face, and
   global events. These do not change the decoded opcode layouts.
-- [Event-script coverage](explanation/event-script-coverage.md): the census now
-  identifies 7 absent original handlers (178 records) plus partial opcode-34 support, separately from 415
-  original-default records. Opcode 13 is now observed and implemented as a
+- [Event-script coverage](explanation/event-script-coverage.md): the current census finds
+  no missing original handlers. The 415 original-default records, 398 short
+  records and partial opcode-34 behavior still need separate review. Opcode 13 is now observed and implemented as a
   placed-decoration descriptor/visibility update, with 97 valid records checked
   against loaded maps. Opcode 33 is observed and implemented as modal text with
   script suspension and resumption; all 88 records and three complete event
@@ -263,8 +263,8 @@ The audit reduces the old sections to these bounded unknowns:
   through tick-336 removal. Both live adapters follow current descriptors; settled
   gravity-enabled effects skip decoration search. Outdoor terrain
   collision now shares the rendered triangles, with a model-only control
-  verifying changed trajectories. Terrain-material behavior and opcode 3
-  prevent full event acceptance. OUTD3 event 200's seeded ID-8080 path now
+  verifying changed trajectories. Terrain-material behavior remains open. Opcode 3
+  now dispatches, but these trajectory probes do not check sound playback. OUTD3 event 200's seeded ID-8080 path now
   checks flight, geometry removal and expiry without detonation or replacement.
   Its separate resistance/actor-state/8081 path is covered by controlled
   installed-resource actor checks. Party contact now removes immediately,

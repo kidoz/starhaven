@@ -3,7 +3,7 @@ title: Follow the main quest
 summary: Travel between regions, earn the six council votes, restore the Oracle and finish the Hive in StarHaven.
 doc_type: how-to
 status: partial
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 source_files:
   - src/application/game_loop.cpp
   - src/game/campaign.cpp
@@ -44,8 +44,10 @@ each major dungeon. If a counter is closed, press `R` outdoors to wait.
 ## Earn the six votes
 
 Show the starting letter to Andover Potbello in New Sorpigal. Keep it
-for Wilbur Humphrey at Castle Ironfist. Recover the Hourglass of Time
-from Gharik's Forge while in New Sorpigal.
+for Wilbur Humphrey at Castle Ironfist. Visit the Silver Helm Outpost
+in the Misty Islands first. Bring the key from its trapped chest to
+Gharik's Forge in New Sorpigal. The door below the lift takes this key.
+Recover the Hourglass of Time from the chest beyond the lower passage.
 
 | Speaker | Region | Objective |
 | --- | --- | --- |
@@ -62,8 +64,8 @@ and New Sorpigal. Visit **both** stables in Free Haven. The counter shows
 your running total. Buying a ride is optional.
 
 One route to the sewer passes through the Supreme Temple of Baa on
-Hermit's Isle. Collect the first memory crystal there before entering the
-sewer. Keep it for the Oracle.
+Hermit's Isle. Collect the first memory crystal and keep it for the
+Oracle. Open the hatch before using the sewer entrance underneath it.
 
 ## Reach the Oracle
 

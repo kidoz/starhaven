@@ -3,7 +3,7 @@ title: Event-script coverage audit
 summary: Reproducible coverage of every shipped MM6 event script against the current walker, with missing-handler locations and a prioritized backlog.
 doc_type: explanation
 status: partial
-last_updated: 2026-11-22
+last_updated: 2026-12-30
 source_files:
   - src/game/script_object_effects.cpp
   - tools/evt_info.cpp
@@ -24,13 +24,15 @@ tags:
 ---
 # Event-script coverage audit
 
-The current walker has **29 executable opcode cases and one metadata case**.
-**Seven original handlers remain absent**, accounting for **178 records**.
-Opcode 34 has a dispatch case but **partial runtime support**: persistent ID-1
-loot and temporary IDs 1000/1050/2081/2100/4070/8080 have bounded live paths.
-Actor responses and presentation gaps remain; other IDs report explicit errors.
-These counts measure dispatch, not completed behavior; the reduced unsupported count must not be read as full opcode-34
-compatibility.
+The current walker dispatches **36 executable opcode values and one metadata
+value**. The installation census on 2026-12-30 found **zero missing original
+handlers**. Of 15,504 records, 12,897 dispatch, 2,192 supply metadata and 415
+take the original default path. The strict check still fails on those 415
+and on 398 records below the argument guards.
+
+Opcode 34 has partial runtime support. Persistent ID-1 loot and temporary
+IDs 1000/1050/2081/2100/4070/8080 have bounded live paths. Actor responses
+and presentation gaps remain. Other IDs report explicit errors.
 
 This is a static census of every `.EVT` in `icons.lod`, including global,
 unused and template-like scripts. It does not prove event reachability, full
@@ -107,7 +109,7 @@ drift. Minimum argument sizes reflect current length guards, not a complete
 format validator; checks on values, strings and variable types remain outside
 this measure.
 
-## Measured baseline
+## Historical baseline from September 2026
 
 Audited 2026-09-17 with partial opcode-34 loot support on engine base `f28413c`.
 The original audit at `b6a5cc7` had 609 missing-handler records; opcode 13
@@ -140,8 +142,8 @@ All figures below are `observed` from `evt_info --coverage`:
 
 The [original dispatch table](../formats/map-events.md#the-complete-opcode-table)
 bounds execution to 1–43, with six default-path cases inside that range.
-Thus 53 of the 60 unsupported values follow the original default path, leaving
-7 absent real handlers, alongside partial opcode 34. This distinction reuses the recorded executable
+Of the 60 values unsupported in September, 53 followed the original default path.
+The other seven received handlers in November. This distinction reuses the recorded executable
 research; the audit does not newly establish original opcode semantics.
 An explicit runtime policy for those default-path records remains follow-up
 work; the audit preserves them in the raw unsupported count.

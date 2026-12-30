@@ -144,3 +144,37 @@ TEST_CASE("quest resolution survives subsequent assignments and saving", "[compl
     REQUIRE(restored.resolved_quests == state.resolved_quests);
     REQUIRE(audit_completion(small_manifest(), restored.resolved_quests, {}, {}).quests.done == 1);
 }
+
+TEST_CASE("every shipped completion entry survives a save and contributes once", "[completion]") {
+    SaveState saved;
+    saved.map_file = "Synthetic.odm";
+    const auto& manifest = completion_manifest();
+    for (const auto& entry : manifest) {
+        switch (entry.category) {
+        case CompletionCategory::Quests:
+            saved.resolved_quests.insert(entry.bit);
+            break;
+        case CompletionCategory::Awards:
+            saved.awards.push_back(entry.bit);
+            break;
+        case CompletionCategory::Autonotes:
+            saved.autonotes.insert(entry.bit);
+            break;
+        }
+    }
+    SaveState restored;
+    REQUIRE(parse_save(save_text(saved), restored));
+    REQUIRE(restored.resolved_quests == saved.resolved_quests);
+    REQUIRE(restored.awards == saved.awards);
+    REQUIRE(restored.autonotes == saved.autonotes);
+    const std::set<int> awards(restored.awards.begin(), restored.awards.end());
+    const auto audit = [&] {
+        return audit_completion(manifest, restored.resolved_quests, awards, restored.autonotes);
+    };
+    REQUIRE(audit().done() == 203);
+    REQUIRE(audit().percent() == 100);
+    restored.autonotes.erase(restored.autonotes.begin());
+    restored.autonotes.insert(10000);
+    REQUIRE(audit().done() == 202);
+    REQUIRE(audit().percent() == 99);
+}
