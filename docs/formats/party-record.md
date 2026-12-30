@@ -335,10 +335,22 @@ confirms the 50 shared points, two-point reduction limit, cap of 25 and
 two additional skills per seat. Changing class cancels that member's
 stat changes. The card also describes equipping gear and studying spells.
 
-StarHaven uses these four classes for its preset. The faces, names, point
-distribution and exact equipment selection
-are engine choices. Each weapon or armor skill supplies a matching ordinary
-item and each starting magic school supplies its first spellbook in the
-pack. Confirmation checks the budget, both class skills and two eligible
-choices before creating a save state. The original final preset and
-starting item rolls remain unverified.
+The 1.2 dispatcher at `0x453655` selects the editor or the preset.
+The preset initializer at `0x485540` assigns attributes and four skill
+bytes per member. The shared setup at `0x486009`–`0x486215` sets the
+faces and reads the names from `GLOBAL.TXT` ids 506–509. The class
+initializer maps display columns five and six to player offsets
+`+0x28` and `+0x24` respectively. These assignments are **observed**.
+
+| Class | Face | Might | Intellect | Personality | Endurance | Accuracy | Speed | Luck | Electives |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Paladin | 0 | 17 | 5 | 15 | 15 | 15 | 13 | 6 | Shield, Chain |
+| Archer | 11 | 14 | 15 | 5 | 15 | 17 | 13 | 6 | Axe, Perception |
+| Cleric | 9 | 11 | 7 | 17 | 15 | 13 | 11 | 12 | Mind, Meditation |
+| Sorcerer | 7 | 11 | 17 | 7 | 15 | 13 | 13 | 9 | Water, Meditation |
+
+StarHaven loads names at runtime. Both paths validate the point budget,
+two mandatory skills and two eligible choices per member. Each starting
+weapon or armor skill supplies an ordinary matching item. Each starting
+magic school supplies a first spellbook in the pack. These equipment
+choices and exact original item rolls remain unverified.

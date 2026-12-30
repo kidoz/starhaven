@@ -11,8 +11,9 @@ namespace starhaven::assets {
 class AssetCache;
 }
 namespace starhaven::data {
+class InterfaceStrings;
 class ItemStatsTable;
-}
+}  // namespace starhaven::data
 namespace starhaven::game {
 
 struct PartyDraft {
@@ -24,7 +25,7 @@ struct PartyDraft {
     bool toggle_skill(std::size_t member, int skill);
 };
 
-[[nodiscard]] PartyDraft starting_draft(const data::NameTable& names, bool preset = true);
+[[nodiscard]] PartyDraft starting_draft(const data::InterfaceStrings& words, bool preset = true);
 [[nodiscard]] bool start_campaign(const PartyDraft& draft, bool seed_quest,
                                   const data::ItemStatsTable& items, assets::AssetCache& cache,
                                   SaveState& out);

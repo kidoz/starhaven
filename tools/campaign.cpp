@@ -115,13 +115,13 @@ struct Campaign {
             throw std::runtime_error("Set STARHAVEN_GAME_DIR to the game installation");
         dir = *install / "data";
         cache.open(dir);
-        data::NameTable names;
+        data::InterfaceStrings words;
         data::TextTable table;
         constexpr auto kLoaded = data::GameDataError::None;
         check(data::load_map_stats(dir, maps) == kLoaded &&
                   data::load_item_stats(dir, items) == kLoaded &&
                   data::load_text_table(dir, "MONSTERS.TXT", table) == kLoaded &&
-                  data::load_names(dir, names) == kLoaded &&
+                  data::load_interface_strings(dir, words) == kLoaded &&
                   data::load_random_items(dir, random) == kLoaded &&
                   data::load_standard_bonuses(dir, standard) == kLoaded &&
                   data::load_special_bonuses(dir, special) == kLoaded &&
@@ -135,7 +135,7 @@ struct Campaign {
                   world::MapScript::parse(raw, global) == world::MapScriptError::None,
               "load global events");
         SaveState fresh;
-        check(start_campaign(starting_draft(names), true, items, cache, fresh), "new game");
+        check(start_campaign(starting_draft(words), true, items, cache, fresh), "new game");
         restore(fresh);
         const auto opening = live.camera.position;
         live.arrive_at_start();

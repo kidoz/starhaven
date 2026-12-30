@@ -2,6 +2,7 @@
 
 #include <ranges>
 
+#include "core/data/interface_strings.hpp"
 #include "game/clock.hpp"
 #include "game/inventory.hpp"
 #include "game/player.hpp"  // kEyeHeight, the camera's height over the feet
@@ -149,26 +150,35 @@ bool PartyDraft::toggle_skill(std::size_t member, int skill) {
     return true;
 }
 
-PartyDraft starting_draft(const data::NameTable& names, bool preset) {
-    // Initializer class order at 0x485fd7. The preset allocations are local.
+PartyDraft starting_draft(const data::InterfaceStrings& words, bool preset) {
+    // MM6 1.2 initializes faces and classes separately from the Quick Start
+    // allocations. Store attributes in display order (Accuracy before Speed).
+    struct Seat {
+        int face;
+        std::size_t family;
+        std::array<int, kAttributeCount> stats;
+        std::array<int, 2> electives;
+    };
+    constexpr std::array<Seat, 4> kSeats{
+        {
+            {0, 3, {17, 5, 15, 15, 15, 13, 6}, {8, 10}},
+            {11, 4, {14, 15, 5, 15, 17, 13, 6}, {3, 26}},
+            {9, 1, {11, 7, 17, 15, 13, 11, 12}, {17, 25}},
+            {7, 2, {11, 17, 7, 15, 13, 13, 9}, {14, 25}},
+        },
+    };
     PartyDraft draft;
-    constexpr std::array<int, 4> kFaces{1, 8, 4, 10};
-    constexpr std::array<std::size_t, 4> kFamilies{3, 4, 1, 2};
-    constexpr std::array<std::array<int, 2>, 4> kChoices{{{8, 10}, {1, 9}, {9, 16}, {9, 14}}};
-    for (std::size_t m = 0; m < draft.members.size(); ++m) {
+    for (std::size_t m = 0; m < kSeats.size(); ++m) {
+        const auto& seat = kSeats[m];
         auto& who = draft.members[m];
-        who.name = names.name(face_is_female(kFaces[m]), m);
-        who.face = kFaces[m];
-        who.class_name = kBaseClasses[kFamilies[m]];
-        who.attributes = base_stats(who);
-        if (preset) {
-            for (std::size_t a = 0; a < kAttributeCount; ++a)
-                who.attributes[a] += a < 5 + m % 2 ? 2 : 1;
-        }
+        who.name = words.at(506 + static_cast<int>(m));
+        who.face = seat.face;
+        who.class_name = kBaseClasses[seat.family];
+        who.attributes = preset ? seat.stats : kBaseStats[seat.family];
         derive_start(who);
         who.known_spells.clear();
         if (preset)
-            for (const int skill : kChoices[m])
+            for (const int skill : seat.electives)
                 draft.toggle_skill(m, skill);
     }
     return draft;

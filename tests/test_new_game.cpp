@@ -1,3 +1,4 @@
+#include "core/data/interface_strings.hpp"
 #include "game/new_game.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -269,4 +270,27 @@ TEST_CASE("a class change cancels refunds without creating free points", "[new_g
     REQUIRE(draft.adjust(2, 0, -1));
     REQUIRE(draft.adjust(2, 0, -1));
     CHECK(draft.remaining() == 0);
+}
+
+TEST_CASE("Quick Start uses the four localized seats and the preset skill choices", "[new_game]") {
+    starhaven::data::TextTable table;
+    REQUIRE(starhaven::data::TextTable::parse_body("506\tOne\n507\tTwo\n508\tThree\n509\tFour\n",
+                                                   table) == starhaven::data::TextTableError::None);
+    starhaven::data::InterfaceStrings words;
+    REQUIRE(starhaven::data::InterfaceStrings::parse(table, words) ==
+            starhaven::data::InterfaceStringsError::None);
+    const auto draft = starting_draft(words);
+    REQUIRE(draft.ready());
+    CHECK(draft.members[0].name == "One");
+    CHECK(draft.members[3].name == "Four");
+    CHECK(draft.members[0].face == 0);
+    CHECK(draft.members[1].face == 11);
+    CHECK(draft.members[2].face == 9);
+    CHECK(draft.members[3].face == 7);
+    CHECK(draft.members[1].attributes[4] == 17);
+    CHECK(draft.members[1].attributes[5] == 13);
+    CHECK(draft.members[1].skills.contains("Perception"));
+    CHECK(draft.members[2].skills.contains("Mind"));
+    CHECK(draft.members[3].skills.contains("Meditation"));
+    CHECK(starting_draft(words, false).remaining() == 50);
 }

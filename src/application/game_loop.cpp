@@ -740,7 +740,9 @@ int run(int argc, char** argv) {
     // The creation hall shapes a draft; the world's own party is replaced
     // only when a confirmed draft's seed is published through the loading
     // boundary.
-    auto creation_draft = game::starting_draft(given_names);
+    data::InterfaceStrings interface_words;
+    (void)data::load_interface_strings(data_dir, interface_words);
+    auto creation_draft = game::starting_draft(interface_words);
     std::string creation_message;
     auto& packs = live.packs;
     int shown_member = open_sheet >= 1 && open_sheet <= 4 ? open_sheet - 1 : -1;
@@ -871,8 +873,6 @@ int run(int argc, char** argv) {
 
     // Talking. The tables are all decoded; this is the first thing that uses
     // them together. See src/game/conversation.hpp.
-    data::InterfaceStrings interface_words;
-    (void)data::load_interface_strings(data_dir, interface_words);
     data::NpcDialogueTable dialogue;
     data::NpcPersonalityTable personalities;
     (void)data::load_npc_dialogue(data_dir, dialogue);
@@ -2104,14 +2104,24 @@ int run(int argc, char** argv) {
                 const int at = smoke_frame - smoke_play_at;
                 if (smoke_mode == 1 && at == 0) {
                     const bool draft_ok =
-                        party[0].name == "Scout" && party[0].attributes[0] == 15 &&
-                        party[0].attributes[1] == 10 &&
+                        party[0].name == "Scout" && party[0].attributes[0] == 16 &&
+                        party[0].attributes[1] == 6 &&
                         std::ranges::all_of(party, [](const auto& member) {
                             return member.skills.size() == game::kStartingSkillsRequired &&
                                    member.known_spells.empty();
                         });
-                    const bool stocked = std::ranges::all_of(
-                        packs, [](const auto& pack) { return pack.size() >= 4; });
+                    // Utility skills such as Meditation do not grant an item.
+                    bool stocked = true;
+                    for (std::size_t seat = 0; seat < party.size(); ++seat) {
+                        const auto gear =
+                            std::ranges::count_if(party[seat].skills, [](const auto& entry) {
+                                const int id = game::skill_id(entry.first);
+                                return id >= 0 && id <= 18;
+                            });
+                        stocked = stocked &&
+                                  packs[seat].size() == static_cast<std::size_t>(gear) +
+                                                            (seat == 0 && seed_start ? 1u : 0u);
+                    }
                     const bool gate = clock.minutes() == game::kStartMinute &&
                                       camera.forward().z > 0.999f && camera.right().x > 0.999f;
                     if (draft_ok && stocked && gate)
@@ -2538,7 +2548,7 @@ int run(int argc, char** argv) {
             case InputResult::NewParty:
                 if (result == InputResult::TitleNew)
                     ambient.play_once("ClickStart");
-                creation_draft = game::starting_draft(given_names);
+                creation_draft = game::starting_draft(interface_words);
                 create_stat = 0;
                 creation_help.clear();
                 create_slot = 0;
@@ -3044,7 +3054,7 @@ int run(int argc, char** argv) {
                     (void)startup.dispatch(game::StartupAction::Back);
                     // Cancelling discards the draft: a fresh one is dealt from
                     // the same names, so re-entry starts clean.
-                    creation_draft = game::starting_draft(given_names);
+                    creation_draft = game::starting_draft(interface_words);
                     create_stat = 0;
                     creation_help.clear();
                     creation_message.clear();
@@ -3075,7 +3085,7 @@ int run(int argc, char** argv) {
                     who.name.clear();
                     creation_message = "Type a name. Enter accepts, Esc cancels.";
                 } else if (key == SDLK_R || key == SDLK_P) {
-                    creation_draft = game::starting_draft(given_names, key == SDLK_P);
+                    creation_draft = game::starting_draft(interface_words, key == SDLK_P);
                     create_slot = 0;
                     create_stat = 0;
                 } else if (key == SDLK_UP || key == SDLK_DOWN)
