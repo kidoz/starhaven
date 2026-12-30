@@ -461,3 +461,15 @@ TEST_CASE("four more stored terms sit beside the pools", "[party]") {
         REQUIRE(stored == 0);
     }
 }
+
+TEST_CASE("studying requires training in the book's school even for a caster", "[party]") {
+    Character who;
+    who.max_spell_points = 10;
+    who.skills["Fire"] = 1;
+    CHECK(who.can_study(data::SpellSchool::Fire));
+    CHECK_FALSE(who.can_study(data::SpellSchool::Water));
+    who.skills["Water"] = 0;
+    CHECK_FALSE(who.can_study(data::SpellSchool::Water));
+    who.max_spell_points = 0;
+    CHECK_FALSE(who.can_study(data::SpellSchool::Fire));
+}

@@ -1,4 +1,5 @@
 #include "game/game_session.hpp"
+#include "game/fire_dark.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -41,6 +42,23 @@ void GameSession::tick_conditions() {
             }
         }
     }
+}
+
+bool GameSession::apply_sight_spell(int spell_id, int points, int rank) {
+    if (points <= 0 || rank < 0 || rank > 2)
+        return false;
+    const auto now = clock.minutes();
+    if (spell_id == kSpellTorchLight) {
+        torch_until = std::max(torch_until,
+                               now + static_cast<std::int64_t>(points) * kFireBuffMinutesPerPoint);
+        return true;
+    }
+    if (spell_id == 12) {
+        eye_rank = now < eye_until ? std::max(eye_rank, rank) : rank;
+        eye_until = std::max(eye_until, now + static_cast<std::int64_t>(points) * kMinutesPerHour);
+        return true;
+    }
+    return false;
 }
 
 int GameSession::map_eye_rank() const {

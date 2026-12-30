@@ -559,3 +559,24 @@ TEST_CASE("a defeat costs one week and resting after rescue consumes food", "[se
     REQUIRE(live.party_food == 0);
     REQUIRE(live.party.front().hit_points == 20);
 }
+
+TEST_CASE("learned light and eye effects keep their duration through a reload", "[session]") {
+    GameSession live;
+    live.clock = GameClock{540};
+    REQUIRE_FALSE(live.apply_sight_spell(2, 1, 0));
+    REQUIRE_FALSE(live.apply_sight_spell(1, 0, 0));
+    CHECK(live.torch_until == 0);
+    REQUIRE(live.apply_sight_spell(1, 1, 0));
+    REQUIRE(live.apply_sight_spell(12, 2, 2));
+    CHECK(live.torch_until == 600);
+    CHECK(live.eye_until == 660);
+    const auto saved = live.snapshot();
+    GameSession restored;
+    restored.apply_party(saved, {});
+    CHECK(restored.torch_until == 600);
+    CHECK(restored.map_eye_rank() == 2);
+    restored.clock.advance_minutes(120);
+    CHECK(restored.map_eye_rank() == -1);
+    REQUIRE(restored.apply_sight_spell(12, 1, 0));
+    CHECK(restored.map_eye_rank() == 0);
+}

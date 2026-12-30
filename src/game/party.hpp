@@ -214,6 +214,13 @@ struct Character {
     // table's own effect line; see src/game/skills.hpp.
     std::map<std::string, int> skills;
 
+    // Possessing spell points alone does not grant training in every school.
+    [[nodiscard]] bool can_study(data::SpellSchool school) const {
+        const auto skill = skills.find(std::string(school_skill(school)));
+        return max_spell_points > 0 && skill != skills.end() &&
+               game::skill_points(skill->second) > 0;
+    }
+
     // Poisoned or diseased, at the level the tables name (Poison1..3,
     // Disease1..3); zero is well. What they do over time is this engine's
     // and marked where it ticks. `affliction` is a further condition the

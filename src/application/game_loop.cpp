@@ -3286,11 +3286,7 @@ int run(int argc, char** argv) {
                 auto& who = party[static_cast<std::size_t>(shown_pack)];
                 auto& pack = packs[static_cast<std::size_t>(shown_pack)];
                 for (const auto& carried : selected_items(pack)) {
-                    // A spell book first: the USEITEMS header's own rule —
-                    // the character learns the spell and the book is spent,
-                    // or nothing happens if it is already known. That only
-                    // casters read is this engine's stand-in for the magic
-                    // skill group it asks for. `inferred`
+                    // Only consume the book after learning a new spell in a trained school.
                     if (const auto* row = item_stats.at(static_cast<std::size_t>(carried.item_id));
                         row != nullptr && row->equip_type == data::ItemEquipType::Book) {
                         const int spell_id = data::scroll_spell_of(row->modifier_1);
@@ -3300,6 +3296,10 @@ int run(int argc, char** argv) {
                         }
                         if (who.max_spell_points <= 0) {
                             pick_up_message = who.name + " cannot learn spells";
+                        } else if (!who.can_study(spell->school)) {
+                            pick_up_message = who.name + " needs " +
+                                              std::string(game::school_skill(spell->school)) +
+                                              " Magic";
                         } else if (!who.known_spells.insert(spell_id).second) {
                             pick_up_message =
                                 who.name + " already knows " + data::cp1252_to_utf8(spell->name);
@@ -4203,23 +4203,9 @@ int run(int argc, char** argv) {
                                    !lifted.empty()) {
                             what = party[who].name + " reads " + data::cp1252_to_utf8(row->name) +
                                    ": " + lifted;
-                        } else if (spell_id == 12) {
-                            // Wizard Eye: the corner automap, "while
-                            // outdoors", for its written hour per point.
-                            const int minutes = data::parse_spell_duration(*spell, 0).minutes(
-                                spell_skill_of(party[who], *spell));
-                            eye_until = std::max(eye_until, clock.minutes() + minutes);
-                            eye_rank = std::max(eye_rank, 0);
-                            what = party[who].name + " reads " + data::cp1252_to_utf8(row->name) +
-                                   ": the corner of the eye opens";
-                        } else if (spell_id == 1) {
-                            // Torch Light, for its cell's own hour per
-                            // point of skill.
-                            const int minutes = data::parse_spell_duration(*spell, 0).minutes(
-                                spell_skill_of(party[who], *spell));
-                            torch_until = std::max(torch_until, clock.minutes() + minutes);
-                            what = party[who].name + " reads " + data::cp1252_to_utf8(row->name) +
-                                   ": the dark backs off for a while";
+                        } else if (live.apply_sight_spell(spell_id,
+                                                          spell_skill_of(party[who], *spell), 0)) {
+                            what = party[who].name + " reads " + data::cp1252_to_utf8(row->name);
                         } else if (spell_id == 33) {
                             // Lloyd's Beacon: the rank cell's own count and
                             // decay — "3 Beacons, decays in 1 day per point
@@ -4545,7 +4531,11 @@ int run(int argc, char** argv) {
                         continue;
                     }
                     const int points = spell_skill_of(caster, *spell);
-                    const int rank = game::rank_of(points);
+                    // The points above already exclude the mastery bits.
+                    const auto school =
+                        caster.skills.find(std::string(game::school_skill(spell->school)));
+                    const int rank =
+                        school == caster.skills.end() ? 0 : game::rank_of(school->second);
                     const int cost = rank >= 2   ? spell->cost_master
                                      : rank == 1 ? spell->cost_expert
                                                  : spell->cost_normal;
@@ -4566,7 +4556,13 @@ int run(int argc, char** argv) {
                         break;
                     }
                     const data::SpellEffect effect = data::parse_spell_effect(*spell, rank);
-                    if (!effect.heal.empty() || game::traced_heal(spell->id, points, rank) > 0) {
+                    if (live.apply_sight_spell(spell->id, points, rank)) {
+                        caster.spell_points -= cost;
+                        ambient.play_spell(spell->id);
+                        pick_up_message =
+                            caster.name + " casts " + data::cp1252_to_utf8(spell->name);
+                    } else if (!effect.heal.empty() ||
+                               game::traced_heal(spell->id, points, rank) > 0) {
                         caster.spell_points -= cost;
                         ambient.play_spell(spell->id);
                         const std::string mended =

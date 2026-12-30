@@ -99,6 +99,8 @@ struct GameSession {
     void update_month();
     // -1 hidden, 0 actors, 1 also treasure, 2 also points of interest.
     [[nodiscard]] int map_eye_rank() const;
+    // Apply the shared party effect after the caller validates the cast.
+    [[nodiscard]] bool apply_sight_spell(int spell_id, int points, int rank);
     // In turn mode a strike during recovery spends one round waiting.
     [[nodiscard]] bool prepare_strike();
     [[nodiscard]] bool wait_turn();

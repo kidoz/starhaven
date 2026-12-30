@@ -89,7 +89,11 @@ party or **Preset** (`P`) to restore the starting choices.
 
 The party starts at 09:00 facing the gate of New Sorpigal. Open each pack
 with `I`, choose the member and equip the starting gear with `E`. Use `U`
-on a spellbook to study it.
+on a spellbook to study it. The reader needs the corresponding magic skill.
+Open the spell book with `B`, select the spell and press Enter to ready it.
+In normal pointer mode press `S` to cast. Try Torch Light from the
+sorcerer’s Fire book indoors or Wizard Eye from the archer’s Air book
+to reveal nearby actors on the map.
 
 ## Save selection and loading
 
