@@ -303,7 +303,8 @@ void stand_door(MapSession& session, const MapDoor& door) {
 void rebuild_indoor_collision(MapSession& out) {
     out.collision = {};
     std::vector<render::Vec3> corners;
-    for (const auto& f : out.blv.faces) {
+    for (std::size_t index = 0; index < out.blv.faces.size(); ++index) {
+        const auto& f = out.blv.faces[index];
         if (f.invisible() || f.ethereal() || f.vertex_count < 3) {
             continue;
         }
@@ -312,7 +313,7 @@ void rebuild_indoor_collision(MapSession& out) {
             const auto& v = out.blv.vertices[f.vertex_ids[k]];
             corners.push_back(to_render_space(v.x, v.y, v.z));
         }
-        out.collision.add_polygon(corners, {f.nx(), f.nz(), f.ny()});
+        out.collision.add_polygon(corners, {f.nx(), f.nz(), f.ny()}, index);
     }
 }
 

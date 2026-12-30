@@ -24,6 +24,7 @@ struct CollisionPolygon {
     // four hundred times a frame, and most polygons are nowhere near.
     render::Vec3 lo{};
     render::Vec3 hi{};
+    std::optional<std::size_t> indoor_face;
 };
 
 struct SphereSweepHit {
@@ -32,6 +33,7 @@ struct SphereSweepHit {
     render::Vec3 normal;       // unit normal from the surface toward the sphere
     float penetration = 0.0f;  // initial overlap depth; zero for later contact
     bool terrain = false;
+    std::optional<std::size_t> indoor_face;
 };
 
 // A static collision world: the level's polygons, queried for standing on and
@@ -45,7 +47,8 @@ struct SphereSweepHit {
 class CollisionWorld {
 public:
     // `normal` need not be normalized; degenerate polygons are ignored.
-    void add_polygon(std::span<const render::Vec3> vertices, render::Vec3 normal);
+    void add_polygon(std::span<const render::Vec3> vertices, render::Vec3 normal,
+                     std::optional<std::size_t> indoor_face = std::nullopt);
 
     [[nodiscard]] std::size_t size() const noexcept { return polygons_.size(); }
     [[nodiscard]] const std::vector<CollisionPolygon>& polygons() const noexcept {

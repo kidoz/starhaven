@@ -16,6 +16,7 @@
 #include "core/render/math3d.hpp"
 #include "core/world/map_session.hpp"
 #include "game/combat.hpp"
+#include "game/inventory.hpp"
 
 namespace starhaven::game {
 
@@ -225,6 +226,36 @@ void visit_event_faces(const world::MapSession& session, Visitor visit) {
     }
 }
 
+// A switch can be on the far side of the very slab the player sees.
+// D07 door 6, for instance, tags only one upright side and its bottom.
+// A BLV door also lists adjacent fixed walls. Some slabs retract by moving
+// only their bottom vertices. Both sides must have a moving edge.
+[[nodiscard]] inline bool same_door_panel(const world::MapSession& session, std::size_t first,
+                                          std::size_t second) {
+    if (first >= session.blv.faces.size() || second >= session.blv.faces.size()) {
+        return false;
+    }
+    for (const auto& door : session.doors) {
+        const auto moves = [&](std::size_t index) {
+            const auto& ids = session.blv.faces[index].vertex_ids;
+            if (std::ranges::find(door.face_ids, index) == door.face_ids.end() || ids.size() < 3) {
+                return false;
+            }
+            const auto moving = [&](auto id) {
+                return std::ranges::find(door.vertex_ids, id) != door.vertex_ids.end();
+            };
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                if (moving(ids[i]) && moving(ids[(i + 1) % ids.size()]))
+                    return true;
+            }
+            return false;
+        };
+        if (moves(first) && moves(second))
+            return true;
+    }
+    return false;
+}
+
 [[nodiscard]] inline AimedFace aimed_face(const world::MapSession& session, const render::Vec3& eye,
                                           const render::Vec3& forward, float range = kUseRange) {
     AimedFace out;
@@ -234,6 +265,17 @@ void visit_event_faces(const world::MapSession& session, Visitor visit) {
         const float aim = detail::aim_score(eye, forward, centre, distance);
         if (aim < kInspectAim || distance > nearest)
             return;
+        // Stop just short of the event face itself.
+        if (distance > 2) {
+            const auto end = centre - render::normalize(centre - eye) * 2.0f;
+            const auto hit = session.collision.sweep_sphere(
+                eye, end, 0.0f, session.outdoor() ? &session.terrain : nullptr,
+                &session.water_tile);
+            if (hit && (!hit->indoor_face || render::length(hit->position - centre) > kBodyRadius ||
+                        !same_door_panel(session, index, *hit->indoor_face))) {
+                return;
+            }
+        }
         nearest = distance;
         out = {index, event, distance};
     });
@@ -262,6 +304,31 @@ void visit_event_faces(const world::MapSession& session, Visitor visit) {
     return named;
 }
 
+// Pick a single reachable loose object on a cursor ray. Test visibility at
+// the icon center so an object resting on the ground is not self-occluded.
+[[nodiscard]] inline std::optional<std::size_t>
+pointed_item(const world::MapSession& session, render::Vec3 eye, render::Vec3 direction) {
+    std::optional<std::size_t> selected;
+    float nearest = kUseRange;
+    for (std::size_t i = 0; i < session.objects.size(); ++i) {
+        const auto& object = session.objects[i];
+        if (object.item_id <= 0 || flat_squared(eye, object.position) > kPickUpRange * kPickUpRange)
+            continue;
+        auto center = object.position;
+        center.y += 24;
+        const auto delta = center - eye;
+        const float distance = render::dot(direction, delta);
+        if (distance <= 0 || distance >= nearest)
+            continue;
+        const auto miss = delta - direction * distance;
+        if (render::dot(miss, miss) > 32 * 32 || !clear_sight(session, eye, object.position, 48))
+            continue;
+        selected = i;
+        nearest = distance;
+    }
+    return selected;
+}
+
 // And what it says when the party uses it.
 [[nodiscard]] inline std::string face_message(const world::MapSession& session,
                                               std::uint16_t event_id) {
@@ -287,6 +354,15 @@ inline Inspected inspect(const world::MapSession& session, const data::MonsterSt
                          const data::ItemStatsTable& items, const data::SpellStatsTable& spells,
                          const render::Vec3& eye, const render::Vec3& forward, VisibleFn visible,
                          const Battle* battle = nullptr) {
+    if (battle) {
+        const auto target = aimed_actor(session, *battle, eye, forward, kInspectRange);
+        if (target != kNoActor) {
+            const auto id = session.actors[target].monster_id;
+            if (id > 0 && std::cmp_less_equal(id, monsters.entries().size()))
+                return describe(monsters.entries()[static_cast<std::size_t>(id - 1)], spells,
+                                battle->health_of(target));
+        }
+    }
     float best = kInspectAim;
     Inspected found;
 
@@ -294,7 +370,8 @@ inline Inspected inspect(const world::MapSession& session, const data::MonsterSt
         const auto& a = session.actors[index];
         float distance = 0.0f;
         const float score = detail::aim_score(eye, forward, a.position, distance);
-        if (score <= best || distance > kInspectRange || !visible(a.position)) {
+        if (score <= best || distance > kInspectRange || !visible(a.position) ||
+            !clear_sight(session, eye, a.position, 0)) {
             continue;
         }
         if (a.monster_id <= 0 ||

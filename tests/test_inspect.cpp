@@ -493,3 +493,40 @@ TEST_CASE("a face names itself from its header's label", "[inspect]") {
     REQUIRE(game::face_name(s, 2).empty());
     REQUIRE(game::face_name(s, 3) == "Sign");
 }
+
+TEST_CASE("pick the pointed item only within reach and in clear sight", "[inspect]") {
+    world::MapSession map;
+    map.objects.push_back({0, "Sword", 1, {90, 0, -180}});
+    const render::Vec3 eye{0, 90, 0};
+    const auto pointed = render::normalize(render::Vec3{90, 24, -180} - eye);
+    REQUIRE_FALSE(game::pointed_item(map, eye, {0, 0, -1}));
+    REQUIRE(game::pointed_item(map, eye, pointed) == 0);
+    const std::array<render::Vec3, 4> wall{
+        {{-200, 0, -120}, {200, 0, -120}, {200, 200, -120}, {-200, 200, -120}}};
+    map.collision.add_polygon(wall, {0, 0, 1});
+    CHECK_FALSE(game::pointed_item(map, eye, pointed));
+    map.collision = {};
+    map.objects.front().position.z = -500;
+    CHECK_FALSE(game::pointed_item(map, eye, render::normalize(render::Vec3{90, 24, -500} - eye)));
+}
+
+TEST_CASE("a moving door can be used from its unmarked side, never through a wall", "[inspect]") {
+    auto session = spoken_door();
+    session.blv.faces.emplace_back().vertex_ids = {4, 5, 6, 7};
+    auto& door = session.doors.emplace_back();
+    door.face_ids = {0, 1};
+    door.vertex_ids = {0, 1, 6, 7};
+    const auto panel = [&](float z, std::size_t face) {
+        const std::array<render::Vec3, 4> corners{
+            {{-100, -100, z}, {100, -100, z}, {100, 100, z}, {-100, 100, z}}};
+        session.collision.add_polygon(corners, {0, 0, 1}, face);
+    };
+    const auto aim = [&] { return game::aimed_face(session, {0, 0, 400}, {0, 0, -1}); };
+    panel(132, 1);
+    REQUIRE(aim().event_id == 7);
+    door.vertex_ids.pop_back();
+    REQUIRE_FALSE(aim().found());
+    door.vertex_ids.push_back(7);
+    panel(250, 2);
+    REQUIRE_FALSE(aim().found());
+}

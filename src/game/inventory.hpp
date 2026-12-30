@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -190,9 +191,14 @@ inline constexpr float kPickUpHeight = 512.0f;
 template <std::size_t N>
 std::string take_nearby(world::MapSession& session, const data::ItemStatsTable& items,
                         assets::AssetCache& cache, const render::Vec3& party,
-                        std::array<Pack, N>& packs) {
+                        std::array<Pack, N>& packs,
+                        std::optional<std::size_t> selected = std::nullopt) {
     std::string taken;
     for (std::size_t i = 0; i < session.objects.size();) {
+        if (selected && *selected != i) {
+            ++i;
+            continue;
+        }
         const auto& object = session.objects[i];
         const float dx = object.position.x - party.x;
         const float dy = object.position.y - party.y;
@@ -225,6 +231,8 @@ std::string take_nearby(world::MapSession& session, const data::ItemStatsTable& 
         taken = data::cp1252_to_utf8(row->name);
         session.progress.collected.insert(object.source_index);
         session.objects.erase(session.objects.begin() + static_cast<std::ptrdiff_t>(i));
+        if (selected)
+            break;
     }
     return taken;
 }

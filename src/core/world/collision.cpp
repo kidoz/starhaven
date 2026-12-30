@@ -339,7 +339,8 @@ bool point_in_polygon(const CollisionPolygon& polygon, Vec3 point) {
     return inside;
 }
 
-void CollisionWorld::add_polygon(std::span<const Vec3> vertices, Vec3 normal) {
+void CollisionWorld::add_polygon(std::span<const Vec3> vertices, Vec3 normal,
+                                 std::optional<std::size_t> indoor_face) {
     if (vertices.size() < 3 || !finite(normal) ||
         !std::ranges::all_of(vertices, [](Vec3 v) { return finite(v); })) {
         return;
@@ -350,6 +351,7 @@ void CollisionWorld::add_polygon(std::span<const Vec3> vertices, Vec3 normal) {
     }
 
     CollisionPolygon poly;
+    poly.indoor_face = indoor_face;
     poly.vertices.assign(vertices.begin(), vertices.end());
     poly.normal = rounded(precise(normal) * (1.0 / len));
     // Anchor the plane on the first vertex.
@@ -376,6 +378,7 @@ CollisionWorld::sweep_sphere(Vec3 from, Vec3 to, float radius, const OdmTerrain*
     const auto movement = finish - start;
     const double r = radius;
     std::optional<PreciseSweepHit> nearest;
+    std::optional<std::size_t> face;
     for (const auto& polygon : polygons_) {
         if (std::max(start.x, finish.x) + r < polygon.lo.x ||
             std::min(start.x, finish.x) - r > polygon.hi.x ||
@@ -385,8 +388,10 @@ CollisionWorld::sweep_sphere(Vec3 from, Vec3 to, float radius, const OdmTerrain*
             std::min(start.z, finish.z) - r > polygon.hi.z)
             continue;
         if (const auto hit = sweep_polygon(polygon, start, movement, r);
-            hit && (!nearest || hit->fraction < nearest->fraction))
+            hit && (!nearest || hit->fraction < nearest->fraction)) {
             nearest = hit;
+            face = polygon.indoor_face;
+        }
     }
     bool terrain_hit = false;
     if (terrain != nullptr) {
@@ -404,6 +409,7 @@ CollisionWorld::sweep_sphere(Vec3 from, Vec3 to, float radius, const OdmTerrain*
         rounded(nearest->normal),
         static_cast<float>(nearest->penetration),
         terrain_hit,
+        terrain_hit ? std::nullopt : face,
     };
 }
 
@@ -414,6 +420,14 @@ bool CollisionWorld::floor_below(Vec3 from, float& out_y) const {
     for (const auto& poly : polygons_) {
         if (poly.normal.y < kFloorNormalY) {
             continue;  // too steep to stand on
+        }
+        // For a floor projected onto XZ, a point outside the projected
+        // bounds cannot cross an edge. Steeper slopes can project onto
+        // another plane, so leave those to the full membership test.
+        if ((from.x < poly.lo.x || from.x > poly.hi.x || from.z < poly.lo.z ||
+             from.z > poly.hi.z) &&
+            dominant_axis(poly.normal) == 1) {
+            continue;
         }
         // Where a vertical line through `from` meets the plane.
         //   normal . (from.x, y, from.z) + distance == 0
