@@ -66,6 +66,7 @@ StartupTransition StartupFlow::dispatch(StartupAction action) noexcept {
         break;
     case StartupState::Title:
         if (action == StartupAction::ChooseNewGame) {
+            creation_return_ = state_;
             state_ = StartupState::PartyCreation;
         } else if (action == StartupAction::ChooseLoad) {
             state_ = StartupState::SaveSelection;
@@ -85,7 +86,7 @@ StartupTransition StartupFlow::dispatch(StartupAction action) noexcept {
             state_ = StartupState::LoadingWorld;
             effect = StartupEffect::LoadNewGame;
         } else if (action == StartupAction::Back) {
-            state_ = StartupState::Title;
+            state_ = creation_return_;
         }
         break;
     case StartupState::SaveSelection:
@@ -112,7 +113,10 @@ StartupTransition StartupFlow::dispatch(StartupAction action) noexcept {
         }
         break;
     case StartupState::Playing:
-        if (action == StartupAction::Back) {
+        if (action == StartupAction::ChooseNewGame) {
+            creation_return_ = state_;
+            state_ = StartupState::PartyCreation;
+        } else if (action == StartupAction::Back) {
             state_ = StartupState::Title;
         }
         break;

@@ -15,7 +15,7 @@ def clicks(*points):
     return [arg for x, y in points for arg in ("--click", f"{x},{y}")]
 
 
-START = ["OutE3.Odm", "--pos", "-9728,320,-11319", "--look", "90,0"]
+START = ["OutE3.Odm", "--pos", "-9728,320,-11319", "--look", "180,0"]
 SCENES = {
     "day": [*START, "--time", "12"],
     "night": [*START, "--time", "0"],
@@ -36,8 +36,16 @@ SCENES = {
     "town": ["OutD3.Odm", "--look", "-120,0", "--time", "12"],
     "book": ["OutE3.Odm", "--book"],
     "camp": ["OutE3.Odm", "--rest", "--time", "12"],
-    "directory": ["OutE3.Odm", *clicks((536, 150), (229, 455))],
-    "options": ["OutE3.Odm", *clicks((614, 278), (590, 60))],
+    "notes": ["OutE3.Odm", *clicks((536, 275))],
+    "title": ["--title"],
+    "new_game": ["--title", *clicks((540, 30), (540, 450))],
+    "reset": ["--create", *clicks((55, 11), (540, 450))],
+    "title_load": ["--title", *clicks((540, 92))],
+    "game_menu": ["OutE3.Odm", *clicks((609, 429))],
+    "options": ["OutE3.Odm", *clicks((609, 429), (350, 181), (400, 90))],
+    "save_menu": ["OutE3.Odm", *clicks((609, 429), (115, 280))],
+    "load_menu": ["OutE3.Odm", *clicks((609, 429), (321, 230))],
+    "zoom": [*START, "--time", "12", *clicks((603, 50))],
     # Buy the first weapon, equip it, leave the shop and inspect the equipment tab.
     "gear": ["OutE3.Odm", "--shop", "1",
              *clicks((511, 95), (476, 467), (157, 466), (84, 85), (54, 445),
@@ -47,10 +55,14 @@ MAPS = ("OutE3.Odm", "OutC2.Odm", "CD1.Blv", "Hive.Blv")
 TIMING = re.compile(r"(geometry|billboards|frame)\s*:\s*median ([.\d]+) ms, p95 ([.\d]+) ms")
 
 
-def run(binary, args):
+def run(binary, args, profile=None):
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
                SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
-    result = subprocess.run([binary, *args, "--no-music", "--no-movies"], env=env,
+    if profile is not None:
+        # Keep the save lists deterministic, including the legacy working-directory slot.
+        env.update(HOME=str(profile), LOCALAPPDATA=str(profile), XDG_DATA_HOME=str(profile),
+                   STARHAVEN_GAME_DIR=str(Path(env["STARHAVEN_GAME_DIR"]).resolve()))
+    result = subprocess.run([binary, *args, "--no-music", "--no-movies"], env=env, cwd=profile,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             errors="replace", timeout=180)
     if result.returncode:
@@ -59,7 +71,7 @@ def run(binary, args):
 
 
 def capture(binary, args, path):
-    run(binary, [*args, "--screenshot", path])
+    run(binary, [*args, "--screenshot", path.resolve()], path.resolve().parent)
     data = path.read_bytes()
     path.unlink()
     header = b"P6\n640 480\n255\n"
@@ -80,6 +92,20 @@ def count_color(rgb, color):
     return sum(rgb[i:i+3] == color for i in range(0, len(rgb), 3))
 
 
+def check_custom_party(binary, path, gate):
+    # Spend one point before changing class. The class reset must refund it.
+    route = [(540, 30), (55, 10), (592, 410), (62, 407)]
+    for x in (24, 183, 341, 500):
+        # Ten Might and two elective skills per seat.
+        route += [(x, 178)] + [(592, 410)] * 10 + [(222, 410), (312, 410)]
+    # The last ten points go to the Knight's Endurance.
+    route += [(24, 225)] + [(592, 410)] * 10 + [(540, 450)]
+    result = capture(binary, ["--title", *clicks(*route)], path)
+    if sum(abs(a - b) for a, b in zip(gate, world(result))) > 3 * len(gate):
+        raise SystemExit("A manually built party did not reach the morning gate")
+    print("Custom class, shared points and elective skills reached the gate")
+
+
 def screenshots(binary):
     images = {}
     hashes = {}
@@ -93,14 +119,53 @@ def screenshots(binary):
             hashes[name] = hashlib.sha256(rgb).hexdigest()
             print(f"{name:10}  {hashes[name][:12]}  repeatable", flush=True)
         path = Path(directory) / "route.ppm"
+        # Master Wizard Eye should reveal actors, loot and event faces on
+        # both maps. The final framebuffer expands RGB565 back to RGB888.
+        eye = capture(binary, [*START, "--eye"], path)
+        globe = capture(binary, [*START, "--eye", "--map"], path)
+        for name, region in (("minimap", crop(eye, 468, 0, 640, 142)), ("globe", world(globe))):
+            for color in ((206, 60, 49), (222, 203, 82), (107, 203, 222)):
+                if not count_color(region, bytes(color)):
+                    raise SystemExit(f"Wizard Eye marker {color} missing on {name}")
+        print("Wizard Eye shows all three marker types on both maps")
+        gate = world(capture(binary, [*START, "--time", "9"], path))
+        opening = world(images["new_game"])
+        if sum(abs(a - b) for a, b in zip(gate, opening)) > 3 * len(gate):
+            raise SystemExit("New game differs from the 09:00 north-facing gate view")
+        check_custom_party(binary, path, gate)
         routes = {
             "pack": ["--scale", "3", "--sheet", "1", *clicks((336, 61))],
-            "book": ["--scale", "1", *clicks((133, 464))],
-            "options": ["--scale", "3", *clicks((614, 278))],
+            "book": ["--scale", "1", *clicks((504, 429))],
+            "game_menu": ["--scale", "3", *clicks((609, 429))],
+            "options": ["--scale", "3", *clicks((609, 429), (350, 181))],
+            "title_load": ["--title", "--scale", "3", *clicks((483, 72))],
         }
         for name, args in routes.items():
             if capture(binary, ["OutE3.Odm", *args], path) != images[name]:
                 raise SystemExit(f"Scaled mouse route to {name} differs from direct view")
+        # Save to slot 2 in the disposable profile. A cancelled overwrite from a
+        # different map must leave both ways of opening the party equivalent.
+        save = clicks((609, 429), (116, 280), (86, 226), (304, 317))
+        capture(binary, ["OutE3.Odm", *save], path)
+        files = list(Path(directory).rglob("starhaven-2.save"))
+        if len(files) != 1:
+            raise SystemExit("Game menu did not write slot 2 in the temporary profile")
+        original = files[0].read_bytes()
+        capture(binary, ["CD1.Blv", *save, *clicks((286, 271))], path)
+        if files[0].read_bytes() != original:
+            raise SystemExit("Cancelling overwrite changed the save")
+        title = capture(binary, ["--title", *clicks((540, 92), (130, 285), (382, 379))], path)
+        resumed = capture(binary, ["CD1.Blv", *clicks((609, 429), (350, 230), (86, 226),
+                                                      (304, 317))], path)
+        if title != resumed or world(resumed) == world(images["castle"]):
+            raise SystemExit("Title and in-game load did not return to the same party")
+        print("Menu save, cancel overwrite and both load routes agree")
+    if crop(images["day"], 468, 0, 640, 142) == crop(images["zoom"], 468, 0, 640, 142):
+        raise SystemExit("Map zoom did not change the local map")
+    for name in ("day", "night", "castle"):
+        corner = crop(images[name], 468, 0, 640, 142)
+        if any(count_color(corner, key) > 100 for key in (bytes((0, 255, 0)), bytes((255, 0, 0)))):
+            raise SystemExit(f"Visible map mask in {name}")
     if not any(crop(images["camp"], 16, 26, 460, 134)):
         raise SystemExit("Missing camp landscape")
     if crop(images["gear"], 470, 8, 630, 343) == crop(images["pack"], 470, 8, 630, 343):

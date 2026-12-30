@@ -7,7 +7,27 @@
 #include "game/party.hpp"
 #include "game/save.hpp"
 
+namespace starhaven::assets {
+class AssetCache;
+}
+namespace starhaven::data {
+class ItemStatsTable;
+}
 namespace starhaven::game {
+
+struct PartyDraft {
+    std::array<Character, 4> members;
+    [[nodiscard]] int remaining() const;
+    [[nodiscard]] bool ready() const;
+    bool adjust(std::size_t member, std::size_t attribute, int delta);
+    bool change_class(std::size_t member, std::size_t family);
+    bool toggle_skill(std::size_t member, int skill);
+};
+
+[[nodiscard]] PartyDraft starting_draft(const data::NameTable& names, bool preset = true);
+[[nodiscard]] bool start_campaign(const PartyDraft& draft, bool seed_quest,
+                                  const data::ItemStatsTable& items, assets::AssetCache& cache,
+                                  SaveState& out);
 
 // Facing is counterclockwise from east. Renderer yaw zero faces south.
 // Saved games already store renderer yaw in radians.

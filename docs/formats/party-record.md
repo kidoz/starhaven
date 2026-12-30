@@ -326,3 +326,19 @@ In MM6 1.2, the party initializer at `0x485f40` sets the eye height to
 (`0x4b9374`). That gives 32,400 seconds, or **09:00** on the first day.
 The initial eye elevation is 320 before any ground adjustment. `observed`
 
+### Creating a party
+
+The calls at `0x485fd7`–`0x486004` initialize class IDs 9, 12, 3 and 6.
+The six rows at `0x4c2668` supply the base attributes, in class family
+order. `observed` The [getting started card](https://www.mocagh.org/nwc/mm6-startup.pdf#page=1)
+confirms the 50 shared points, two-point reduction limit, cap of 25 and
+two additional skills per seat. Changing class cancels that member's
+stat changes. The card also describes equipping gear and studying spells.
+
+StarHaven uses these four classes for its preset. The faces, names, point
+distribution and exact equipment selection
+are engine choices. Each weapon or armor skill supplies a matching ordinary
+item and each starting magic school supplies its first spellbook in the
+pack. Confirmation checks the budget, both class skills and two eligible
+choices before creating a save state. The original final preset and
+starting item rolls remain unverified.

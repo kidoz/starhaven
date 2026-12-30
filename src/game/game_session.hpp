@@ -97,6 +97,8 @@ struct GameSession {
     void apply_party(const SaveState& pending_load, const data::NpcProfessionTable& professions);
     void initialize_timers();
     void update_month();
+    // -1 hidden, 0 actors, 1 also treasure, 2 also points of interest.
+    [[nodiscard]] int map_eye_rank() const;
     // In turn mode a strike during recovery spends one round waiting.
     [[nodiscard]] bool prepare_strike();
     [[nodiscard]] bool wait_turn();

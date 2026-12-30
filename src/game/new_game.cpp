@@ -35,7 +35,172 @@ namespace {
     return true;
 }
 
+// Attribute rows in base-class order at 0x4c2668 in 1.2.
+constexpr std::array<std::array<int, kAttributeCount>, 6> kBaseStats{
+    {
+        {14, 7, 7, 14, 11, 11, 9},
+        {7, 9, 14, 11, 11, 7, 14},
+        {7, 14, 9, 11, 7, 14, 11},
+        {14, 7, 14, 11, 11, 9, 7},
+        {9, 14, 7, 11, 14, 11, 7},
+        {7, 14, 14, 11, 7, 11, 9},
+    },
+};
+
+const auto& base_stats(const Character& who) {
+    return kBaseStats[static_cast<std::size_t>(class_family_of(who.class_name))];
+}
+
+// Prefer the first ordinary item of the requested type in the installed
+// table. Schools get a book to study. Exact starting rolls are unverified.
+const data::ItemStatsEntry* starter(const data::ItemStatsTable& items, int skill) {
+    for (const auto& row : items.entries()) {
+        if (row.id <= 0 || row.picture.empty() || row.material == "Artifact" ||
+            row.material == "Relic")
+            continue;
+        if (skill < 12 && static_cast<int>(row.skill_type) == skill + 1)
+            return &row;
+        if (skill >= 12 && row.equip_type == data::ItemEquipType::Book &&
+            data::scroll_spell_of(row.modifier_1) == (skill - 12) * 11 + 1)
+            return &row;
+    }
+    return nullptr;
+}
 }  // namespace
+
+int PartyDraft::remaining() const {
+    int points = 50;
+    for (const auto& who : members) {
+        const auto& base = base_stats(who);
+        for (std::size_t a = 0; a < base.size(); ++a)
+            points -= who.attributes[a] - base[a];
+    }
+    return points;
+}
+
+bool PartyDraft::ready() const {
+    if (!party_ready(members) || remaining() != 0)
+        return false;
+    for (const auto& who : members) {
+        const auto& base = base_stats(who);
+        for (std::size_t a = 0; a < base.size(); ++a)
+            if (who.attributes[a] < base[a] - 2 || who.attributes[a] > 25)
+                return false;
+        if (who.skills.size() != kStartingSkillsRequired ||
+            who.name.find_first_not_of(' ') == std::string::npos)
+            return false;
+        int granted = 0;
+        for (const auto& [name, rank] : who.skills) {
+            const auto access = class_skill_access(class_id(who.class_name), skill_id(name));
+            if (rank != 1 || (access != SkillAccess::Granted && access != SkillAccess::Offered))
+                return false;
+            if (access == SkillAccess::Granted)
+                ++granted;
+        }
+        if (granted != 2)
+            return false;
+    }
+    return true;
+}
+
+bool PartyDraft::adjust(std::size_t member, std::size_t attribute, int delta) {
+    if (member >= members.size() || attribute >= kAttributeCount || (delta != 1 && delta != -1))
+        return false;
+    auto& who = members[member];
+    auto& stat = who.attributes[attribute];
+    if (stat + delta < base_stats(who)[attribute] - 2 || stat + delta > 25 ||
+        (delta > 0 && remaining() <= 0))
+        return false;
+    stat += delta;
+    auto skills = std::move(who.skills);
+    derive_start(who);
+    who.known_spells.clear();
+    who.skills = std::move(skills);
+    return true;
+}
+
+bool PartyDraft::change_class(std::size_t member, std::size_t family) {
+    if (member >= members.size() || family >= kBaseClasses.size())
+        return false;
+    auto& who = members[member];
+    if (who.class_name == kBaseClasses[family])
+        return true;
+    // A class change cancels all edits to this member, including refunds
+    // already spent on other seats. Allow reductions to settle any deficit.
+    who.attributes = kBaseStats[family];
+    who.class_name = kBaseClasses[family];
+    derive_start(who);
+    who.known_spells.clear();
+    return true;
+}
+
+bool PartyDraft::toggle_skill(std::size_t member, int skill) {
+    if (member >= members.size())
+        return false;
+    auto& who = members[member];
+    if (class_skill_access(class_id(who.class_name), skill) != SkillAccess::Offered)
+        return false;
+    const std::string name(kSkillNames[static_cast<std::size_t>(skill)]);
+    if (who.skills.erase(name) != 0)
+        return true;
+    if (who.skills.size() >= kStartingSkillsRequired)
+        return false;
+    who.skills[name] = 1;
+    return true;
+}
+
+PartyDraft starting_draft(const data::NameTable& names, bool preset) {
+    // Initializer class order at 0x485fd7. The preset allocations are local.
+    PartyDraft draft;
+    constexpr std::array<int, 4> kFaces{1, 8, 4, 10};
+    constexpr std::array<std::size_t, 4> kFamilies{3, 4, 1, 2};
+    constexpr std::array<std::array<int, 2>, 4> kChoices{{{8, 10}, {1, 9}, {9, 16}, {9, 14}}};
+    for (std::size_t m = 0; m < draft.members.size(); ++m) {
+        auto& who = draft.members[m];
+        who.name = names.name(face_is_female(kFaces[m]), m);
+        who.face = kFaces[m];
+        who.class_name = kBaseClasses[kFamilies[m]];
+        who.attributes = base_stats(who);
+        if (preset) {
+            for (std::size_t a = 0; a < kAttributeCount; ++a)
+                who.attributes[a] += a < 5 + m % 2 ? 2 : 1;
+        }
+        derive_start(who);
+        who.known_spells.clear();
+        if (preset)
+            for (const int skill : kChoices[m])
+                draft.toggle_skill(m, skill);
+    }
+    return draft;
+}
+
+bool start_campaign(const PartyDraft& draft, bool seed_quest, const data::ItemStatsTable& items,
+                    assets::AssetCache& cache, SaveState& out) {
+    SaveState state;
+    if (!draft.ready() || !make_new_game_state(draft.members, seed_quest, state))
+        return false;
+    for (std::size_t m = 0; m < state.party.size(); ++m) {
+        Pack pack;
+        for (const auto& item : state.packs[m])
+            if (!pack.place(item))
+                return false;
+        for (const auto& [name, rank] : state.party[m].skills) {
+            const int id = skill_id(name);
+            if (id < 0 || id > 18)
+                continue;
+            const auto* row = starter(items, id);
+            if (row == nullptr)
+                return false;
+            const auto& art = cache.icon(row->picture);
+            if (!pack.add(row->id, std::max(1, cells_across(art.width())),
+                          std::max(1, cells_across(art.height()))))
+                return false;
+        }
+        state.packs[m] = pack.items();
+    }
+    out = std::move(state);
+    return true;
+}
 
 bool party_ready(const std::array<Character, 4>& party) noexcept {
     return std::ranges::all_of(party, [](const Character& who) { return member_ready(who); });

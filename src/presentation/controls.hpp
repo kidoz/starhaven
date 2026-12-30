@@ -1,6 +1,7 @@
 #ifndef STARHAVEN_PRESENTATION_CONTROLS_HPP
 #define STARHAVEN_PRESENTATION_CONTROLS_HPP
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <ranges>
@@ -11,6 +12,45 @@
 #include "core/render/rasterizer.hpp"
 
 namespace starhaven::presentation {
+
+// Logical MM6 panel origins, independent of window scaling.
+inline constexpr render::Viewport kHudHourglass{536, 0, 42, 24};
+inline constexpr render::Viewport kHudMap{468, 0, 172, 142};
+inline constexpr render::Viewport kHudSide{468, 141, 172, 339};
+inline constexpr render::Viewport kHudStrip{0, 352, 483, 24};
+inline constexpr render::Viewport kHudParty{0, 371, 469, 109};
+constexpr render::Viewport portrait_bounds(int index) {
+    return {22 + 113 * index, kHudParty.y + 9, 59, 79};
+}
+constexpr int portrait_at(int x, int y) {
+    for (int i = 0; i < 4; ++i)
+        if (portrait_bounds(i).contains(x, y))
+            return i;
+    return -1;
+}
+inline constexpr std::array<render::Viewport, 2> kFollowers{
+    {{491, 149, 64, 74}, {561, 149, 64, 74}},
+};
+inline constexpr std::array<render::Viewport, 10> kHudButtons{
+    {
+        {495, 263, 30, 87},
+        {527, 263, 30, 87},
+        {558, 263, 30, 87},
+        {588, 263, 30, 87},
+        {491, 399, 30, 61},
+        {525, 399, 30, 61},
+        {560, 399, 30, 61},
+        {594, 399, 30, 61},
+        {502, 42, 17, 17},
+        {595, 42, 17, 17},
+    },
+};
+constexpr int hud_button_at(int x, int y) {
+    for (std::size_t i = 0; i < kHudButtons.size(); ++i)
+        if (kHudButtons[i].contains(x, y))
+            return static_cast<int>(i);
+    return -1;
+}
 
 // Regions belong to the last painted panel. A click dispatches at most one
 // command, in reverse paint order, in logical framebuffer coordinates.
@@ -35,6 +75,9 @@ enum class Panel : std::uint8_t {
     Beacon,
     Message,
     Options,
+    GameMenu,
+    Slots,
+    Confirmation,
     Other,
 };
 enum class Action : std::uint8_t {
@@ -49,6 +92,11 @@ enum class Action : std::uint8_t {
     Speaker,
     Face,
     PreviousFace,
+    EditName,
+    Attribute,
+    Adjust,
+    ChooseClass,
+    ChooseSkill,
     Previous,
     Next,
     Close,

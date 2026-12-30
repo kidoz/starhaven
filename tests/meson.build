@@ -557,3 +557,10 @@ test('game_session',
   executable('test_game_session', 'test_game_session.cpp',
     dependencies: [starhaven_dep, catch2_main]),
 )
+
+# Synthetic SDL events only. No window, devices or game resources.
+test('input_router',
+  executable('test_input_router', 'test_input_router.cpp', '../src/application/input_router.cpp',
+    dependencies: [starhaven_dep, catch2_main, sdl3_dep]),
+  workdir: meson.current_build_dir(),
+)

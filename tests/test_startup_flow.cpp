@@ -135,3 +135,16 @@ TEST_CASE("quit has one terminal state from every active phase", "[startup]") {
         REQUIRE(transition.effect == StartupEffect::QuitApplication);
     }
 }
+
+TEST_CASE("a new party draft opened during play can be cancelled even after load failure",
+          "[startup]") {
+    StartupFlow flow{StartupState::Playing};
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::PartyCreation);
+    REQUIRE_FALSE(flow.world_active());
+    REQUIRE(flow.dispatch(StartupAction::ConfirmParty).effect == StartupEffect::LoadNewGame);
+    REQUIRE(flow.dispatch(StartupAction::LoadFailed).to == StartupState::PartyCreation);
+    REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Playing);
+    REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Title);
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::PartyCreation);
+    CHECK(flow.dispatch(StartupAction::Back).to == StartupState::Title);
+}

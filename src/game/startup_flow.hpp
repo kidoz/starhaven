@@ -76,6 +76,7 @@ public:
 
 private:
     StartupState state_ = StartupState::Boot;
+    StartupState creation_return_ = StartupState::Title;
     StartupState loading_return_ = StartupState::Title;
     bool credits_seen_ = false;
 };

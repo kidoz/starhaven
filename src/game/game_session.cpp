@@ -43,6 +43,13 @@ void GameSession::tick_conditions() {
     }
 }
 
+int GameSession::map_eye_rank() const {
+    const int active = clock.minutes() < eye_until ? eye_rank : -1;
+    const bool hired =
+        std::ranges::any_of(hirelings, [](const auto& h) { return h.benefit.wizard_eye; });
+    return hired ? std::max(active, 1) : active;
+}
+
 std::string GameSession::settle_rewards() {
     std::string message;
     if (!script_state.awards.contains(62)) {

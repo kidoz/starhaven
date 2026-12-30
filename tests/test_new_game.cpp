@@ -197,6 +197,51 @@ TEST_CASE("game directions agree with the north-up map and picking rays", "[new_
     }
 }
 
+TEST_CASE("creation spends a shared budget and protects class skills", "[new_game]") {
+    auto draft = starting_draft({}, false);
+    CHECK(draft.remaining() == 50);
+    REQUIRE_FALSE(draft.ready());
+    REQUIRE(draft.members[0].class_name == "Paladin");
+    CHECK(draft.members[0].attributes[0] == 14);
+    REQUIRE(draft.adjust(0, 0, -1));
+    REQUIRE(draft.adjust(0, 0, -1));
+    CHECK_FALSE(draft.adjust(0, 0, -1));
+    CHECK(draft.remaining() == 52);
+    REQUIRE(draft.change_class(0, 0));
+    CHECK(draft.remaining() == 50);
+    CHECK_FALSE(draft.toggle_skill(0, skill_id("Sword")));
+    CHECK_FALSE(draft.toggle_skill(0, skill_id("Fire")));
+    REQUIRE(draft.toggle_skill(0, skill_id("Dagger")));
+    REQUIRE(draft.toggle_skill(0, skill_id("Shield")));
+    CHECK_FALSE(draft.toggle_skill(0, skill_id("Bow")));
+    REQUIRE(draft.adjust(0, 0, 1));
+    CHECK(draft.members[0].skills.size() == 4);
+    REQUIRE(draft.toggle_skill(0, skill_id("Shield")));
+    CHECK(draft.members[0].skills.size() == 3);
+    REQUIRE(draft.change_class(0, 2));
+    CHECK(draft.members[0].skills.size() == 2);
+    CHECK(draft.members[0].attributes[0] == 7);
+    CHECK(draft.remaining() == 50);
+    CHECK(draft.members[0].known_spells.empty());
+}
+
+TEST_CASE("preset needs four names and four legal skills per seat", "[new_game]") {
+    auto draft = starting_draft({});
+    CHECK(draft.remaining() == 0);
+    REQUIRE_FALSE(draft.ready());
+    for (auto& who : draft.members)
+        who.name = "Ready";
+    REQUIRE(draft.ready());
+    CHECK_FALSE(draft.adjust(0, 0, 1));
+    REQUIRE(draft.adjust(0, 0, -1));
+    CHECK_FALSE(draft.ready());
+    REQUIRE(draft.adjust(3, 3, 1));
+    CHECK(draft.ready());
+    draft.members[3].skills.erase("Fire");
+    draft.members[3].skills["Body"] = 1;
+    CHECK_FALSE(draft.ready());
+}
+
 TEST_CASE("loading midnight retains the original clock and heading", "[new_game]") {
     SaveState seed;
     REQUIRE(make_new_game_state(dealt_party(), false, seed));
@@ -208,3 +253,20 @@ TEST_CASE("loading midnight retains the original clock and heading", "[new_game]
     CHECK(parsed.yaw == seed.yaw);
 }
 
+TEST_CASE("a class change cancels refunds without creating free points", "[new_game]") {
+    auto draft = starting_draft({}, false);
+    REQUIRE(draft.adjust(0, 0, -1));
+    REQUIRE(draft.adjust(0, 0, -1));
+    for (std::size_t attribute = 0; attribute < 4; ++attribute)
+        for (int point = 0; point < 10; ++point)
+            REQUIRE(draft.adjust(1, attribute, 1));
+    for (int point = 0; point < 12; ++point)
+        REQUIRE(draft.adjust(2, 0, 1));
+    REQUIRE(draft.remaining() == 0);
+    REQUIRE(draft.change_class(0, 0));
+    REQUIRE(draft.remaining() == -2);
+    CHECK_FALSE(draft.adjust(3, 0, 1));
+    REQUIRE(draft.adjust(2, 0, -1));
+    REQUIRE(draft.adjust(2, 0, -1));
+    CHECK(draft.remaining() == 0);
+}

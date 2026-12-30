@@ -480,6 +480,21 @@ TEST_CASE("decorations above and below the party leave the path clear", "[sessio
     REQUIRE(live.camera.position.z < -490);
 }
 
+TEST_CASE("both maps use only active Wizard Eye benefits", "[session]") {
+    GameSession live;
+    live.eye_rank = 2;
+    REQUIRE(live.map_eye_rank() == -1);
+    live.hirelings.emplace_back().benefit.wizard_eye = true;
+    REQUIRE(live.map_eye_rank() == 1);
+    live.eye_until = live.clock.minutes() + 1;
+    REQUIRE(live.map_eye_rank() == 2);
+    live.hirelings.clear();
+    live.eye_rank = 0;
+    REQUIRE(live.map_eye_rank() == 0);
+    live.clock.advance_minutes(1);
+    REQUIRE(live.map_eye_rank() == -1);
+}
+
 TEST_CASE("an opened chest cannot fire its trap again", "[session]") {
     GameSession live;
     live.session.chest_flags = {0, 1};

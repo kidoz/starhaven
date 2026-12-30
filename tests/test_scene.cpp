@@ -10,6 +10,7 @@
 #include "core/render/scene.hpp"
 #include "presentation/controls.hpp"
 #include "presentation/environment.hpp"
+#include "presentation/menus.hpp"
 
 using namespace starhaven::render;
 
@@ -345,6 +346,68 @@ TEST_CASE("a fading billboard blends with distant scenery and respects nearer de
     scene.draw_billboard({0, -100, -400}, 200, 200, tree);
     REQUIRE(pixels[kCenter + 2] == 100);
 }
+
+TEST_CASE("menu targets match the painted controls and leave the gaps inert", "[scene]") {
+    using namespace starhaven::presentation;
+    CHECK(plate_at(true, 482, 9) == 0);
+    CHECK(plate_at(true, 616, 53) == 0);
+    CHECK(plate_at(true, 617, 53) == -1);
+    CHECK(plate_at(true, 500, 60) == -1);
+    CHECK(plate_at(true, 482, 239) == 3);
+    CHECK(plate_at(false, 240, 178) == -1);
+    CHECK(plate_at(false, 300, 225) == 3);
+    CHECK(plate_at(false, 120, 280) == 4);
+    CHECK(hud_button_at(536, 275) == 1);
+    CHECK(hud_button_at(609, 429) == 7);
+    CHECK(hud_button_at(614, 278) == 3);
+    CHECK(hud_button_at(605, 385) == -1);
+    CHECK(portrait_at(22, 380) == 0);
+    CHECK(portrait_at(22, 361) == -1);
+    CHECK(portrait_at(419, 458) == 3);
+    CHECK(hud_button_at(614, 250) == -1);
+    CHECK(hud_button_at(603, 50) == 9);
+}
+
+TEST_CASE("game menu focus wraps by column and cancellation steps back one panel", "[scene]") {
+    using namespace starhaven::presentation;
+    GameMenu menu;
+    menu.open();
+    menu.move(0, -1);
+    CHECK(menu.focus == 4);
+    menu.move(1, 0);
+    CHECK(menu.focus == 5);
+    menu.move(0, 1);
+    CHECK(menu.focus == 1);
+    menu.page = MenuPage::Overwrite;
+    menu.back();
+    CHECK(menu.page == MenuPage::Save);
+    menu.back();
+    CHECK(menu.page == MenuPage::Main);
+    menu.back();
+    CHECK(menu.page == MenuPage::Closed);
+}
+
+TEST_CASE("both save lists scroll through all nine slots within seven rows", "[scene]") {
+    using namespace starhaven::presentation;
+    SlotMenu slots;
+    slots.open(9);
+    CHECK(slots.first == 3);
+    slots.message = "empty";
+    slots.select(10);
+    CHECK(slots.message.empty());
+    CHECK(slots.first == 1);
+    CHECK(slots.selected == 1);
+    slots.select(0);
+    CHECK(slots.selected == 9);
+    CHECK(slots.first == 3);
+    slots.select(2);
+    CHECK(slots.first == 2);
+    CHECK(SlotLayout(true).row(0).contains(120, 266));
+    CHECK(SlotLayout(false).row(6).contains(75, 328));
+    CHECK(SlotLayout(true).cancel().contains(488, 378));
+    CHECK(SlotLayout(false).accept().contains(307, 320));
+}
+
 TEST_CASE("display precision replicates RGB565 bits and retains alpha", "[scene]") {
     Framebuffer frame(1, 1);
     frame.clear({175, 122, 243, 37});

@@ -3,7 +3,7 @@ title: "Open-question register"
 summary: "Authoritative evidence-backed answers and unresolved questions gathered from public StarHaven documentation."
 doc_type: index
 status: verified
-last_updated: 2026-11-23
+last_updated: 2026-12-30
 tags:
   - open-questions
   - research
@@ -12,10 +12,11 @@ tags:
 ---
 # Open-question register
 
-Status: **format audit 2026-07-31; script coverage follow-up 2026-09-10.**
+Status: **format audit 2026-07-31, script coverage follow-up 2026-09-10,
+first playable view follow-up 2026-12-30.**
 This page gathers every section headed
 "Open question" or "Open questions" under `docs/` and records the best
-answer supported by evidence through the 2026-07-31 audit. It is the
+answer supported by the audit and subsequent investigations. It is the
 authoritative status page;
 the older sections in individual format notes are research history and may
 describe hypotheses that this audit supersedes.
@@ -44,6 +45,13 @@ Claims below remain tagged by what the available evidence supports:
   preserved or safely ignored rather than guessed.
 
 ## Register
+
+The December 2026 [first playable view](explanation/startup-journey.md#new-path)
+check resolved the [initial time and direction](formats/party-record.md#where-a-new-game-begins)
+and [adventure panel origins](formats/interface-panels.md#adventure-screen-layout)
+for MM6 1.2. The [outdoor lens and lighting](rendering/software-rasterizer.md)
+are calibrated against a published gate view. Native frames at known
+poses are still needed to verify the projection, atmosphere and scale.
 
 | Document | Answer | Status |
 | --- | --- | --- |

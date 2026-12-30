@@ -10,30 +10,25 @@
 #include "game/launches.hpp"
 #include "game/loading_plan.hpp"
 #include "game/monster_ai.hpp"
+#include "game/new_game.hpp"
 #include "game/save_repository.hpp"
 #include "game/shop.hpp"
 #include "game/travel.hpp"
 #include "presentation/controls.hpp"
 #include "presentation/environment.hpp"
+#include "presentation/menus.hpp"
 #include <algorithm>
 #include <cmath>
 #include <vector>
+
+namespace starhaven::game {
+struct GameSession;
+}
 
 namespace starhaven::presentation {
 inline constexpr int kWidth = 640;
 inline constexpr int kHeight = 480;
 inline constexpr render::Viewport kWorldView{8, 8, 460, 344};
-
-// The title menu's four stone plates hang on the sky at the painting's
-// right edge, New to Exit top to bottom. The install's own `Title.pcx`
-// bakes them in at these spots; each 135x45 `MM*1` bitmap matches one
-// plate. Measured off the original's menu at an 800x600 view scaled to
-// the engine's 640x480. `observed`
-inline constexpr int kTitlePlateX = 490;
-inline constexpr int kTitlePlateY = 10;
-inline constexpr int kTitlePlatePitch = 60;
-inline constexpr int kTitlePlateWidth = 135;
-inline constexpr int kTitlePlateHeight = 45;
 
 void draw_sky(render::SceneRenderer& scene, assets::AssetCache& cache,
               const world::MapSession& session, float level, const std::string& rolled);
@@ -63,6 +58,11 @@ void draw_book(Controls& controls, int member, render::SceneRenderer& scene,
                const image::Font& font, assets::AssetCache& cache, const game::Character& who,
                const data::SpellStatsTable& spells, int school_index, int pick, int readied_id,
                int school_points);
+void draw_hud_details(render::Framebuffer& fb, assets::AssetCache& cache, const image::Font& font,
+                      const image::Font& numbers, const game::GameSession& live, int zoom,
+                      int hovered);
+void draw_status(render::Framebuffer& fb, const image::Font& font, const game::GameSession& live,
+                 int x, int y, std::string_view message);
 void draw_map_page(render::SceneRenderer& scene, const world::MapSession& session,
                    const render::Vec3& party, const render::Vec3& forward,
                    std::array<render::Color, 256>& tile_colors, bool& colors_ready, int eye_rank,
@@ -70,8 +70,12 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
 void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
                           assets::AssetCache& cache, const std::array<game::Character, 4>& party,
                           const data::DescriptionTable& stats, int gold, int food);
-void draw_options(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
-                  int scale, bool fullscreen, bool turn_based, bool always_run, bool loud_music);
+void draw_title(render::Framebuffer& fb, assets::AssetCache& cache, int focus, int phase);
+void draw_game_menu(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
+                    const image::Font& font, const GameMenu& menu, int slot);
+void draw_options(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
+                  const image::Font& font, int scale, bool fullscreen, bool turn_based,
+                  bool always_run, bool loud_music);
 void draw_sheet(Controls& controls, int member, render::SceneRenderer& scene,
                 const image::Font& font, assets::AssetCache& cache, const game::Character& who,
                 const data::DescriptionTable& stats, const data::DescriptionTable& classes,
@@ -81,12 +85,12 @@ void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
                       const std::array<game::Character, 4>& party,
                       const std::array<bool, 4>& wincing);
 void draw_creation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
-                   assets::AssetCache& cache, const std::array<game::Character, 4>& party, int slot,
-                   const data::DescriptionTable& stats, const data::DescriptionTable& classes,
-                   std::string_view message);
-void draw_save_selection(render::SceneRenderer& scene, const image::Font& font,
+                   assets::AssetCache& cache, const game::PartyDraft& draft, int slot, int stat,
+                   const data::DescriptionTable& stats, std::string_view message, bool editing);
+void draw_save_selection(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
+                         const image::Font& font,
                          const std::array<game::SaveSlotInfo, game::kSaveSlotCount>& slots,
-                         int selected, std::string_view message);
+                         const SlotMenu& slots_view, bool title, bool saving);
 void draw_loading(render::SceneRenderer& scene, const image::Font& font, assets::AssetCache& cache,
                   const game::LoadingPlan& plan);
 void draw_journal(render::SceneRenderer& scene, const image::Font& font,

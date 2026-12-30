@@ -1,6 +1,7 @@
 #include "core/lod/lod_archive.hpp"
 #include "game/completion.hpp"
 #include "game/enchant.hpp"
+#include "game/game_session.hpp"
 #include "game/inspect.hpp"
 #include "game/interiors.hpp"
 #include "game/sprites.hpp"
@@ -165,34 +166,13 @@ void blit_gauge(render::Framebuffer& fb, const render::Texture& texture, int lef
     }
 }
 
-// The game's own screen furniture, placed by the pieces' own sizes: BORDER3
-// (468x8) tops the view and BORDER4 (8x344) flanks it, which pins the 3D
-// viewport at (8,8) 460x344 — the game's own; Border1.pcx (172x339) is the
-// right column, Border2.pcx (469x109) the portrait bar and FOOTER (483x24)
-// the message strip, each abutting the last exactly. The corner right of
-// the portraits no shipped piece claims; it is filled dark and the engine's
-// own readouts live there. `inferred` for the fit, the pieces' sizes are
-// `observed`.
+// The footer overlaps both the portrait frame and the left edge of the side panel.
 void draw_frame(render::SceneRenderer& scene, assets::AssetCache& cache) {
     blit(scene.framebuffer(), cache.icon("BORDER3"), 0, 0);
     blit(scene.framebuffer(), cache.icon("BORDER4"), 0, 8);
-    blit(scene.framebuffer(), cache.icon("Border1.pcx"), 468, 0);
-    blit(scene.framebuffer(), cache.icon("Border2.pcx"), 0, 352);
-    blit(scene.framebuffer(), cache.icon("FOOTER"), 0, kHeight - 24);
-    auto pixels = scene.framebuffer().color();
-    const auto fill = [&](int x0, int y0, int x1, int y1) {
-        for (int y = y0; y < y1; ++y) {
-            for (int x = x0; x < x1; ++x) {
-                const auto i =
-                    (static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x)) * 4;
-                pixels[i] = 24;
-                pixels[i + 1] = 22;
-                pixels[i + 2] = 20;
-            }
-        }
-    };
-    fill(468, 339, kWidth, kHeight - 24);
-    fill(483, kHeight - 24, kWidth, kHeight);
+    blit(scene.framebuffer(), cache.icon("Border1.pcx"), kHudSide.x, kHudSide.y);
+    blit(scene.framebuffer(), cache.icon("Border2.pcx"), kHudParty.x, kHudParty.y);
+    blit(scene.framebuffer(), cache.icon("FOOTER"), kHudStrip.x, kHudStrip.y);
 }
 
 // The schools a member has spells in, in the table's own order.
@@ -305,6 +285,7 @@ void draw_book(Controls& controls, int member, render::SceneRenderer& scene,
     }
 }
 
+namespace {
 // The maps page the globe book opens: outdoors the 128x128 tilemap, each
 // cell wearing its own ground art's average colour, indoors the floor
 // plan traced from the BLV's upward faces — the cells and floors are the
@@ -316,11 +297,12 @@ void draw_book(Controls& controls, int member, render::SceneRenderer& scene,
 template <typename ToScreen, typename Put>
 void draw_map_eyes(const world::MapSession& session, const game::Battle& battle, int eye_rank,
                    const ToScreen& to_screen, const Put& put) {
-    if (eye_rank < 1) {
+    if (eye_rank < 0) {
         return;
     }
     const auto dot = [&](const render::Vec3& at, render::Color colour) {
-        int x = 0, y = 0;
+        int x = 0;
+        int y = 0;
         to_screen(at, x, y);
         for (int oy = -1; oy <= 1; ++oy) {
             for (int ox = -1; ox <= 1; ++ox) {
@@ -333,11 +315,240 @@ void draw_map_eyes(const world::MapSession& session, const game::Battle& battle,
             dot(session.actors[i].position, {200, 60, 50, 255});
         }
     }
-    if (eye_rank >= 2) {
+    if (eye_rank >= 1) {
         for (const auto& object : session.objects) {
-            dot(object.position, {220, 200, 80, 255});
+            if (object.item_id > 0) {
+                dot(object.position, {220, 200, 80, 255});
+            }
         }
     }
+    if (eye_rank >= 2) {
+        game::visit_event_faces(session, [&](std::uint16_t, std::size_t, render::Vec3 centre) {
+            dot(centre, {110, 200, 220, 255});
+        });
+    }
+}
+
+template <typename Put>
+void map_line(const Put& put, int x0, int y0, int x1, int y1, render::Color c) {
+    const int dx = std::abs(x1 - x0);
+    const int dy = -std::abs(y1 - y0);
+    const int sx = x0 < x1 ? 1 : -1;
+    const int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    while (true) {
+        put(x0, y0, c);
+        if (x0 == x1 && y0 == y1) {
+            break;
+        }
+        const int e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y0 += sy;
+        }
+    }
+}
+
+template <typename Place, typename Put>
+void draw_floors(const world::MapSession& session, render::Viewport bounds, const Place& place,
+                 const Put& put) {
+    for (const auto& f : session.blv.faces) {
+        // Up in the file is z: the collision build passes the normal
+        // as (nx, nz, ny), so a floor is a face whose nz looks up.
+        if (f.invisible() || f.vertex_count < 3 || f.nz() < 0.7f) {
+            continue;
+        }
+        for (std::size_t k = 0; k < f.vertex_count; ++k) {
+            const auto& a = session.blv.vertices[f.vertex_ids[k]];
+            const auto& b = session.blv.vertices[f.vertex_ids[(k + 1) % f.vertex_count]];
+            int x0 = 0;
+            int y0 = 0;
+            int x1 = 0;
+            int y1 = 0;
+            place(world::to_render_space(a.x, a.y, a.z), x0, y0);
+            place(world::to_render_space(b.x, b.y, b.z), x1, y1);
+            if (std::max(x0, x1) < bounds.x || std::min(x0, x1) >= bounds.right() ||
+                std::max(y0, y1) < bounds.y || std::min(y0, y1) >= bounds.bottom())
+                continue;
+            map_line(put, x0, y0, x1, y1, {150, 140, 110, 255});
+        }
+    }
+}
+
+void draw_minimap(render::Framebuffer& fb, assets::AssetCache& cache,
+                  const world::MapSession& session, const render::Camera& camera,
+                  const game::Battle& battle, int hour, int zoom, int eye_rank) {
+    constexpr render::Viewport kMap{kHudMap.x, kHudMap.y + 23, kHudMap.width, 119};
+    constexpr int kCenterX = 557;
+    constexpr int kCenterY = kHudMap.y + 88;
+    const auto pixels = fb.color();
+    const auto put = [&](int x, int y, render::Color color) {
+        if (!kMap.contains(x, y))
+            return;
+        const auto i = static_cast<std::size_t>(y * kWidth + x) * 4;
+        pixels[i] = color.r;
+        pixels[i + 1] = color.g;
+        pixels[i + 2] = color.b;
+    };
+    const float units = std::ldexp(session.outdoor() ? 64.0f : 16.0f, -zoom);
+    const auto place = [&](const render::Vec3& at, int& x, int& y) {
+        x = kCenterX + static_cast<int>(std::round((at.x - camera.position.x) / units));
+        y = kCenterY - static_cast<int>(std::round((at.z - camera.position.z) / units));
+    };
+    fill_rect(fb, kHudMap.x, kHudMap.y, kHudMap.width, kHudMap.height, {26, 22, 18, 255});
+    if (session.outdoor()) {
+        const auto& map = cache.icon(session.file_name.substr(0, session.file_name.find('.')));
+        constexpr render::TerrainScale kScale{};
+        for (int y = kMap.y; y < kMap.bottom(); ++y) {
+            const float v =
+                kScale.row(camera.position.z - static_cast<float>(y - kCenterY) * units) /
+                world::OdmTerrain::kGridDim;
+            for (int x = kMap.x; x < kMap.right(); ++x) {
+                const float u =
+                    kScale.column(camera.position.x + static_cast<float>(x - kCenterX) * units) /
+                    world::OdmTerrain::kGridDim;
+                if (u >= 0 && u < 1 && v >= 0 && v < 1)
+                    put(x, y, map.sample(u, v, render::WrapMode::Clamp));
+            }
+        }
+    } else {
+        draw_floors(session, kMap, place, put);
+    }
+    draw_map_eyes(session, battle, eye_rank, place, put);
+    const auto forward = camera.forward();
+    const float bearing = std::atan2(forward.x, forward.z) / (2 * render::kPi);
+    const int arrow = (9 - static_cast<int>(std::round(bearing * 8))) % 8 + 1;
+    blit(fb, cache.icon("MAPDIR" + std::to_string(arrow)), kCenterX - 3, kCenterY - 3);
+    // The compass strip repeats every 240 pixels. North is at 209.
+    const auto& strip = cache.icon("COMPASS");
+    const int center = (209 + static_cast<int>(std::round(bearing * 240)) - 30 + 240) % 240 + 30;
+    for (int y = 0; y < 9; ++y) {
+        for (int x = 0; x < 38; ++x) {
+            const auto c = strip.texel(center - 19 + x, y, render::WrapMode::Clamp);
+            fill_rect(fb, 538 + x, kHudMap.y + 10 + y, 1, 1, c);
+        }
+    }
+    const char* frame = hour == 5                ? "TAP3"
+                        : hour >= 6 && hour < 20 ? "TAP2"
+                        : hour == 20             ? "TAP1"
+                                                 : "TAP4";
+    blit(fb, cache.icon(frame), kHudMap.x, kHudMap.y);
+}
+
+std::string icon_number(int value) {
+    return std::to_string(1000 + value).substr(1);
+}
+
+// Highlight bitmaps cover just the moving part of each button. Register
+// them against the grooves on Border1 and the zoom symbols on TAP.
+struct HudButton {
+    const char* icon;
+    int x;
+    int y;
+    const char* hint;
+};
+constexpr std::array kHudArt{
+    HudButton{"BUTTBK1", 495, 270, "Quests (Q)"},
+    HudButton{"BUTTBK2", 526, 270, "Auto Notes (N)"},
+    HudButton{"BUTTBK3", 557, 270, "Map (M)"},
+    HudButton{"BUTTBK4", 588, 270, "Calendar"},
+    HudButton{"BUTTCAST", 491, 399, "Cast spell (C)"},
+    HudButton{"BUTTCAMP", 526, 398, "Rest (R)"},
+    HudButton{"BUTTREF", 560, 399, "Quick reference (Z)"},
+    HudButton{"BUTTMENU", 594, 399, "Game menu (Esc)"},
+    HudButton{"BUTTMINU", 505, 44, "Zoom out"},
+    HudButton{"BUTTPLUS", 597, 43, "Zoom in"},
+};
+static_assert(kHudArt.size() == kHudButtons.size());
+}  // namespace
+
+void draw_hud_details(render::Framebuffer& fb, assets::AssetCache& cache, const image::Font& font,
+                      const image::Font& numbers, const game::GameSession& live, int zoom,
+                      int hovered) {
+    const auto& clock = live.clock;
+    const auto& hirelings = live.hirelings;
+    draw_minimap(fb, cache, live.session, live.camera, live.battle, clock.hour(), zoom,
+                 live.map_eye_rank());
+    if (live.turn_based) {
+        blit(fb, cache.icon("HGLAS" + icon_number((live.hourglass_turn % 10) * 8)), 552,
+             kHudMap.y + 1);
+    }
+    const auto label = [&](const image::Font& face, int center, int mid, int width,
+                           std::string_view text) {
+        const auto line = game::fit_text(face, text, width);
+        game::draw_text(fb, face, center - face.text_width(line) / 2, mid - face.height() / 2, line,
+                        {255, 242, 196, 255}, {24, 13, 5, 255});
+    };
+    for (std::size_t i = 0; i < hirelings.size() && i < 2; ++i) {
+        const auto& hire = hirelings[i];
+        if (hire.npc_id > 0 && hire.npc_id < 1000) {
+            blit(fb, cache.icon("NPC" + icon_number(hire.npc_id)), kFollowers[i].x,
+                 kFollowers[i].y);
+        }
+    }
+    std::string effects;
+    if (live.map_eye_rank() >= 0)
+        effects = "Eye";
+    if (clock.minutes() < live.torch_until)
+        effects += " Light";
+    if (live.turn_based)
+        effects += " Turn";
+    if (!effects.empty())
+        label(font, 557, 242, 132, effects);
+    for (int i = 0; i < 4; ++i) {
+        const auto seat = portrait_bounds(i);
+        if (live.party[static_cast<std::size_t>(i)].can_act() && live.party_recovery <= 0)
+            blit(fb, cache.icon("BUTTGEM"), seat.x + 51, seat.y - 1);
+    }
+    label(numbers, 526, 362, 40, std::to_string(live.party_food));
+    label(numbers, 579, 362, 60, std::to_string(live.gold));
+    if (hovered >= 0 && std::cmp_less(hovered, kHudArt.size())) {
+        const auto& art = kHudArt[static_cast<std::size_t>(hovered)];
+        blit(fb, cache.icon(art.icon), art.x, art.y);
+    }
+}
+
+namespace {
+std::string hud_hint(const game::GameSession& live, int x, int y) {
+    if (live.turn_based && kHudHourglass.contains(x, y))
+        return live.party_recovery > 0 ? "Recover for one turn (.)" : "Wait one turn (.)";
+    if (const int button = hud_button_at(x, y); button >= 0)
+        return kHudArt[static_cast<std::size_t>(button)].hint;
+    for (std::size_t i = 0; i < live.party.size(); ++i) {
+        if (portrait_bounds(static_cast<int>(i)).contains(x, y)) {
+            const auto& who = live.party[i];
+            return who.name + "   HP " + std::to_string(who.hit_points) + "/" +
+                   std::to_string(who.max_hit_points) + "   SP " +
+                   std::to_string(who.spell_points) + "/" + std::to_string(who.max_spell_points);
+        }
+    }
+    for (std::size_t i = 0; i < std::min(live.hirelings.size(), kFollowers.size()); ++i) {
+        if (kFollowers[i].contains(x, y)) {
+            const auto& hire = live.hirelings[i];
+            return hire.name + ", " + hire.profession;
+        }
+    }
+    if (render::Viewport{485, 354, 143, 32}.contains(x, y))
+        return std::to_string(live.party_food) + " food, " + std::to_string(live.gold) + " gold";
+    if (render::Viewport{489, 230, 136, 26}.contains(x, y))
+        return std::string(live.clock.weekday()) + ", day " + std::to_string(live.clock.day() + 1) +
+               "   " + live.clock.hhmm();
+    return {};
+}
+
+}  // namespace
+
+void draw_status(render::Framebuffer& fb, const image::Font& font, const game::GameSession& live,
+                 int x, int y, std::string_view message) {
+    const auto text =
+        game::fit_text(font, message.empty() ? hud_hint(live, x, y) : std::string(message), 450);
+    if (!text.empty())
+        game::draw_text(fb, font, 237 - font.text_width(text) / 2, kHudStrip.y + 2, text,
+                        {255, 236, 170, 255}, {0, 0, 0, 255});
 }
 
 void draw_map_page(render::SceneRenderer& scene, const world::MapSession& session,
@@ -359,29 +570,6 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
             put(x, y, {26, 22, 18, 255});
         }
     }
-    const auto line = [&](int x0, int y0, int x1, int y1, render::Color c) {
-        const int dx = std::abs(x1 - x0);
-        const int dy = -std::abs(y1 - y0);
-        const int sx = x0 < x1 ? 1 : -1;
-        const int sy = y0 < y1 ? 1 : -1;
-        int err = dx + dy;
-        while (true) {
-            put(x0, y0, c);
-            if (x0 == x1 && y0 == y1) {
-                break;
-            }
-            const int e2 = 2 * err;
-            if (e2 >= dy) {
-                err += dy;
-                x0 += sx;
-            }
-            if (e2 <= dx) {
-                err += dx;
-                y0 += sy;
-            }
-        }
-    };
-
     float px = 0.0f;
     float py = 0.0f;
     float heading_x = forward.x;
@@ -449,21 +637,7 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
             x = left + static_cast<int>((at.x - (low_x + high_x) * 0.5f) * fit);
             y = top - static_cast<int>((at.z - (low_z + high_z) * 0.5f) * fit);
         };
-        for (const auto& f : session.blv.faces) {
-            // Up in the file is z: the collision build passes the normal
-            // as (nx, nz, ny), so a floor is a face whose nz looks up.
-            if (f.invisible() || f.vertex_count < 3 || f.nz() < 0.7f) {
-                continue;
-            }
-            for (std::size_t k = 0; k < f.vertex_count; ++k) {
-                const auto& a = session.blv.vertices[f.vertex_ids[k]];
-                const auto& b = session.blv.vertices[f.vertex_ids[(k + 1) % f.vertex_count]];
-                int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-                place(world::to_render_space(a.x, a.y, a.z), x0, y0);
-                place(world::to_render_space(b.x, b.y, b.z), x1, y1);
-                line(x0, y0, x1, y1, {150, 140, 110, 255});
-            }
-        }
+        draw_floors(session, kWorldView, place, put);
         draw_map_eyes(session, battle, eye_rank, place, put);
         int ix = 0, iy = 0;
         place(party, ix, iy);
@@ -484,8 +658,8 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
             put(ax + ox, ay + oy, {235, 60, 40, 255});
         }
     }
-    line(ax, ay, ax + static_cast<int>(heading_x * 9.0f), ay - static_cast<int>(heading_z * 9.0f),
-         {235, 60, 40, 255});
+    map_line(put, ax, ay, ax + static_cast<int>(heading_x * 9.0f),
+             ay - static_cast<int>(heading_z * 9.0f), {235, 60, 40, 255});
 }
 
 // The quick reference: the game's own `QUIKREF` frame, whose five columns
@@ -550,48 +724,6 @@ void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
                     dim, shadow);
 }
 
-// The installation's Options bitmap has menu labels baked in. Keep
-// settings and their controls on a clear background.
-void draw_options(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
-                  int scale, bool fullscreen, bool turn_based, bool always_run, bool loud_music) {
-    if (font.glyph_count() == 0) {
-        return;
-    }
-    auto& fb = scene.framebuffer();
-    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
-    draw_border(fb, 6, 6, kWidth - 12, kHeight - 12, {198, 165, 103, 255});
-    draw_border(fb, 10, 10, kWidth - 20, kHeight - 20, {107, 94, 73, 255});
-    const render::Color white{235, 230, 205, 255};
-    const render::Color dim{190, 185, 165, 255};
-    const render::Color shadow{0, 0, 0, 255};
-    const render::Color gold{238, 199, 110, 255};
-    const auto label = [&](int y, const std::string& text, render::Color color) {
-        game::draw_text(fb, font, 34, y, text, color, shadow);
-    };
-    const auto setting = [&](int y, const std::string& name, bool on) {
-        label(y, name, white);
-        game::draw_text(fb, font, 350, y, on ? "On" : "Off", white, shadow);
-    };
-    label(22, "Display", gold);
-    label(55, "Window scale", white);
-    game::draw_text(fb, font, 350, 55, std::to_string(scale) + "x", white, shadow);
-    setting(97, "Fullscreen  (F11)", fullscreen);
-    label(156, "Game settings", gold);
-    setting(191, "Turn-based combat  (Enter in world)", turn_based);
-    label(249, "From MM6.ini", gold);
-    setting(284, "AlwaysRun", always_run);
-    setting(318, "LoudMusic", loud_music);
-    label(427, "Esc to close", dim);
-
-    if (!fullscreen) {
-        controls.button(fb, font, {482, 48, 68, 31}, "- 1x", {Action::Scale, -1});
-        controls.button(fb, font, {554, 48, 68, 31}, "+ 1x", {Action::Scale, 1});
-    }
-    controls.button(fb, font, {482, 90, 140, 31}, "Fullscreen", {Action::Fullscreen}, fullscreen);
-    controls.button(fb, font, {482, 420, 140, 31}, "Close", {Action::Close});
-}
-
-// Leave the right-hand 173 pixels clear for the equipment portrait.
 void draw_sheet(Controls& controls, int member, render::SceneRenderer& scene,
                 const image::Font& font, assets::AssetCache& cache, const game::Character& who,
                 const data::DescriptionTable& stats, const data::DescriptionTable& classes,
@@ -780,20 +912,21 @@ void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
                       const std::array<bool, 4>& wincing) {
     for (std::size_t i = 0; i < party.size(); ++i) {
         const auto& who = party[i];
-        const int left = 22 + static_cast<int>(i) * 113;
+        const auto seat = portrait_bounds(static_cast<int>(i));
+        const int left = seat.x;
         const int frame = game::portrait_frame_of(who, wincing[i]);
-        blit(scene.framebuffer(), cache.icon(game::portrait_entry(who.face, frame)), left, 361);
+        blit(scene.framebuffer(), cache.icon(game::portrait_entry(who.face, frame)), left, seat.y);
         if (who.max_hit_points > 0) {
             const float hits = std::clamp(static_cast<float>(who.hit_points) /
                                               static_cast<float>(who.max_hit_points),
                                           0.0f, 1.0f);
-            blit_gauge(scene.framebuffer(), cache.icon("HITSFULL"), left - 8, 361, hits);
+            blit_gauge(scene.framebuffer(), cache.icon("HITSFULL"), left - 8, seat.y, hits);
         }
         if (who.max_spell_points > 0) {
             const float mana = std::clamp(static_cast<float>(who.spell_points) /
                                               static_cast<float>(who.max_spell_points),
                                           0.0f, 1.0f);
-            blit_gauge(scene.framebuffer(), cache.icon("MANAFULL"), left + 65, 361, mana);
+            blit_gauge(scene.framebuffer(), cache.icon("MANAFULL"), left + 65, seat.y, mana);
         }
     }
 }
@@ -803,130 +936,98 @@ void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
 // oval seat, a name plate and a green slab — under the `MAKETOP` band.
 // The seats sit at x 17, 176, 334 and 493, measured from the art. The
 // twelve portraits, the six base classes and the names are the game's
-// own; the rolled numbers are this engine's.
+// own. The point counter is shared across all four seats.
 void draw_creation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
-                   assets::AssetCache& cache, const std::array<game::Character, 4>& party, int slot,
-                   const data::DescriptionTable& stats, const data::DescriptionTable& classes,
-                   std::string_view message) {
-    if (font.glyph_count() == 0) {
+                   assets::AssetCache& cache, const game::PartyDraft& draft, int slot, int stat,
+                   const data::DescriptionTable& stats, std::string_view message, bool editing) {
+    if (font.glyph_count() == 0)
         return;
-    }
-    // MAKETOP is cut out where a sky shows through; MAKESKY is that sky.
-    blit(scene.framebuffer(), cache.icon("MAKESKY"), 0, 0);
-    blit(scene.framebuffer(), cache.icon("MAKETOP"), 0, 0);
-    blit(scene.framebuffer(), cache.icon("Makeme.pcx"), 0, 23);
-
-    const render::Color white{230, 230, 230, 255};
-    const render::Color dim{190, 190, 185, 255};
-    const render::Color mark{235, 225, 170, 255};
-    const render::Color shadow{0, 0, 0, 255};
-    const int line = font.height() + 2;
-    constexpr std::array<int, 4> kSeats{17, 176, 334, 493};
-
-    for (int i = 0; i < 4; ++i) {
-        const auto& who = party[static_cast<std::size_t>(i)];
-        const int x = kSeats[static_cast<std::size_t>(i)];
-        blit(scene.framebuffer(), cache.icon(game::portrait_entry(who.face)), x, 35);
-        // The name on its plate, the class atop the green slab.
-        game::draw_text(scene.framebuffer(), font, x - 6, 124,
-                        std::to_string(i + 1) + " " + who.name, i == slot ? mark : dim, shadow);
-        int y = 152;
-        game::draw_text(scene.framebuffer(), font, x - 6, y, who.class_name,
-                        i == slot ? mark : white, shadow);
-        y += line + 4;
-        for (std::size_t a = 0; a < game::kAttributeCount; ++a) {
-            game::draw_text(scene.framebuffer(), font, x - 6, y,
-                            std::string(game::stat_label(stats, a)).substr(0, 4) + "  " +
-                                std::to_string(who.attribute(static_cast<game::Attribute>(a))),
-                            white, shadow);
-            y += line;
-        }
-        y += 4;
-        game::draw_text(scene.framebuffer(), font, x - 6, y,
-                        "hp " + std::to_string(who.max_hit_points) + "  sp " +
-                            std::to_string(who.max_spell_points),
-                        dim, shadow);
-    }
-
-    // The wide panel along the bottom: the chosen one's class, described.
-    const auto& who = party[static_cast<std::size_t>(slot)];
-    if (const auto* described = classes.find(who.class_name);
-        described != nullptr && !described->text.empty()) {
-        const std::string text = data::cp1252_to_utf8(described->text.front());
-        fill_rect(scene.framebuffer(), 40, 396, 432, 76, {10, 29, 25, 255});
-        int y = 396;
-        for (const auto& row : game::wrap_text(font, text, 426, (kHeight - 4 - y) / line)) {
-            game::draw_text(scene.framebuffer(), font, 44, y, row, white, shadow);
-            y += line;
-        }
-    }
     auto& fb = scene.framebuffer();
+    blit(fb, cache.icon("MAKESKY"), 0, 0);
+    blit(fb, cache.icon("MAKETOP"), 0, 0);
+    blit(fb, cache.icon("Makeme.pcx"), 0, 23);
+    constexpr render::Color kWhite{240, 237, 221, 255};
+    constexpr render::Color kDim{193, 196, 185, 255};
+    constexpr render::Color kMark{255, 220, 106, 255};
+    constexpr render::Color kShadow{0, 0, 0, 255};
+    constexpr render::Color kGreen{148, 239, 160, 255};
+    const auto label = [&](int x, int y, int width, std::string_view text, render::Color color) {
+        game::draw_text(fb, font, x, y, game::fit_text(font, text, width), color, kShadow);
+    };
+    constexpr std::array<int, 4> kSeats{17, 176, 334, 493};
     for (int i = 0; i < 4; ++i) {
+        const auto& who = draft.members[static_cast<std::size_t>(i)];
         const int x = kSeats[static_cast<std::size_t>(i)];
+        const bool selected = i == slot;
         controls.add({x - 8, 25, 148, 362}, {Action::Member, i});
         controls.add({x + 68, 30, 31, 20}, {Action::PreviousFace, i});
         controls.add({x + 100, 30, 32, 20}, {Action::Face, i});
-        if (i == slot)
-            draw_border(fb, x - 8, 25, 148, 362, mark);
-    }
-    controls.button(fb, font, {74, 1, 80, 22}, "C Class", {Action::Key, 'c'});
-    controls.button(fb, font, {157, 1, 80, 22}, "F Face", {Action::Key, 'f'});
-    controls.button(fb, font, {240, 1, 84, 22}, "N Name", {Action::Key, 'n'});
-    controls.button(fb, font, {327, 1, 98, 22}, "R Reroll", {Action::Key, 'r'});
-    controls.button(fb, font, {428, 1, 124, 22}, "Enter Begin", {Action::Confirm});
-    controls.add({482, 429, 121, 43}, {Action::Confirm});
-    if (!message.empty()) {
-        fill_rect(fb, 8, 356, 624, 26, {19, 30, 46, 255});
-        game::draw_text(fb, font, 14, 360, game::fit_text(font, message, 610), mark, shadow);
-    }
-}
-
-void draw_save_selection(render::SceneRenderer& scene, const image::Font& font,
-                         const std::array<game::SaveSlotInfo, game::kSaveSlotCount>& slots,
-                         int selected, std::string_view message) {
-    auto pixels = scene.framebuffer().color();
-    std::fill(pixels.begin(), pixels.end(), 18);
-    if (font.glyph_count() == 0) {
-        return;
-    }
-    const render::Color white{232, 232, 226, 255};
-    const render::Color dim{165, 165, 160, 255};
-    const render::Color mark{245, 220, 135, 255};
-    const render::Color warning{240, 165, 125, 255};
-    const render::Color shadow{0, 0, 0, 255};
-    game::draw_text(scene.framebuffer(), font, 52, 30, "Load a saved party", mark, shadow);
-    game::draw_text(scene.framebuffer(), font, 52, 52,
-                    "Arrows choose, Enter or Load opens, Escape returns", dim, shadow);
-
-    constexpr int kFirstRowY = 84;
-    constexpr int kRowHeight = 32;
-    for (std::size_t index = 0; index < slots.size(); ++index) {
-        const auto& slot = slots[index];
-        const int y = kFirstRowY + static_cast<int>(index) * kRowHeight;
-        if (static_cast<int>(index) == selected) {
-            draw_border(scene.framebuffer(), 48, y - 5, 544, 27, mark);
+        controls.add({x - 7, 122, 145, 22}, {Action::EditName, i});
+        if (selected)
+            draw_border(fb, x - 8, 25, 148, 362, kMark);
+        blit(fb, cache.icon(game::portrait_entry(who.face)), x, 35);
+        label(x + 70, 59, 65, "HP " + std::to_string(who.max_hit_points), kWhite);
+        label(x + 70, 81, 65, "SP " + std::to_string(who.max_spell_points), kWhite);
+        label(x - 3, 124, 138, who.name + (editing && selected ? "_" : ""),
+              selected ? kMark : kWhite);
+        label(x - 3, 149, 138, who.class_name, selected ? kMark : kWhite);
+        for (std::size_t a = 0; a < game::kAttributeCount; ++a) {
+            const int y = 169 + static_cast<int>(a) * 17;
+            const bool focus = selected && std::cmp_equal(stat, a);
+            if (focus)
+                fill_rect(fb, x - 4, y, 136, 17, {59, 64, 36, 255});
+            label(x - 2, y, 103, game::stat_label(stats, a), focus ? kMark : kDim);
+            label(x + 103, y, 30, std::to_string(who.attributes[a]), focus ? kMark : kWhite);
+            controls.add({x - 6, y, 142, 17}, {Action::Attribute, i * 10 + static_cast<int>(a)});
         }
-        std::string label = std::to_string(slot.slot) + "  ";
-        if (slot.loadable()) {
-            label += slot.map_name + "  -  day " + std::to_string(slot.day);
-        } else {
-            label += std::string(game::save_slot_status_name(slot.status));
-            if (slot.status == game::SaveSlotStatus::MissingMap && !slot.map_file.empty()) {
-                label += "  -  " + slot.map_file;
+        int y = 293;
+        for (const auto access : {game::SkillAccess::Granted, game::SkillAccess::Offered}) {
+            for (const auto& [name, rank] : who.skills) {
+                const int id = game::skill_id(name);
+                if (game::class_skill_access(game::class_id(who.class_name), id) != access)
+                    continue;
+                label(x - 2, y, 138, name, access == game::SkillAccess::Granted ? kDim : kGreen);
+                controls.add({x - 6, y, 142, 19}, {Action::ChooseSkill, i * 100 + id});
+                y += 19;
             }
         }
-        const render::Color color = slot.loadable()                              ? white
-                                    : slot.status == game::SaveSlotStatus::Empty ? dim
-                                                                                 : warning;
-        game::draw_text(scene.framebuffer(), font, 58, y, label, color, shadow);
+        while (y < 369) {
+            label(x - 2, y, 138, "Choose skill", kMark);
+            y += 19;
+        }
     }
-    draw_border(scene.framebuffer(), 390, 392, 92, 31, mark);
-    draw_border(scene.framebuffer(), 492, 392, 92, 31, dim);
-    game::draw_text(scene.framebuffer(), font, 415, 401, "Load", white, shadow);
-    game::draw_text(scene.framebuffer(), font, 516, 401, "Back", white, shadow);
-    if (!message.empty()) {
-        game::draw_text(scene.framebuffer(), font, 52, 440, message, warning, shadow);
+    const auto& who = draft.members[static_cast<std::size_t>(slot)];
+    fill_rect(fb, 40, 396, 432, 76, {10, 29, 25, 255});
+    fill_rect(fb, 198, 397, 1, 74, {123, 111, 85, 255});
+    for (int i = 0; i < 6; ++i) {
+        const int x = 42 + (i % 2) * 78;
+        const int y = 399 + (i / 2) * 24;
+        const auto name = game::kBaseClasses[static_cast<std::size_t>(i)];
+        label(x, y, 77, name, name == who.class_name ? kMark : kWhite);
+        controls.add({x, y, 78, 23}, {Action::ChooseClass, i});
     }
+    int n = 0;
+    for (int id = 0; id < game::kSkillSlots; ++id) {
+        if (game::class_skill_access(game::class_id(who.class_name), id) !=
+            game::SkillAccess::Offered)
+            continue;
+        const int x = 203 + (n % 3) * 90;
+        const int y = 399 + (n / 3) * 24;
+        const std::string name(game::kSkillNames[static_cast<std::size_t>(id)]);
+        label(x, y, 88, name, who.skills.contains(name) ? kGreen : kWhite);
+        controls.add({x, y, 89, 23}, {Action::ChooseSkill, slot * 100 + id});
+        ++n;
+    }
+    const auto points = std::to_string(draft.remaining());
+    label(543 - font.text_width(points) / 2, 401, 42, points, kMark);
+    controls.add({482, 395, 20, 32}, {Action::Adjust, -1});
+    controls.add({584, 395, 19, 32}, {Action::Adjust, 1});
+    controls.add({482, 429, 121, 43}, {Action::Confirm});
+    controls.button(fb, font, {15, 1, 80, 22}, "R Reset", {Action::Key, 'r'});
+    controls.button(fb, font, {98, 1, 92, 22}, "P Preset", {Action::Key, 'p'});
+    fill_rect(fb, 193, 1, 431, 21, {21, 36, 37, 255});
+    label(199, 2, 420, message.empty() ? "Select a stat, use -/+   Right-click for help" : message,
+          kMark);
 }
 
 // The loading screen: the game's own `loading.pcx` picture, a progress

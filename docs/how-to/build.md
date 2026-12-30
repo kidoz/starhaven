@@ -115,7 +115,10 @@ day and night, a riverbank, a close tree, shops, spell selection and
 equipment. It checks repeatability, daylight, landscape detail behind the
 tree, the castle background, the creation mask, the camp landscape and
 the equipped portrait. It also compares mouse navigation at different
-window scales with direct views of the pack, spellbook and display settings.
+window scales for the pack, spellbook, title load screen, pause menu and
+display settings. In a disposable profile it saves a party, cancels an
+overwrite and compares the two load routes. It checks map zoom, the
+compass frame masks and all three Wizard Eye marker types on both maps.
 Temporary screenshots are deleted. The optional JSON contains pixel
 hashes, the frame count and stage timings. Keep the baseline local and
 compare with the same game data and build environment.
@@ -134,6 +137,14 @@ member's pack from the character sheet at 3× scale.
 ```sh
 ./buildRelease/starhaven OutE3.Odm --no-music --no-movies --scale 3 --sheet 1 \
   --click 336,61 --screenshot /tmp/starhaven-pack.ppm
+```
+
+Capture the first playable frame through the title and party screens with
+the installed resources.
+
+```sh
+./buildRelease/starhaven --title --no-music --no-movies --click 540,30 \
+  --click 540,450 --screenshot /tmp/starhaven-new.ppm
 ```
 
 ## Preview the documentation

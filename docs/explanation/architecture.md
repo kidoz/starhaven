@@ -3,10 +3,13 @@ title: Engine architecture
 summary: How StarHaven loads resources, advances a session, presents a frame and saves a campaign.
 doc_type: explanation
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 source_files:
   - meson.build
   - src/application/game_loop.cpp
+  - src/application/input_router.cpp
+  - src/game/party_actions.cpp
+  - tests/test_input_router.cpp
   - src/game/game_session.cpp
   - src/game/simulation.cpp
   - src/game/world_transition.cpp
@@ -41,10 +44,17 @@ test can exercise them directly.
 ## From input to a frame
 
 The [startup flow](startup-journey.md) controls when the world becomes
-active. The application samples input and asks `FixedSteps` how much
+active. `InputRouter` owns title, menu and slot navigation. It consumes
+repeated confirmation keys and blocks new actions while a submitted script
+answer awaits dispatch. The loop performs the requested file or world change.
+
+The application asks `FixedSteps` how much
 simulation time has elapsed. `GameSession::advance` applies movement,
 updates actors and combat, advances the clock and moves doors. In turn
-mode a pending round advances the simulation once.
+mode a pending round advances the simulation once and walking pauses.
+The application and campaign runner share strike selection, recovery,
+chest traps, door commands, camp and defeat handling in `party_actions.cpp`.
+They both use the same movement and collision code in `step_camera`.
 
 The session also tracks daily hireling services, map refills and rewards.
 Resolving an arena victory does not depend on drawing its result. The
@@ -71,6 +81,7 @@ image dimensions and save files. They do not cap total process memory.
 
 ## Tests to start with
 
+- `input_router` checks queued answers, key repeats, slot selection and confirmation.
 - `game_session` checks frame-rate independence, failed travel, equipment
   swaps, daily services, saved progress and rewards.
 - `map_memory` covers remembered maps and refill behavior.

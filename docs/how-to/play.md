@@ -3,7 +3,7 @@ title: Play StarHaven
 summary: Launch the engine, recover a missing installation, reach the title screen, shape a party, and save through the player journey.
 doc_type: how-to
 status: verified
-last_updated: 2026-12-25
+last_updated: 2026-12-30
 tags:
   - starhaven
   - player
@@ -63,40 +63,44 @@ state.
 Four stone plates hang on the sky at the painting's right edge, top to
 bottom: **New**, **Load**, **Credits** and **Exit**.
 
-- `←` `→` `↑` `↓` move the highlighted plate; `Enter` activates it. A gold
-  border marks the focus.
+- Move the pointer over a plate or use the arrow keys to highlight it.
+  Click or press `Enter` to activate it.
 - `N`, `L`, `C` choose New, Load and Credits directly; `Esc` exits the game.
-- The mouse clicks a plate directly.
 
 **Credits** plays the credits reel and returns to the title. **Exit** quits.
 
 ## Party creation
 
-**New** opens the creation hall with four seats and a default dealt party.
+**New** opens four seats with a ready-to-play party. Press `Enter` or
+click the check mark to begin. Choose **Reset** (`R`) to build your own
+party or **Preset** (`P`) to restore the starting choices.
 
-- Click a seat or press `1`–`4` to choose a character. The arrows beside a
-  portrait change the face. The buttons along the top act on the chosen seat.
-- `C` cycles the class, `F` the face, `N` deals a new name.
-- `R` rerolls the seven attributes (the rolls are the engine's own).
-- `Enter` begins the journey when every seat is complete. Until then a message
-  under the controls explains what is missing, and the world does not open.
-- `Esc` returns to the title and discards the draft.
+- Click a seat or press `1`–`4`. Use the portrait arrows or `F` for the
+  face. Click the name or press `N` to type up to 12 printable ASCII
+  characters. Press `Enter` to accept or `Esc` to restore the name.
+- Pick a class at bottom left or cycle with `C`. A class change resets that
+  member's attributes and skills. If the point counter goes negative,
+  lower attributes to cover the difference. Pick two more skills from the
+  grid beside the classes. Click a green skill again to remove it.
+- Select an attribute by clicking or with ↑ and ↓. Use the minus and
+  plus buttons or keys to spend all 50 shared points. The counter shows
+  points left. Hold the right button over a stat, class or skill for help.
+- `Esc` outside the name editor discards the draft.
 
-Confirming hands the party to the loading boundary exactly as a saved game is
-handed over.
+The party starts at 09:00 facing the gate of New Sorpigal. Open each pack
+with `I`, choose the member and equip the starting gear with `E`. Use `U`
+on a spellbook to study it.
 
 ## Save selection and loading
 
-**Load** opens the nine save slots. Each row shows the saved map and day for a
-valid save, or its status: `empty`, `corrupt`, `unsupported`, or
-`missing map` with the file the save asks for.
+**Load** lists nine StarHaven save slots, seven at a time. Click a row,
+use the mouse wheel or press `↑` and `↓` to select a slot. Press `1`–`9`
+to jump directly. The right pane shows the selected map and day or explains
+why the slot cannot load.
 
-- `↑` `↓` move the selection, `1`–`9` jump to a slot.
-- `Enter` or the **Load** button opens the chosen slot; `Esc` or **Back**
-  returns to the title.
-- The mouse clicks rows and buttons directly.
-
-The slot list refreshes every time the screen opens.
+Click the check mark or press `Enter` to load. Click the cross, right-click
+or press `Esc` to return to the previous menu. The list refreshes each
+time it opens. Browsing leaves your quick-save slot unchanged.
 
 A corrupt slot leaves the remaining slots available. This engine reads complete
 StarHaven saves from versions 1–9 and writes version 9. Keep a copy of older
@@ -104,7 +108,7 @@ saves if you plan to use them with an earlier engine build.
 
 ## The loading screen
 
-Opening a world — new or loaded — shows the game's own `loading.pcx` with a
+Starting a new party or loading from the title shows `loading.pcx` with a
 progress rectangle and the name of the step under way (the maps' memory, the
 world, the party). The world appears only after every step succeeds; until
 then nothing of it is rendered, simulated, or saved. Map music starts when the
@@ -112,8 +116,14 @@ world is live.
 
 ## Explore and talk
 
-Move with `W A S D` and look with the mouse. Aim at a nearby door, object
-or enemy and press `Space` to interact or strike. At a counter press `T`
+Walk with ↑ and ↓, turn with ← and →, and hold `Ctrl` while turning to
+sidestep. Use `Page Up`, `Page Down` and `Home` to look up, down and level.
+Click a nearby door, item, character or enemy to interact. `Space` acts
+straight ahead. Press `A` to attack and `S` to cast a readied spell.
+`F2` toggles mouse look with `W A S D` movement. In that mode `A` and `S`
+move the party. Use `F2` again to return to the free pointer.
+
+At a counter press `T`
 to talk, use the left and right arrows to change speakers, and choose a
 numbered topic. Press `T` again to return to the counter or `B` to leave.
 
@@ -125,14 +135,12 @@ five days and costs no gold. Press `Esc` to cancel. The
 
 Press `Enter` in the world to switch combat modes. In real time the party
 recovers between swings as time passes. Opening a menu or conversation
-pauses movement and combat. Releasing the pointer in the world leaves
-combat running.
+pauses movement and combat. The free pointer leaves combat running.
 
-In turn mode, aim and press `Space` to strike. A hit or miss advances
-one round. If the hourglass shows **Recover**, another press of `Space`
+In turn mode you can turn but cannot walk. Aim and press `Space` to strike. A hit or miss advances
+one round. If the party is recovering, another press of `Space`
 spends a round recovering. Doors and switches still take priority. To
-let enemies move without attacking, press `.` or click **Wait** or
-**Recover** with the pointer released. The inspection panel shows a
+let enemies move without attacking, press `.` or click the hourglass. The inspection panel shows a
 monster's current and maximum HP. A retreating enemy may leave melee
 range even while its health bar remains visible.
 
@@ -151,14 +159,24 @@ starting point.
 
 ## Use the mouse and menus
 
-Press `M` or right-click in the world to release the pointer. Click a portrait
-for a character sheet, a book or medallion for its screen, or a button along
-the bottom for packs, spells, travel and conversation. Use **Look**, `M` or
-right-click to resume looking around. Opening a panel from the keyboard also
-releases the pointer. Right-click or press `Esc` to back out of a panel.
-**In the world, `Esc` quits the game.**
+Hold the right button over a world target to inspect it. Click a portrait
+for a character sheet. The books open quests (`Q`), notes (`N`), map (`M`)
+and calendar. The medallions open spells (`C` or `B`), rest (`R`), quick
+reference (`Z`) and the game menu. Right-click or press `Esc` to leave a panel.
 
-- **Party.** Press `C` or click a portrait. Pick a member and a tab. On
+**In the world, press `Esc` or click the rightmost medallion to pause.**
+Click a choice or use the arrow keys and `Enter`. The menu also accepts
+`R` for Resume, `C` for Controls, `N` for New Game, `L` for Load Game,
+`S` for Save Game and `Q` for Quit. New Game and Quit ask for confirmation.
+Use the check mark or `Y` to confirm and the cross or `Esc` to cancel.
+Press `Esc` at the main pause menu to resume.
+
+The north-up map is above the followers. Use minus and plus to zoom.
+Hover over the strip below the followers for the day and time, a portrait
+for health and spell points, or a button for its action. The line above
+the party shows the result.
+
+- **Party.** Click a portrait. Pick a member and a tab. On
   **Skills**, click a numbered skill to spend points. The wheel changes tabs.
 - **Pack.** Press `I` and click an item or move the selection with the arrows.
   **Equip** and **Use** act on that item. **Mix** pairs the selected potion
@@ -167,17 +185,22 @@ releases the pointer. Right-click or press `Esc` to back out of a panel.
   damage and remaining wand charges stay with the item.
 - **Spells.** Press `B`, choose a caster and school, then click a spell or use
   the wheel to select it. Check its cost and description before choosing
-  **Ready**. Press `H` in the world to cast.
+  **Ready**. Press `S` or Ctrl-click to cast it. `H` offers automatic spell selection.
 - **Shops and conversations.** Press `Tab` for nearby establishments. Use the
   wheel or page buttons, then click a row or press `1`–`9` on that page.
   At a counter, select merchandise before buying. Click speakers and topics
   to talk. The wheel changes speakers. Text answers still use the keyboard.
-- **Display.** Resize the window or use the rightmost medallion to change
+- **Display.** Resize the window or choose **Controls** in the pause menu to change
   scale or toggle fullscreen. `F11` toggles fullscreen. Start with `--scale 1`
   through `--scale 6` to set the initial size. The default is 2×. The game
   uses whole multiples of 640 × 480 with margins when needed.
 
 ## Saving in the world
+
+Choose **Save Game** from the pause menu, select a slot and press `Enter`
+or click the check mark. Replacing an occupied slot requires confirmation.
+**Load Game** restores the selected party directly. A successful save or
+load sets the slot for the shortcuts below.
 
 - `F5` writes the current slot.
 - `F6` turns to the next slot and reports what it holds.
@@ -205,9 +228,9 @@ or exposes a half-built world.
 | `Not a StarHaven save` | The file is not this engine's save format. | Choose another slot or go Back. |
 | `Unsupported save version N` | The save was written by another engine version. | Choose another slot or go Back. |
 | `Save data is corrupt` | The file parsed but failed its checks. | Choose another slot or go Back. |
-| `Map is not present in this installation` | The save names a map the install lacks; the row shows which. | Choose another slot or go Back. |
+| `Map is not present in this installation` | The save names a map the install lacks; the details show which. | Choose another slot or go Back. |
 | `The map could not be opened. Choose another slot or Back.` | The save validated but its world refused to open. | The current session is untouched; try another slot. |
-| `The world could not be opened. Press Enter to try again.` | A new game's world refused to open. | The draft is intact; `Enter` retries, `Esc` keeps it and returns to the title. |
+| `The world could not be opened. Press Enter to try again.` | A new game's world refused to open. | The draft is intact; `Enter` retries, `Esc` discards it and returns to the previous menu. |
 
 ## Verify the journey
 

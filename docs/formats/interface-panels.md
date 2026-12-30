@@ -3,7 +3,7 @@ title: "Game-screen panels in icons.lod"
 summary: "Asset names, dimensions, and layout relationships for the Might and Magic VI game-screen frame."
 doc_type: reference
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-30
 tags:
   - mm6
   - interface
@@ -31,6 +31,11 @@ does not define interactive screen behavior or every book and dialog screen.
 | `Border1.pcx` | 172x339 | the right column: windows, book buttons, food and gold, four medallions | observed |
 | `Border2.pcx` | 469x109 | the portrait bar: four oval seats | observed |
 | `FOOTER` | 483x24 | the message strip along the bottom | observed |
+| `TAP1` through `TAP4` | 172x142 | four sky and stone frames with compass and map cutouts | observed |
+| `COMPASS` | 325x9 | repeating strip of compass bearings | observed |
+| `MAPDIR1` through `MAPDIR8` | 7x7 | party direction arrows | observed |
+| `Options`, `loadsave` | 460x344 | in-game menu and slot list | observed |
+| `LSAVE640.PCX` | 640x480 | full-screen load list | observed |
 | `HITSFULL` | 6x78 | the hit-point gauge, green | observed |
 | `MANAFULL` | 6x78 | the mana gauge, blue | observed |
 
@@ -43,15 +48,42 @@ inflates to a PCX file — magic `0x0A`, version 5, RLE rows, three planes of
 carries are single-plane with the 768-byte palette at the PCX tail.
 StarHaven reads both shapes in `src/core/image/pcx.cpp`.
 
-## The sizes pin the layout
+## Adventure screen layout
 
-On the 640x480 screen the pieces abut exactly one way: `BORDER3` at (0,0),
-`BORDER4` at (0,8), `Border1.pcx` at (468,0) — 640 − 172 — `Border2.pcx` at
-(0,352) and `FOOTER` at (0,456). That leaves the 3D viewport hole at
-**(8,8), 460x344**, which `QUIKREF`'s 460x346 full-viewport art corroborates.
-`inferred` from the fit; the sizes are `observed`. No shipped piece claims
-the corner right of the portrait bar — (468,339) to (640,480) past the
-footer's 483 — and StarHaven fills it dark and keeps its own readouts there.
+The MM6 1.2 executable draws the **map above the books**. The manual's
+adventure screen diagram on page 30 shows the same order. Origins below
+use logical pixels from the top left. The observed framebuffer offsets
+are in bytes, with two bytes per pixel and 640 pixels per row.
+
+| MM6 panel | Origin | Evidence in MM6.exe (virtual addresses) |
+| --- | --- | --- |
+| Map and compass frame (`TAP`) | (468, 0) | `observed` at `0x417960`, destination offset `0x3a8` |
+| Followers, books, resources and actions (`Border1.pcx`) | (468, 141) | `observed` at `0x417e8b`, offset `0x2c4a8`, size 172×339 |
+| Message strip (`FOOTER`) | (0, 352) | `observed` at `0x41832d` and `0x418e50`, offset `0x6e000` |
+| Party portraits (`Border2.pcx`) | (0, 371) | `observed` at `0x417eaa`, offset `0x73f00`, size 469×109 |
+
+The first two panels overlap by one row. The original control registrations
+at `0x418906`–`0x418d7d` put zoom at y=42, followers at y=149, books at
+y=263 and action buttons at y=399. These are control coordinates. Highlight
+images can have different origins. The message strip overlaps the top
+five rows of the portrait panel.
+
+The hour at party offset `+0xb0` selects `TAP3` at 05:00, `TAP2` from
+06:00 through 19:59, `TAP1` at 20:00 and `TAP4` otherwise. `observed`
+at `0x4183cc`–`0x41841d` and `0x417960`–`0x4179e4`. The cutouts use
+pure green in `TAP1` and `TAP3` and pure red in `TAP2` and `TAP4`.
+
+StarHaven uses these origins and hour bands. The 460×344 world viewport
+starts at (8, 8). Shared panel and hit regions are defined in
+`src/presentation/controls.hpp`. The draw order, hover art and status
+text are in `src/presentation/ui.cpp`. Exact condition and buff
+indicators remain under study.
+
+The six button images align with `Options` in two columns at x = 10 and
+234 and three rows at y = 152, 205 and 258, relative to the viewport.
+The seven ruled rows of `loadsave` also appear in `LSAVE640.PCX` with an
+offset of (90,68). `observed` StarHaven scrolls those rows through its
+own nine slots. The original slot selection rules remain unknown.
 
 ## The portrait bar measures its own seats
 

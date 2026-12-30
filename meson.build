@@ -131,8 +131,8 @@ sdl3_dep = dependency('sdl3')
 
 # The engine itself: loads any map and renders it as a walkable world. The
 # SDL-dependent parts live under src/game; everything below it is SDL-free.
-executable('starhaven', 'src/main.cpp', 'src/application/game_loop.cpp',
-  'src/presentation/world.cpp', 'src/presentation/ui.cpp', 'src/presentation/services.cpp',
+executable('starhaven', 'src/main.cpp', 'src/application/game_loop.cpp', 'src/application/input_router.cpp',
+  'src/presentation/world.cpp', 'src/presentation/ui.cpp', 'src/presentation/menus.cpp', 'src/presentation/services.cpp',
   'src/game/install_prompt.cpp',
   'src/game/startup_media_player.cpp',
   dependencies : [starhaven_dep, sdl3_dep],
