@@ -3,7 +3,7 @@ title: "Bitmap format for Might and Magic VI LOD image entries"
 summary: "Binary layout, palette handling, compression, and RGBA decoding rules for Might and Magic VI LOD bitmap entries."
 doc_type: reference
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-30
 tags:
   - mm6
   - bitmap
@@ -99,9 +99,7 @@ For rendering the base image, the decoder uses only the first `size` bytes.
 ## Palette
 
 After the pixel data (`offset 48 + dataSize`) comes a **768-byte palette**:
-256 entries × 3 bytes (R, G, B), each 0–255. Palette index 0 is the
-transparent color when flag `0x0200` (UI art) or `0x0001` (world textures)
-is set.
+256 entries × 3 bytes (R, G, B), each 0–255. Entry zero can be an ordinary color, including black mortar on stone walls.
 
 ## Flags
 
@@ -112,7 +110,7 @@ non-image entries. `icons.lod`'s bitmaps carry `0x0`, `0x10`, `0x100`,
 
 | Bit | Meaning | Status |
 | --- | --- | --- |
-| 0x0001 | uses palette index 0 — the transparent color. Set on 1,085 of 1,085 world textures whose pixels contain index 0 and on 0 of the 607 that do not: a perfect split. | observed for the split; the transparency reading `inferred` |
+| 0x0001 | Set on all 1,085 world textures using index 0 and none of the 607 without it. It does not establish transparency. | observed |
 | 0x0002 | a four-level mip chain follows: the pixel data is exactly `size + size/4 + size/16 + size/64` bytes on all 1,692 flagged entries, and the executable's loader stands pointers at those very offsets when it tests the bit. | observed |
 | 0x0010 | set on every real image in both archives; no tested read site has been observed. | unknown |
 | 0x0100 | `icons.lod` UI art only (233 entries); untraced. | unknown |
@@ -124,8 +122,14 @@ non-image entries. `icons.lod`'s bitmaps carry `0x0`, `0x10`, `0x100`,
 `BITMAPS.LOD` at header offset `0x2C`, and the counts are not reproducible
 against either archive.
 
-The decoder treats index 0 as transparent when `0x0200` (UI art) or
-`0x0001` (world textures) is set.
+StarHaven honors the explicit UI key `0x0200`. For world art the decoder
+requires both bit 0 and a cyan palette entry zero (red 0, green and blue
+at least 252) before palette cycling. This is `inferred`. All twelve
+`Wtrdr` transitions use (0,252,252), while `TewSW` at Goblinwatch uses
+black on 2,748 pixels of a 128×256 wall. `observed` Rendering those pixels
+transparent exposed the ground behind the tower. The outdoor renderer
+skips the separate all-zero `solid10` event surface. The original engine's
+complete facet masking rules remain `unknown`.
 
 ## Decoding to RGBA
 
@@ -135,7 +139,7 @@ The decoder treats index 0 as transparent when `0x0200` (UI art) or
    bytes; else zlib-decompress to `decompressedSize` bytes.
 3. Read the 768-byte palette.
 4. For each of the first `size` pixels, map the index to RGBA via the palette.
-   Index 0 is fully transparent when flag `0x0200` is set; otherwise opaque.
+   Set alpha to zero only for index 0 under the key rules above.
 
 ## Invalid-input behavior
 

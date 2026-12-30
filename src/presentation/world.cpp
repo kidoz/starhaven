@@ -100,7 +100,9 @@ void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session
     // resolves the overdraw either way.
     for (const auto& m : session.meshes) {
         for (const auto& f : m.facets) {
-            if (f.vertex_count < 3) {
+            // The all-zero solid10 surface marks invisible event planes,
+            // including the anti-flight trigger in New Sorpigal.
+            if (f.vertex_count < 3 || f.texture_name == "solid10") {
                 continue;
             }
             const render::Vec3 n = render::normalize(render::Vec3{f.nx(), f.nz(), f.ny()});

@@ -113,16 +113,16 @@ TEST_CASE("uncompressed 2x2 maps each index through the palette", "[bitmap]") {
 }
 
 TEST_CASE("transparency flag makes index 0 fully transparent", "[bitmap]") {
-    // Both conventions: 0x0200 marks icons.lod UI art, 0x0001 the world
-    // textures that use index 0 (a perfect 1,085/0 split in BITMAPS.LOD).
-    for (const std::uint32_t flags : {0x0200u, 0x0001u}) {
+    for (const std::uint32_t flags : {0x0200u, 0x0013u}) {
         auto entry = make_uncompressed_1x1(flags);
-        // Set the single pixel to index 0.
         entry[kHeaderSize] = std::byte{0};
-
         Bitmap b;
         REQUIRE(decode_bitmap(entry, b) == BitmapError::None);
-        REQUIRE(b.rgba[3] == 0);  // alpha 0
+        CHECK(b.rgba[3] == (flags == 0x0200 ? 0 : 255));
+        // The same index in a water-to-dirt transition has a cyan key.
+        entry[kHeaderSize + 2] = entry[kHeaderSize + 3] = std::byte{252};
+        REQUIRE(decode_bitmap(entry, b) == BitmapError::None);
+        CHECK(b.rgba[3] == 0);
     }
     // Unflagged, index 0 stays opaque.
     auto opaque = make_uncompressed_1x1(/*flags*/ 0);

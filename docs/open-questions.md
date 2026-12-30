@@ -301,6 +301,8 @@ The audit reduces the old sections to these bounded unknowns:
   are not loaded: neither script has a shipped map or an inbound travel.
   Their shorter layout stays unresolved because nothing executes it.
 - `odm-models.md`: a semantic name for the always-zero third 128×128 grid.
+- [World textures](formats/bitmap.md#flags) use a cyan key for shoreline
+  transitions. The original per-facet masking rules remain open.
 - `paperdoll.md`: exact pixel anchors for every body/armor combination.
 - `portraits.md`: human-readable names for a handful of late expression ids.
 - `text-tables.md`: whether `passwords.txt` is a discarded authoring file or
