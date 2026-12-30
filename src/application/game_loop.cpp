@@ -498,8 +498,7 @@ int run(int argc, char** argv) {
             // and its z is the height. The facing is 512 of 2048 to the turn.
             camera.position = {game::kNewGameX, game::kNewGameHeight + game::kEyeHeight,
                                game::kNewGameZ};
-            camera.yaw = 2.0f * 3.14159265f * static_cast<float>(game::kNewGameFacing) /
-                         static_cast<float>(game::kFacingTurn);
+            camera.yaw = game::yaw_from_facing(game::kNewGameFacing);
             camera.pitch = 0.0f;
         } else if (session.outdoor()) {
             live.arrive_at_start();

@@ -1,8 +1,8 @@
 #include "game/new_game.hpp"
 
-#include <numbers>
 #include <ranges>
 
+#include "game/clock.hpp"
 #include "game/inventory.hpp"
 #include "game/player.hpp"  // kEyeHeight, the camera's height over the feet
 #include "game/shop.hpp"    // kStartingGold
@@ -54,10 +54,9 @@ bool make_new_game_state(const std::array<Character, 4>& party, bool seed_openin
     fresh.x = kNewGameX;
     fresh.y = kNewGameHeight + kEyeHeight;
     fresh.z = kNewGameZ;
-    fresh.yaw = 2.0f * std::numbers::pi_v<float> * static_cast<float>(kNewGameFacing) /
-                static_cast<float>(kFacingTurn);
+    fresh.yaw = yaw_from_facing(kNewGameFacing);
     fresh.pitch = 0.0f;
-    fresh.minutes = 0;
+    fresh.minutes = kStartMinute;
     fresh.gold = kStartingGold;
     fresh.food = kStartingFood;
     if (seed_opening_quest) {

@@ -42,7 +42,7 @@ inline constexpr float kWorldSecondsPerSecond = 30.0f;
 inline constexpr float kClockUnitsPerRealSecond = 128.0f;
 inline constexpr float kMinutesPerSecond = kWorldSecondsPerSecond / 60.0f;
 
-// The party starts on the morning of day one. `inferred`
+// Party initializer at 0x485f59 sets 138240 ticks, or nine hours.
 inline constexpr std::int64_t kStartMinute = 9 * kMinutesPerHour;
 
 // A point in game time, counted in minutes from the start of day one.

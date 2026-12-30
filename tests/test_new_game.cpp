@@ -52,10 +52,11 @@ TEST_CASE("a complete party is ready and the seed carries the traced start", "[n
     REQUIRE(seed.x == kNewGameX);
     REQUIRE(seed.y == kNewGameHeight + kEyeHeight);
     REQUIRE(seed.z == kNewGameZ);
-    REQUIRE(seed.yaw == 2.0f * std::numbers::pi_v<float> * static_cast<float>(kNewGameFacing) /
-                            static_cast<float>(kFacingTurn));
+    const auto forward = starhaven::render::camera_forward(seed.yaw, seed.pitch);
+    REQUIRE(std::abs(forward.x) < 0.0001f);
+    REQUIRE(forward.z > 0.999f);
     REQUIRE(seed.pitch == 0.0f);
-    REQUIRE(seed.minutes == 0);
+    REQUIRE(seed.minutes == 540);
     REQUIRE(seed.gold == kStartingGold);
     REQUIRE(seed.food == kStartingFood);
     REQUIRE(seed.bank_gold == 0);
@@ -175,3 +176,35 @@ TEST_CASE("the seed round-trips through the save format it is shaped as", "[new_
     REQUIRE(parsed.party[0].name == party[0].name);
     REQUIRE(parsed.party[3].max_hit_points == party[3].max_hit_points);
 }
+
+TEST_CASE("game directions agree with the north-up map and picking rays", "[new_game]") {
+    using namespace starhaven::render;
+    const std::array<Vec3, 4> directions{{{1, 0, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, -1}}};
+    SceneRenderer scene(640, 480, {8, 8, 460, 344});
+    for (int i = 0; i < 4; ++i) {
+        Camera c;
+        c.position = {kNewGameX, 320, kNewGameZ};
+        c.yaw = yaw_from_facing(i * 512);
+        const auto right = directions[(i + 3) % 4];
+        CHECK(dot(c.forward(), directions[i]) > 0.999f);
+        CHECK(dot(c.right(), right) > 0.999f);
+        scene.begin(c, {});
+        ScreenVertex p;
+        const auto marker = directions[i] * 500 + right * 100;
+        REQUIRE(scene.project_point(c.position + marker, p));
+        CHECK(p.x > 238);
+        CHECK(dot(normalize(scene.ray(p.x, p.y)), normalize(marker)) > 0.999f);
+    }
+}
+
+TEST_CASE("loading midnight retains the original clock and heading", "[new_game]") {
+    SaveState seed;
+    REQUIRE(make_new_game_state(dealt_party(), false, seed));
+    seed.minutes = 0;
+    seed.yaw = 0.25f;
+    SaveState parsed;
+    REQUIRE(parse_save(save_text(seed), parsed));
+    CHECK(parsed.minutes == 0);
+    CHECK(parsed.yaw == seed.yaw);
+}
+

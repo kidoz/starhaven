@@ -3,7 +3,7 @@ title: "Party runtime record"
 summary: "Observed structure and partially named fields of the Might and Magic VI in-memory party record."
 doc_type: reference
 status: partial
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 tags:
   - mm6
   - runtime
@@ -45,6 +45,7 @@ Two independently-found numbers meeting at both ends is the confirmation.
 | Offset | Refs | Field | Where it was read |
 | --- | --- | --- | --- |
 | `+0x000` | 124 | the record's own base | passed as `this` throughout |
+| `+0x008` | 22 | eye height | added to party elevation at `0x43711a` |
 | `+0x028` | 155 | position **x** | the spell launcher, the AI's reach tests |
 | `+0x02c` | 155 | position **y** | the same |
 | `+0x030` | 120 | position **z** | the same |
@@ -52,6 +53,9 @@ Two independently-found numbers meeting at both ends is the confirmation.
 | `+0x038` | 37 | a second angle | beside the facing |
 | `+0x098` | 239 | the **world clock**, low half | the calendar routine |
 | `+0x09c` | 180 | the world clock, high half | the same |
+| `+0x0b0` | 24 | hour of day | calendar at `0x48818c`, map frame at `0x417960` |
+| `+0x0b4` | 22 | minute of hour | calendar at `0x488167` |
+| `+0x0bc` | 24 | food | initialized to seven at `0x485f92`, displayed at `0x417a32` |
 | `+0x0d8` | 28 | a counter the AI subtracts 100 from | `0x403086` |
 | `+0x0fc` | 11 | the **fatigue byte** | incremented hourly, zeroed by rest |
 | `+0x1c4` | — | the **spell-buff array**, 16 records of 16 bytes | `0x47d170` clears it |
@@ -100,8 +104,7 @@ snapshot rather than a field of its own. `observed` for the grouping;
 ## What is measured but unnamed
 
 Ninety-odd further offsets carry references and no name yet. The densest of the
-remainder, worth a later sitting: `+0x078` (29), `+0x008` (22), and the run
-of four at `+0x0ac`, `+0x0b0`, `+0x0b4`, `+0x0bc` (22–24 each).
+remainder include `+0x078` (29) and `+0x0ac` (22–24).
 `unknown` for all of them; the reference counts are recorded so the next
 attempt can start with the ones that matter.
 
@@ -311,4 +314,15 @@ executable's own string, sitting beside the `-window` and `-nomovie` switches
 at `0x4c06f4`. `observed`
 
 The game's *y* is the horizontal axis this engine calls *z*, and the game's
-*z* is the height this engine calls *y*.
+*z* is the height this engine calls *y*. Facing 512 points north, along
+positive game Y. The [MMExtension party reference](https://grayface.github.io/mm/ext/ref/)
+defines east as 0 and north as 512. The horizontal camera calculation at
+`0x437067`–`0x437120` uses the facing for X and subtracts a quarter turn
+for Y. With StarHaven's current axes, north is positive renderer Z.
+
+In MM6 1.2, the party initializer at `0x485f40` sets the eye height to
+160 and the 64-bit clock at `+0x98` to `0x21c00`. The conversion at
+`0x4880dc` multiplies 138,240 ticks by 0.234375 seconds per tick
+(`0x4b9374`). That gives 32,400 seconds, or **09:00** on the first day.
+The initial eye elevation is 320 before any ground adjustment. `observed`
+

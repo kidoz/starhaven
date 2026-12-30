@@ -2,14 +2,20 @@
 #define STARHAVEN_GAME_NEW_GAME_HPP
 
 #include <array>
+#include <numbers>
 
 #include "game/party.hpp"
 #include "game/save.hpp"
 
 namespace starhaven::game {
 
-// A week of rations to begin with is this engine's own choice; the tables
-// do not say.
+// Facing is counterclockwise from east. Renderer yaw zero faces south.
+// Saved games already store renderer yaw in radians.
+[[nodiscard]] constexpr float yaw_from_facing(int facing) noexcept {
+    return (0.5f + 2.0f * static_cast<float>(facing) / kFacingTurn) * std::numbers::pi_v<float>;
+}
+
+// Party initializer, MM6 1.2 at 0x485f92.
 inline constexpr int kStartingFood = 7;
 
 // Whether a shaped party may open the world: every member named, classed

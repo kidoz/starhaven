@@ -3,9 +3,11 @@ title: "Startup journey compatibility contract"
 summary: "Evidence boundaries and reproducible traces for launch, opening media, title choices, party creation, loading, and entry into New Sorpigal."
 doc_type: explanation
 status: partial
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 source_files:
   - src/game/startup_flow.cpp
+  - src/game/new_game.cpp
+  - tests/test_new_game.cpp
   - src/game/startup_media.cpp
   - src/core/platform/game_install.cpp
   - src/application/game_loop.cpp
@@ -68,7 +70,7 @@ references are the [VID container](../formats/vid.md),
 | Title choices | observed | The title art presents New, Load, Credits, and Exit. |
 | Title plate geometry | observed | The menu's four stone plates stack on the sky at the painting's right edge: the install's `Title.pcx` (640x480) bakes them in, and the separate `MMNEW1`/`MMLOA1`/`MMCRE1`/`MMESC1` bitmaps match one plate each at 135x45. At the engine's size the stack sits at about x 486, y 8, with a 60-pixel pitch. `MM6TITLE.PCX` is the same painting without any plates; the original's keyboard-focus look is `unknown`. |
 | New destination | observed | New creates the party for `oute3.odm`, New Sorpigal. |
-| New position | observed | MM6 coordinates are x = -9728, y = -11319, z = 160, facing 512 of 2048, with level pitch. The render-space axis conversion is documented in the [party runtime record](../formats/party-record.md#where-a-new-game-begins). |
+| New position and time | observed | MM6 initializes the party at 09:00 at x = -9728, y = -11319, z = 160, facing 512 of 2048 (north), with level pitch. See the [party runtime record](../formats/party-record.md#where-a-new-game-begins). |
 | Loading pictures | observed | The loading-screen object names `loading.pcx`, four travel/game-over variants, a `fireball` sprite, and `bardata`; it has two modes and a progress rectangle. |
 | Loading mode selection | unknown | The evidence does not yet tie each New, Load, or map-transition path to one of the two modes, nor establish exact progress updates. |
 | Load selection | unknown | The original game's slot-list layout, default slot, corrupt-slot response, and cancel path are not established by this trace. |
@@ -98,7 +100,7 @@ the listing or captured frames to the repository.
 | 3 | Press one ordinary key. | Only `MM6Intro` ends and the title with four choices appears. |
 | 4 | Press `N`, or click New. | Party creation appears. Escape returns to Title. |
 | 5 | Choose the four party records and press Enter. | The flow commits the new party and enters the world. |
-| 6 | Move and turn. | The active map is `OutE3.Odm`; the initial body coordinates and facing match the observed values above after axis conversion. |
+| 6 | Check the clock and compass before moving. | The party enters `OutE3.Odm` at 09:00 facing north toward the gate. |
 
 Repeating steps 1–3 without pressing a key confirms natural reel completion in
 the same order. Either run is sufficient for the state ordering; the second
@@ -138,7 +140,7 @@ The evidence above establishes only these startup compatibility requirements:
    available.
 2. Advance at most one active reel for one skip input.
 3. Expose New, Load, Credits, and Exit at Title.
-4. Put a new party in `OutE3.Odm` at the observed coordinates and facing.
+4. Put a new party in `OutE3.Odm` at 09:00 at the observed coordinates, facing north. Preserve saved time and orientation on Load.
 5. Treat missing media and invalid saves as recoverable startup results.
 6. Do not infer loading mode, slot UI behavior, mouse skip, or original credits
    return behavior until direct evidence resolves them.
