@@ -3,7 +3,7 @@ title: "Paperdoll art"
 summary: "Asset naming, dimensions, placement joins, and unresolved layering details for Might and Magic VI paperdolls."
 doc_type: reference
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-30
 tags:
   - mm6
   - paperdoll
@@ -114,11 +114,11 @@ measurable exactly — the offset with the least colour difference:
 | `grlaarm1` | `grlabod` | +55, +71 |
 | `grlaarm2` | `grlabod` | +14, +120 |
 
-`observed` for the offsets. `arm2`'s region overlaps where a held weapon's
-grip lands, so it is the arm redrawn over the weapon; `arm1` covers the other
-side, where shields sit. `inferred` Plate's arm sprites share the body arms'
-canvas sizes, so they take the same anchors; chain's and leather's are
-cropped smaller and remain unmeasured.
+These color matches leave the attachment points unverified. The base art
+leaves the far arm incomplete. StarHaven draws `arm1` beside the torso
+or `arm2` across it for a two-handed grip, using a matching armor sleeve
+when available. `inferred` The per-body and cropped armor offsets remain
+`unknown`.
 
 ## Where the armor sits
 

@@ -740,6 +740,20 @@ MapSessionError load_map_session(const std::filesystem::path& games_lod,
                 (void)data::load_npc_professions(data_dir, professions);
                 (void)data::load_npc_dialogue(data_dir, dialogue);
 
+                const auto resident = [&](const data::NpcEntry& n) {
+                    SessionNpc person;
+                    person.name = data::cp1252_to_utf8(n.name);
+                    person.npc_id = n.id;
+                    person.picture = n.picture;
+                    person.can_join = n.can_join;
+                    person.profession_id = n.profession_id;
+                    person.topics = n.events;
+                    if (const auto* p = professions.at(n.profession_id)) {
+                        person.profession = p->name;
+                        person.personality = p->personality;
+                    }
+                    return person;
+                };
                 for (const auto* b : rooms) {
                     SessionBuilding entry{data::cp1252_to_utf8(b->name),
                                           b->type,
@@ -773,19 +787,7 @@ MapSessionError load_map_session(const std::filesystem::path& games_lod,
                         entry.occupants.push_back(std::move(who));
                         entry.occupant_professions.push_back(n->profession_id);
 
-                        SessionNpc person;
-                        person.name = data::cp1252_to_utf8(n->name);
-                        person.npc_id = n->id;
-                        person.profession_id = n->profession_id;
-                        if (const auto* p = professions.at(n->profession_id); p != nullptr) {
-                            person.profession = p->name;
-                            person.personality = p->personality;
-                        }
-                        for (std::size_t k = 0; k < person.topics.size() && k < n->events.size();
-                             ++k) {
-                            person.topics[k] = n->events[k];
-                        }
-                        entry.people.push_back(std::move(person));
+                        entry.people.push_back(resident(*n));
                     }
                     out.buildings.push_back(std::move(entry));
                 }
@@ -793,18 +795,7 @@ MapSessionError load_map_session(const std::filesystem::path& games_lod,
                 // one of this map's establishments can arrive from anywhere —
                 // even from no establishment at all.
                 for (const auto& n : npcs.entries()) {
-                    SessionNpc person;
-                    person.name = data::cp1252_to_utf8(n.name);
-                    person.npc_id = n.id;
-                    person.profession_id = n.profession_id;
-                    if (const auto* p = professions.at(n.profession_id); p != nullptr) {
-                        person.profession = p->name;
-                        person.personality = p->personality;
-                    }
-                    for (std::size_t k = 0; k < person.topics.size() && k < n.events.size(); ++k) {
-                        person.topics[k] = n.events[k];
-                    }
-                    out.everyone.push_back(std::move(person));
+                    out.everyone.push_back(resident(n));
                 }
             }
         }

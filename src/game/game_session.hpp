@@ -118,6 +118,8 @@ struct GameSession {
     [[nodiscard]] bool recover_from_defeat();
     void arrive_at_refuge();
     [[nodiscard]] RestResult camp();
+    [[nodiscard]] std::string tavern_service(const data::BuildingStatsEntry& shop, int choice,
+                                             const data::NpcNewsTable& news);
     void credit_kill(int monster_id);
     [[nodiscard]] std::optional<std::uint16_t> council_event(int room) const;
     [[nodiscard]] bool claim_chest(int chest, const data::RandomItemTable& random_items,
@@ -150,6 +152,9 @@ struct GameSession {
     [[nodiscard]] bool enter_map(world::MapSession&& next, const data::MonsterStatsTable& monsters,
                                  const data::ItemStatsTable& items, assets::AssetCache& cache,
                                  MapMemories* snapshot_maps = nullptr, TravelCost cost = {});
+
+private:
+    [[nodiscard]] RestResult sleep_party(bool disturbed, int cost);
 };
 }  // namespace starhaven::game
 #endif

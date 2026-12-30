@@ -93,6 +93,8 @@ enum class Action : std::uint8_t {
     Page,
     Cell,
     Remove,
+    Worn,
+    RaiseSkill,
     Spell,
     School,
     Stock,

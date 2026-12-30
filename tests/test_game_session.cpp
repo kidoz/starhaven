@@ -1,6 +1,7 @@
 #include "game/game_session.hpp"
 
 #include "game/equipment.hpp"
+#include "game/interiors.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -558,6 +559,57 @@ TEST_CASE("a defeat costs one week and resting after rescue consumes food", "[se
     REQUIRE(live.camp() == RestResult::Rested);
     REQUIRE(live.party_food == 0);
     REQUIRE(live.party.front().hit_points == 20);
+}
+
+TEST_CASE("room picture indices keep the video, panel and innkeeper together", "[session]") {
+    CHECK(interior_video(25) == "tavrich");
+    CHECK(interior_panel(25) == 15);
+    CHECK(proprietor_picture(25) == 530);
+    CHECK(interior_panel(1) == 22);
+    CHECK(proprietor_picture(1) == 505);
+    CHECK(interior_panel(118) == 55);
+    CHECK(proprietor_picture(118) == 0);
+    CHECK(proprietor_picture(0) == 0);
+    CHECK(interior_panel(119) == 0);
+}
+
+TEST_CASE("the inn charges only for a service delivered and supplies its own food", "[session]") {
+    GameSession live;
+    data::BuildingStatsEntry inn;
+    inn.type = "Tavern";
+    inn.price_factor = 6;
+    CHECK_FALSE(sells_goods(inn));
+    data::BuildingStatsEntry temple;
+    temple.type = "Temple";
+    CHECK_FALSE(sells_goods(temple));
+    data::BuildingStatsEntry merchant;
+    merchant.type = "Weapon Shop";
+    CHECK(sells_goods(merchant));
+    data::NpcNewsTable news;
+    live.gold = 5;
+    live.party_food = 0;
+    auto& guest = live.party.front();
+    guest.hit_points = 3;
+    guest.max_hit_points = 20;
+    const auto start = live.clock.minutes();
+    REQUIRE_FALSE(live.tavern_service(inn, 0, news).empty());
+    CHECK(live.gold == 5);
+    CHECK(live.clock.minutes() == start);
+    REQUIRE_FALSE(live.tavern_service(inn, 3, news).empty());
+    CHECK(live.gold == 5);
+    live.gold = 10;
+    REQUIRE_FALSE(live.tavern_service(inn, 2, news).empty());
+    CHECK(guest.affliction == "Drunk");
+    REQUIRE_FALSE(live.tavern_service(inn, 0, news).empty());
+    CHECK(guest.affliction.empty());
+    CHECK(guest.hit_points == 20);
+    CHECK(live.clock.minutes() == start + 8 * 60);
+    CHECK(live.gold == 3);
+    CHECK(live.party_food == 0);
+    REQUIRE_FALSE(live.tavern_service(inn, 1, news).empty());
+    CHECK(live.gold == 0);
+    CHECK(live.party_food == 1);
+    CHECK(live.tavern_service(inn, 4, news).empty());
 }
 
 TEST_CASE("learned light and eye effects keep their duration through a reload", "[session]") {

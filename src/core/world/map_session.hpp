@@ -78,6 +78,8 @@ struct SessionNpc {
     std::string profession;       // its name, for showing
     std::string personality;      // the profession's, which npcbtb describes
     std::array<int, 3> topics{};  // npctopic/npctext ids from the event columns
+    int picture = 0;
+    bool can_join = false;
 };
 
 struct SessionBuilding {

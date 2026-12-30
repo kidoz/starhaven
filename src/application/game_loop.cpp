@@ -673,6 +673,8 @@ int run(int argc, char** argv) {
 
     const image::Font font = load_font(data_dir, "Lucida.fnt");
     const auto numbers = load_font(data_dir, "SMALLNUM.FNT");
+    const auto arrus = load_font(data_dir, "ARRUS.FNT");
+    const auto& speech_font = arrus.glyph_count() ? arrus : font;
 
     data::ItemStatsTable item_stats;
     (void)data::load_item_stats(data_dir, item_stats);
@@ -995,6 +997,8 @@ int run(int argc, char** argv) {
     // spell range as books; everything else is generated from its stock
     // spec.
     const auto stock_for = [&](const data::BuildingStatsEntry& shop, std::uint32_t seed) {
+        if (!game::sells_goods(shop))
+            return std::vector<game::StockItem>{};
         auto stock = game::guild_stock_of(shop, spell_stats, item_stats);
         if (!stock.empty()) {
             return stock;
@@ -1986,10 +1990,70 @@ int run(int argc, char** argv) {
         pick_up_message = "Saved to slot " + std::to_string(save_slot);
         pick_up_shown = frame_ms;
     };
-    const auto remove_worn = [&](std::size_t slot) {
-        if (shown_member < 0 || slot >= game::kSlotCount)
+    bool show_worn = false;
+    const auto select_page = [&](int page) {
+        if (open_shop >= 0)
             return;
-        const auto member = static_cast<std::size_t>(shown_member);
+        const int member = std::max(shown_pack, shown_member);
+        show_worn = false;
+        if (page == 2) {
+            shown_pack = member;
+            shown_member = -1;
+        } else {
+            sheet_page = page;
+            shown_member = member;
+            shown_pack = -1;
+        }
+    };
+    const auto raise_skill = [&](int index) {
+        if (shown_member < 0)
+            return;
+        // Raise the numbered skill, at the staircase's price.
+        auto& who = party[static_cast<std::size_t>(shown_member)];
+
+        for (auto& [skill, points] : who.skills) {
+            if (index-- != 0) {
+                continue;
+            }
+            // The training routine's own two refusals: sixty is
+            // the ceiling, and a class may never be taught what
+            // its row in `0x4c2694` zeroes.
+            const int cost = game::raise_cost(game::skill_points(points));
+            const bool allowed =
+                game::skill_points(points) < game::kSkillPointCap &&
+                game::class_may_learn(game::class_id(who.class_name), game::skill_id(skill));
+            pick_up_shown = frame_ms;
+            if (!allowed)
+                pick_up_message = "Cannot raise " + skill + " further";
+            else if (who.skill_points < cost)
+                pick_up_message = skill + " needs " + std::to_string(cost) + " skill points";
+            else {
+                pick_up_message = skill + " raised to " + std::to_string(cost);
+                who.skill_points -= cost;
+                // "Skill adds to Hit Points" / "...Spell
+                // Points": the raise pays its whole delta at
+                // once, rank doublings included, so the maxima
+                // carry it through saves and promotions alike.
+                const auto* row = skill_table.find(skill);
+                const game::SkillPower before =
+                    row != nullptr ? game::skill_power(row->text, points) : game::SkillPower{};
+                ++points;
+                const game::SkillPower after =
+                    row != nullptr ? game::skill_power(row->text, points) : game::SkillPower{};
+                who.max_hit_points += after.hp_bonus - before.hp_bonus;
+                who.hit_points += after.hp_bonus - before.hp_bonus;
+                if (after.sp_bonus > before.sp_bonus) {
+                    who.max_spell_points += after.sp_bonus - before.sp_bonus;
+                    who.spell_points += after.sp_bonus - before.sp_bonus;
+                }
+            }
+            break;
+        }
+    };
+    const auto remove_worn = [&](std::size_t slot) {
+        if (shown_pack < 0 || slot >= game::kSlotCount)
+            return;
+        const auto member = static_cast<std::size_t>(shown_pack);
         auto& who = party[member];
         if (who.equipped[slot] <= 0)
             return;
@@ -2775,13 +2839,13 @@ int run(int argc, char** argv) {
                         remove_worn(static_cast<std::size_t>(value));
                         continue;
                     case Action::Page:
-                        if (shown_pack >= 0) {
-                            if (open_shop >= 0)
-                                continue;
-                            shown_member = shown_pack;
-                            shown_pack = -1;
-                        }
-                        sheet_page = value;
+                        select_page(value);
+                        continue;
+                    case Action::Worn:
+                        show_worn = !show_worn;
+                        continue;
+                    case Action::RaiseSkill:
+                        raise_skill(value);
                         continue;
                     case Action::Cell:
                         pack_cursor_x = value % game::kPackWidth;
@@ -2892,6 +2956,15 @@ int run(int argc, char** argv) {
                     show_journal = false;
                 continue;
             }
+            if (active == Panel::Pack && open_shop < 0 && event.type == SDL_EVENT_MOUSE_WHEEL &&
+                event.wheel.y != 0) {
+                select_page(event.wheel.y > 0 ? 1 : 3);
+                continue;
+            }
+            if (active == Panel::Counter && event.type == SDL_EVENT_KEY_DOWN &&
+                event.key.key == SDLK_I &&
+                !game::sells_goods(*shops_here[static_cast<std::size_t>(open_shop)]))
+                continue;
             if (event.type == SDL_EVENT_KEY_DOWN && !accepts_panel_key(active, event.key.key))
                 continue;
             // Dispatch the selected shelf item now. A queued key could be
@@ -3174,6 +3247,12 @@ int run(int argc, char** argv) {
                 show_directory = !show_directory;
                 directory_page = 0;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_C) {
+                if (shown_pack >= 0 && open_shop >= 0) {
+                    shown_pack = -1;
+                    continue;
+                }
+                if (shown_pack >= 0)
+                    sheet_page = 0;
                 shown_member = shown_member < 0 ? std::max(shown_pack, 0) : -1;
                 shown_pack = -1;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_E &&
@@ -3432,6 +3511,7 @@ int run(int argc, char** argv) {
                     pick_up_shown = frame_ms;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_I) {
+                show_worn = false;
                 shown_pack = shown_pack < 0 ? std::max(shown_member, 0) : -1;
                 shown_member = -1;
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_T &&
@@ -3678,7 +3758,7 @@ int run(int argc, char** argv) {
             } else if (event.type == SDL_EVENT_KEY_DOWN && shown_member >= 0 && shown_pack < 0 &&
                        open_shop < 0 &&
                        (event.key.key == SDLK_LEFT || event.key.key == SDLK_RIGHT)) {
-                sheet_page = (sheet_page + (event.key.key == SDLK_LEFT ? 3 : 1)) % 4;
+                select_page((sheet_page + (event.key.key == SDLK_LEFT ? 3 : 1)) % 4);
             } else if (event.type == SDL_EVENT_KEY_DOWN && open_shop >= 0 && talking_to < 0 &&
                        shown_pack < 0 &&
                        (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) &&
@@ -3730,7 +3810,8 @@ int run(int argc, char** argv) {
                     shop_pick = ((shop_pick + step) % count + count) % count;
                 }
             } else if (event.type == SDL_EVENT_KEY_DOWN && event.key.key >= SDLK_1 &&
-                       event.key.key <= SDLK_9 && !porting && !beaconing && !rest_screen) {
+                       event.key.key <= SDLK_9 && !porting && !beaconing && !rest_screen &&
+                       (active != Panel::Talk || event.key.key < SDLK_5)) {
                 const int chosen = static_cast<int>(event.key.key - SDLK_1) +
                                    (active == Panel::Directory ? 9 * directory_page : 0);
                 if (shown_pack >= 0) {
@@ -3811,6 +3892,11 @@ int run(int argc, char** argv) {
                                                              static_cast<std::size_t>(chosen));
                         }
                     }
+                } else if (open_shop >= 0 &&
+                           shops_here[static_cast<std::size_t>(open_shop)]->type == "Tavern" &&
+                           chosen < 4) {
+                    shop_said = live.tavern_service(
+                        *shops_here[static_cast<std::size_t>(open_shop)], chosen, rumors);
                 } else if (open_shop >= 0 &&
                            game::is_temple(*shops_here[static_cast<std::size_t>(open_shop)]) &&
                            chosen < 5) {
@@ -4016,43 +4102,7 @@ int run(int argc, char** argv) {
                                 "Prices recorded at " + std::to_string(visited) + " of 9 stables";
                     }
                 } else if (shown_member >= 0 && chosen >= 4 && chosen < 9) {
-                    // Raise the numbered skill, at the staircase's price.
-                    auto& who = party[static_cast<std::size_t>(shown_member)];
-                    int index = chosen - 4;
-                    for (auto& [skill, points] : who.skills) {
-                        if (index-- != 0) {
-                            continue;
-                        }
-                        // The training routine's own two refusals: sixty is
-                        // the ceiling, and a class may never be taught what
-                        // its row in `0x4c2694` zeroes.
-                        const int cost = game::raise_cost(points);
-                        const bool allowed = game::skill_points(points) < game::kSkillPointCap &&
-                                             game::class_may_learn(game::class_id(who.class_name),
-                                                                   game::skill_id(skill));
-                        if (allowed && who.skill_points >= cost) {
-                            who.skill_points -= cost;
-                            // "Skill adds to Hit Points" / "...Spell
-                            // Points": the raise pays its whole delta at
-                            // once, rank doublings included, so the maxima
-                            // carry it through saves and promotions alike.
-                            const auto* row = skill_table.find(skill);
-                            const game::SkillPower before =
-                                row != nullptr ? game::skill_power(row->text, points)
-                                               : game::SkillPower{};
-                            ++points;
-                            const game::SkillPower after =
-                                row != nullptr ? game::skill_power(row->text, points)
-                                               : game::SkillPower{};
-                            who.max_hit_points += after.hp_bonus - before.hp_bonus;
-                            who.hit_points += after.hp_bonus - before.hp_bonus;
-                            if (after.sp_bonus > before.sp_bonus) {
-                                who.max_spell_points += after.sp_bonus - before.sp_bonus;
-                                who.spell_points += after.sp_bonus - before.sp_bonus;
-                            }
-                        }
-                        break;
-                    }
+                    raise_skill(chosen - 4);
                 } else if (shown_member >= 0 && chosen < 4) {
                     shown_member = chosen;
                 }
@@ -4454,8 +4504,8 @@ int run(int argc, char** argv) {
                     if (hired != hirelings.end()) {
                         talk_answer = hired->name + " leaves the party.";
                         hirelings.erase(hired);
-                    } else if (row == nullptr) {
-                        talk_answer = "They have no trade to offer.";
+                    } else if (!person.can_join || row == nullptr) {
+                        talk_answer = "They cannot join the party.";
                     } else if (hirelings.size() >= game::kHirelingLimit) {
                         talk_answer = "The party has followers enough.";
                     } else if (gold < row->hire_cost) {
@@ -5918,11 +5968,16 @@ int run(int argc, char** argv) {
                 y += line;
             }
         }
+        if (shown_member >= 0 || shown_pack >= 0 || open_shop >= 0) {
+            draw_frame(scene, cache);
+            draw_party_strip(scene, cache, party, {});
+            draw_hud_details(scene.framebuffer(), cache, font,
+                             numbers.glyph_count() ? numbers : font, live, map_zoom, -1);
+        }
         if (shown_member >= 0 && open_shop < 0) {
             draw_sheet(controls, shown_member, scene, font, cache,
                        party[static_cast<std::size_t>(shown_member)], stat_descriptions,
-                       class_descriptions, clock.minutes(), award_texts, script_state.awards,
-                       sheet_page, item_stats);
+                       clock.minutes(), award_texts, script_state.awards, sheet_page, item_stats);
         }
         if (open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
             advance_room(
@@ -5931,23 +5986,30 @@ int run(int argc, char** argv) {
             room = {};
             ambient.stop_room();
         }
-        if (talking_to >= 0 && open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
+        if (shown_pack < 0 && talking_to >= 0 && open_shop >= 0 &&
+            open_shop < static_cast<int>(shops_here.size())) {
             const auto here = people_of(*shops_here[static_cast<std::size_t>(open_shop)]);
             if (talking_to < static_cast<int>(here.size())) {
                 const auto person = here[static_cast<std::size_t>(talking_to)];
-                draw_conversation(controls, scene, font, cache, person.npc_id,
+                auto house = *shops_here[static_cast<std::size_t>(open_shop)];
+                house.picture = face_of(house);
+                std::string hire;
+                if (std::ranges::any_of(hirelings, [&](const auto& follower) {
+                        return follower.npc_id == person.npc_id;
+                    }))
+                    hire = "Dismiss";
+                else if (const auto* trade = professions.at(person.profession_id);
+                         person.can_join && trade)
+                    hire = "Hire " + std::to_string(trade->hire_cost) + "g/wk";
+                draw_conversation(controls, scene, font, speech_font, cache, person.picture,
                                   game::talk_to(person, dialogue, personalities, trade_talk, clock,
                                                 interface_words, party[0].name,
                                                 game::face_is_female(party[0].face),
                                                 standing_for(person.npc_id)),
-                                  talk_answer, shops_here[static_cast<std::size_t>(open_shop)]);
-                if (here.size() > 1)
-                    game::draw_text(scene.framebuffer(), font, 12, 12,
-                                    "Left / Right    Speaker " + std::to_string(talking_to + 1) +
-                                        " of " + std::to_string(here.size()),
-                                    {245, 220, 150, 255}, {0, 0, 0, 255});
+                                  talk_answer, &house, here.size() > 1, hire);
             }
-        } else if (open_shop >= 0 && open_shop < static_cast<int>(shops_here.size())) {
+        } else if (shown_pack < 0 && open_shop >= 0 &&
+                   open_shop < static_cast<int>(shops_here.size())) {
             data::BuildingStatsEntry shop = *shops_here[static_cast<std::size_t>(open_shop)];
             shop.picture = face_of(shop);
             if (std::cmp_greater_equal(shop_pick, shop_stock.size()))
@@ -5956,24 +6018,22 @@ int run(int argc, char** argv) {
                 // The mouth of the dungeon, playing its own video, with one
                 // choice to make.
                 dress_service(scene, font, cache, shop);
-                game::draw_text(scene.framebuffer(), font, 190, 300,
+                game::draw_text(scene.framebuffer(), font, 24, 300,
                                 "Enter descends into " + data::cp1252_to_utf8(shop.name),
                                 render::Color{235, 225, 170, 255}, render::Color{0, 0, 0, 255});
-                game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
-                                "Enter descends, B turns away", render::Color{170, 170, 170, 255},
-                                render::Color{0, 0, 0, 255});
+
             } else if (shop.type == "Town Hall" || shop.type == "City Council") {
                 dress_service(scene, font, cache, shop);
                 const auto* head = bounty_of();
                 const bool oracle = live.council_event(shop.id).has_value();
                 if (oracle)
-                    game::draw_text(scene.framebuffer(), font, 184, 275, "Enter   Visit the Oracle",
+                    game::draw_text(scene.framebuffer(), font, 24, 275, "Enter   Visit the Oracle",
                                     {245, 220, 150, 255}, {0, 0, 0, 255});
                 const int line2 = font.height() + 2;
                 int y = 44;
                 if (!oracle && head != nullptr) {
                     const int purse = head->level * 100;
-                    game::draw_text(scene.framebuffer(), font, 190, y,
+                    game::draw_text(scene.framebuffer(), font, 24, y,
                                     "This month's bounty: " + data::cp1252_to_utf8(head->name) +
                                         ", " + std::to_string(purse) + " gold",
                                     render::Color{235, 225, 170, 255}, render::Color{0, 0, 0, 255});
@@ -5986,13 +6046,11 @@ int run(int argc, char** argv) {
                     } else {
                         status = "The head is still out there.";
                     }
-                    game::draw_text(scene.framebuffer(), font, 190, y, status,
+                    game::draw_text(scene.framebuffer(), font, 24, y,
+                                    shop_said.empty() ? status : shop_said,
                                     render::Color{200, 200, 200, 255}, render::Color{0, 0, 0, 255});
                 }
-                game::draw_text(scene.framebuffer(), font, 12, kHeight - 17,
-                                oracle ? "Enter visits the Oracle, T talk, B closes"
-                                       : "Enter claims a taken bounty, T talk, B closes",
-                                render::Color{170, 170, 170, 255}, render::Color{0, 0, 0, 255});
+
             } else if (game::is_temple(shop)) {
                 draw_temple(controls, scene, font, cache, shop, party, gold, shop_said);
             } else if (game::is_bank(shop)) {
@@ -6002,45 +6060,36 @@ int run(int argc, char** argv) {
             } else if (game::is_travel(shop)) {
                 draw_travel(controls, scene, font, cache, shop, game::routes_of(shop, map_stats),
                             game::fare_of(shop), clock, gold, shop_said);
-            } else if (shop.type == "Throne" || shop.type == "Library" || shop.type == "Hermit" ||
-                       shop.type == "The Oracle" || shop.type == "The Seer" ||
-                       (shop_stock.empty() && shop.type != "Weapon Shop" &&
-                        shop.type != "Armor Shop" && shop.type != "Magic Shop" &&
-                        shop.type != "General Store" && !shop.type.ends_with("Guild"))) {
-                draw_audience(controls, scene, font, cache, shop, people_of(shop));
+            } else if (!game::sells_goods(shop)) {
+                draw_audience(controls, scene, font, cache, shop, people_of(shop), shop_said);
             } else {
                 draw_shop(controls, scene, font, cache, shop, shop_stock, item_stats, gold,
                           shop_said, shop_pick);
             }
-            if (shown_pack < 0) {
-                auto& fb = scene.framebuffer();
-                fill_rect(fb, 0, 451, kWidth, 29, {10, 18, 30, 255});
-                const auto button = [&](int x, int width, std::string_view label, Command action) {
-                    controls.button(fb, font, {x, 452, width, 26}, label, action);
-                };
-                if (!people_of(shop).empty())
-                    button(6, 94, "T Talk", {Action::Key, 't'});
-                button(532, 102, "B Leave", {Action::Close});
-                if (!shop_stock.empty() || shop.type == "Weapon Shop" ||
-                    shop.type == "Armor Shop" || shop.type == "Magic Shop" ||
-                    shop.type == "General Store" || shop.type.ends_with("Guild")) {
-                    button(104, 94, "I Pack", {Action::Key, 'i'});
-                    button(202, 108, "F Repair", {Action::Key, 'f'});
-                    button(314, 110, "Y Identify", {Action::Key, 'y'});
-                    if (!shop_stock.empty())
-                        button(428, 100, "Buy", {Action::Confirm});
-                    if (shop.type.ends_with("Guild"))
-                        controls.button(fb, font, {480, 360, 144, 30}, "J Join guild",
-                                        {Action::Key, 'j'});
-                } else if (game::is_temple(shop)) {
-                    button(104, 134, "5 Donate", {Action::Key, '5'});
-                } else if (!entrance_map_of(shop).empty()) {
-                    button(104, 158, "Enter dungeon", {Action::Confirm});
-                } else if (shop.type == "Town Hall" || shop.type == "City Council") {
-                    button(104, 186,
-                           live.council_event(shop.id) ? "Visit the Oracle" : "Claim bounty",
-                           {Action::Confirm});
+            auto& fb = scene.framebuffer();
+            const auto button = [&](int slot, std::string_view label, Command command) {
+                draw_panel_action(controls, fb, cache, font, slot, label, command);
+            };
+            button(0, "Leave", {Action::Close});
+            if (!people_of(shop).empty())
+                button(1, "Talk", {Action::Key, 't'});
+            if (game::sells_goods(shop)) {
+                button(2, "Pack", {Action::Key, 'i'});
+                if (!shop_stock.empty())
+                    button(3, "Buy", {Action::Confirm});
+                button(4, "Repair", {Action::Key, 'f'});
+                button(5, "Identify", {Action::Key, 'y'});
+                if (shop.type.ends_with("Guild")) {
+                    game::draw_text(fb, font, 516, 314, "Join guild", {255, 224, 145, 255},
+                                    {0, 0, 0, 255});
+                    controls.add({482, 308, 148, 34}, {Action::Key, 'j'});
                 }
+            } else if (game::is_temple(shop)) {
+                button(2, "Donate", {Action::Key, '5'});
+            } else if (!entrance_map_of(shop).empty()) {
+                button(2, "Enter", {Action::Confirm});
+            } else if (shop.type == "Town Hall" || shop.type == "City Council") {
+                button(2, live.council_event(shop.id) ? "Oracle" : "Claim", {Action::Confirm});
             }
         }
         if (shown_pack >= 0) {
@@ -6061,7 +6110,8 @@ int run(int argc, char** argv) {
                 }
             }
             draw_pack(controls, shown_pack, scene, font, cache, party[who], packs[who], item_stats,
-                      standard_bonuses, special_bonuses, pack_cursor_x, pack_cursor_y, sale_offer);
+                      standard_bonuses, special_bonuses, show_worn, open_shop >= 0, pack_cursor_x,
+                      pack_cursor_y, sale_offer);
         }
         // A thing behind a wall is not being looked at, whatever the aim says.
         auto visible = [&](const render::Vec3& at) {
@@ -6130,7 +6180,7 @@ int run(int argc, char** argv) {
             passerby.npc_id = 100000 + street_talk;
             passerby.profession = "Peasant";
             passerby.personality = "Peasant";
-            draw_conversation(controls, scene, font, cache, 0,
+            draw_conversation(controls, scene, font, speech_font, cache, 0,
                               game::talk_to(passerby, dialogue, personalities, trade_talk, clock,
                                             interface_words, party[0].name,
                                             game::face_is_female(party[0].face),
@@ -6263,13 +6313,10 @@ int run(int argc, char** argv) {
             controls.button(fb, font, {352, 450, 102, 26}, "Next >", {Action::Next});
             controls.button(fb, font, {460, 450, 150, 26}, "J Close", {Action::Close});
         }
-        if (panel() == Panel::Pack && open_shop >= 0)
-            controls.button(fb, font, {318, 432, 140, 32}, "Counter", {Action::Close});
-        if ((panel() == Panel::Pack || (panel() == Panel::Sheet && sheet_page == 2)) &&
+        if ((panel() == Panel::Pack || (panel() == Panel::Sheet && sheet_page == 1)) &&
             !pick_up_message.empty() && frame_ms - pick_up_shown < 2300) {
-            const int y = shown_pack >= 0 ? 36 : 399;
-            game::draw_text(fb, font, 14, y, game::fit_text(font, pick_up_message, 435),
-                            {254, 216, 145, 255}, {0, 0, 0, 255});
+            blit(fb, cache.icon("FOOTER"), kHudStrip.x, kHudStrip.y);
+            draw_status(fb, font, live, -1, -1, pick_up_message);
         }
         if (panel() == Panel::Travel) {
             for (int i = 0; i < 4 && std::cmp_less(i, overland.size()); ++i)

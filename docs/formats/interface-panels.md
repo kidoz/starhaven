@@ -102,6 +102,12 @@ Health uses the 19-row `HITSQTR`, 40-row `HITSHALF` and 78-row
 bottom of each image to the filled height and preserves a row for
 positive values. The one-row minimum is an engine choice.
 
+The character pages use `detbgrnd` at (8,8), the `fr_stats`, `fr_skill`,
+`fr_inven` and `fr_award` inserts and five 64×32 controls. Their placement
+is `inferred` from the background recesses. The inventory and equipment
+list share one pack and [paperdoll](paperdoll.md). The party strip stays
+visible on character, service and conversation screens.
+
 ## `0x52d0a8`: the loading screen
 
 The routine at `0x434e50` — a member-by-member reset of six forty-byte records

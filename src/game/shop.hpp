@@ -11,6 +11,8 @@
 // shop pays when buying from you, and how the skill words in a stock spec map
 // past the generator's own kinds; all three are marked where they are defined.
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -28,6 +30,15 @@
 #include "core/world/map_event.hpp"
 
 namespace starhaven::game {
+// The tavern rows name four services. Prices beyond the Val column are estimates.
+struct TavernOffer {
+    std::string_view name;
+    int price;
+};
+inline std::array<TavernOffer, 4> tavern_offers(const data::BuildingStatsEntry& shop) {
+    const int room = static_cast<int>(std::clamp(shop.price_factor, 1.0f, 10000.0f));
+    return {{{"Rent room", room}, {"Buy food", std::max(1, room / 2)}, {"Drink", 1}, {"Tip", 2}}};
+}
 
 // What a party starts with. No table says. `inferred`
 inline constexpr int kStartingGold = 200;
@@ -174,6 +185,11 @@ struct GuildStock {
         out.high = out.low;
     }
     return out;
+}
+
+[[nodiscard]] inline bool sells_goods(const data::BuildingStatsEntry& shop) noexcept {
+    return shop.type == "Weapon Shop" || shop.type == "Armor Shop" || shop.type == "Magic Shop" ||
+           shop.type == "General Store" || shop.type.ends_with("Guild");
 }
 
 // A bank rather than a shop: the sheet's own margin notes name its two

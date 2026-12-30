@@ -1,5 +1,6 @@
 #include "game/game_session.hpp"
 
+#include <limits>
 #include <utility>
 
 #include "game/enchant.hpp"
@@ -66,6 +67,55 @@ RestResult GameSession::camp() {
         saved = std::max(saved, h.benefit.food_saved_camping);
     }
     const int cost = std::max(1, kRestFoodCost - saved);
+    return sleep_party(disturbed, cost);
+}
+
+std::string GameSession::tavern_service(const data::BuildingStatsEntry& shop, int choice,
+                                        const data::NpcNewsTable& news) {
+    const auto offers = tavern_offers(shop);
+    if (shop.type != "Tavern" || choice < 0 || std::cmp_greater_equal(choice, offers.size()))
+        return {};
+    const int price = offers[static_cast<std::size_t>(choice)].price;
+    if (gold < price)
+        return "You do not have enough gold.";
+    std::string reply;
+    switch (choice) {
+    case 0:
+        if (sleep_party(false, 0) != RestResult::Rested)
+            return "Nobody can rent a room.";
+        reply = "The party rests for eight hours.";
+        break;
+    case 1:
+        if (party_food >= std::numeric_limits<int>::max())
+            return "Your packs are full.";
+        ++party_food;
+        reply = "One day's food added.";
+        break;
+    case 2: {
+        const auto drinker = std::ranges::find_if(party, [](const auto& member) {
+            return member.can_act() && member.affliction.empty();
+        });
+        if (drinker == party.end())
+            return "Nobody wants a drink.";
+        drinker->affliction = "Drunk";
+        drinker->affliction_minute = clock.minutes();
+        reply = drinker->name + " has a drink.";
+        break;
+    }
+    default:
+        if (news.entries().empty())
+            return "There is no news today.";
+        reply =
+            data::cp1252_to_utf8(news.entries()[misc_random.next() % news.entries().size()].text);
+        if (reply.empty())
+            return "There is no news today.";
+        break;
+    }
+    gold -= price;
+    return reply;
+}
+
+RestResult GameSession::sleep_party(bool disturbed, int cost) {
     const RestResult result = rest(party, clock, disturbed, party_food, cost);
     if (result == RestResult::Rested) {
         // A rest ends every spell: the original's own rest routine

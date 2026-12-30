@@ -3,7 +3,7 @@ title: "Design data tables"
 summary: "Container, syntax, schemas, and cross-table joins for Might and Magic VI tab-separated design data."
 doc_type: reference
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 tags:
   - mm6
   - text-tables
@@ -304,30 +304,27 @@ halls with the City Council on `CitySpec` and the unused 17 on
 `d01`..`d20`, the castle dungeons on `cd1`..`cd3` and the libraries on
 the Archibald screens. `observed` for the strings and the anchors,
 `inferred` for the descending read they pin. Reproduce with
-`data_info --backdrops`. The earlier reading that the column might name
-the `EVPAN###` side panels was wrong, and the right answer is one step
-further along the same road: the `evpan%03d` format string's only caller
-(`0x43a134`) takes its number from **byte 0 of a 16-byte table at
-`0x4be88c`**, indexed by the same 1..118 Picture value. That table is the
-interior list itself — each record carries the panel number at `+0`, a
-dword at `+4`, a kind byte at `+8`, and a pointer at `+12` to the video
-name, in exactly the order the string block gave. The `+4` dword was
-first read as a sound id and that reading is **withdrawn**: none of its
-values resolves in `DSOUNDS.BIN`, and they are not `GLOBAL.TXT` rows
-either — what it indexes is `unknown`. The 52 distinct panel numbers it names all ship in `icons.lod`
-(only `EVPAN005`, `048` and `050` go unused). `observed` So the Picture
-column names two things at once — the room's video and its side panel —
-and StarHaven draws both.
-
-The record's kind byte at `+8` was tested against `2DEvents.txt`'s own
-type column: **17 of the 32 kinds seen speak for exactly one type** — the
-nine magic guilds, the stables, the temples, the boats, the jail — while
-most of the rest are one type plus a stray or two, and three broad
-buckets hold the houses (kinds 15 and 29) and the entrances (kind 25).
-The reading: the byte is the **interior's own category**, which an
-establishment may borrow across (a magic shop shipping with a smithy's
-room), not a second copy of the type column. `observed` Reproduce with
 `data_info --backdrops`.
+
+MM6 1.2 reads a room at `0x4be888 + 16 × Picture` using the one-based
+Picture value directly. `observed` The fields are a video name pointer at
+`+0`, an `EVPAN###` number at `+4`, the proprietor picture at `+8` and a
+kind byte at `+12`. The two reads at `0x43a12d` and `0x43a1e2` use the
+same room index. The routine at `0x43c1c3` adds a nonzero proprietor
+picture to the list formatted as `NPC###` at `0x43c249`. The previous
+layout associated the preceding panel and proprietor with each video.
+
+The 118 rooms reference 51 different side panels and 45 distinct nonzero
+proprietor portraits. A Lonely Knight uses Picture 25, panel 15 and
+proprietor portrait 530. The category check in `data_info --backdrops`
+finds 31 kinds in the building rows, 26 associated with a single type.
+`observed`
+
+The tavern notes list renting a room, buying food, having a drink and
+tipping the innkeeper. StarHaven uses the Val column for a room, half
+that amount for one day of food, one gold for a drink and two for news.
+Prices and effects are `inferred`. A paid room shares the camp recovery
+code and consumes no provisions.
 
 ### The King's Library carries the Archibald machinery
 
@@ -337,7 +334,7 @@ Archibald's own Ritual event are all there. Everything about it instead
 converges on one establishment: `2DEvents.txt` holds **three "King's
 Library" rows for map D3** — 168, 553 and 554 — whose pictures are 116,
 117 and 118, exactly the `statue`, `archloop` and `noarchie` interior
-screens, and whose two extra row ids are exactly the two stray `NPC553`
+screens, and whose two extra row ids match the `NPC553`
 and `NPC554` portrait plates. The reading: the executable swaps the
 library's row as the story advances and grants the award itself; the
 `archie` string sits in the same EVENTS.CPP block. `observed` for the
@@ -359,11 +356,15 @@ original. `observed` StarHaven opens the matched ones: the entrance
 screen plays the mouth's own interior and Enter carries the party
 through.
 
-### The NPC plates join by row
+### Guest portraits and hiring
 
-The `NPC###` portraits in `icons.lod` are named by `NPCdata.txt` row id:
-396 of the 398 shipped plates land on the 396 named people exactly; the
-two strays, `NPC553` and `NPC554`, match no row. `observed`
+The row id identifies a person in scripts. The Pic column identifies the
+`NPC###` portrait. Of 396 named rows, 395 supply a nonzero picture and
+every nonzero picture resolves. Row 80 supplies zero. For example, the
+two guests in building 92 use pictures 81 and 126. `observed` The loop at
+`0x43c21c` reads each guest's picture into the same list as the proprietor.
+StarHaven carries the picture and Join flag through scripted moves, and
+uses the row id to resolve existing followers after loading.
 
 ### The map column
 

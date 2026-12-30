@@ -46,9 +46,8 @@ void fill_rect(render::Framebuffer& framebuffer, int x, int y, int width, int he
                render::Color color);
 void draw_border(render::Framebuffer& framebuffer, int x, int y, int width, int height,
                  render::Color color);
-void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top);
-void blit_gauge(render::Framebuffer& fb, const render::Texture& texture, int left, int top,
-                float frac);
+void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top,
+          int rows = kHeight);
 void draw_campaign_panel(render::Framebuffer& fb, const image::Font& font,
                          const std::vector<game::TravelRoute>& routes, bool victory,
                          std::int64_t day);
@@ -76,11 +75,13 @@ void draw_game_menu(Controls& controls, render::Framebuffer& fb, assets::AssetCa
 void draw_options(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
                   const image::Font& font, int scale, bool fullscreen, bool turn_based,
                   bool always_run, bool loud_music);
+void draw_panel_action(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
+                       const image::Font& font, int slot, std::string_view label, Command action);
 void draw_sheet(Controls& controls, int member, render::SceneRenderer& scene,
                 const image::Font& font, assets::AssetCache& cache, const game::Character& who,
-                const data::DescriptionTable& stats, const data::DescriptionTable& classes,
-                std::int64_t minute, const data::JournalTable& awards, const std::set<int>& earned,
-                int page, const data::ItemStatsTable& items);
+                const data::DescriptionTable& stats, std::int64_t minute,
+                const data::JournalTable& awards, const std::set<int>& earned, int page,
+                const data::ItemStatsTable& items);
 void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
                       const std::array<game::Character, 4>& party,
                       const std::array<bool, 4>& wincing);
@@ -104,8 +105,8 @@ void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
                const image::Font& font, assets::AssetCache& cache, const game::Character& who,
                const game::Pack& pack,  // NOLINT
                const data::ItemStatsTable& items, const data::StandardBonusTable& standard,
-               const data::SpecialBonusTable& special, int cursor_x = -1, int cursor_y = -1,
-               int sale_offer = -1);
+               const data::SpecialBonusTable& special, bool worn, bool trading, int cursor_x = -1,
+               int cursor_y = -1, int sale_offer = -1);
 image::Font load_font(const std::filesystem::path& data_dir, const char* name);
 void draw_labels(render::SceneRenderer& scene, const world::MapSession& session,
                  const image::Font& font, const render::Vec3& eye);
@@ -118,7 +119,7 @@ void dress_service(render::SceneRenderer& scene, const image::Font& font, assets
                    const data::BuildingStatsEntry& shop, bool dim = true);
 void draw_audience(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                    assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
-                   const std::vector<world::SessionNpc>& people);
+                   const std::vector<world::SessionNpc>& people, const std::string& reply);
 void draw_temple(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
                  assets::AssetCache& cache, const data::BuildingStatsEntry& shop,
                  const std::array<game::Character, 4>& party, int gold, const std::string& said);
@@ -137,8 +138,10 @@ void draw_shop(Controls& controls, render::SceneRenderer& scene, const image::Fo
                const std::vector<game::StockItem>& stock, const data::ItemStatsTable& items,
                int gold, const std::string& said, int pick);
 void draw_conversation(Controls& controls, render::SceneRenderer& scene, const image::Font& font,
-                       assets::AssetCache& cache, int npc_id, const game::Conversation& talk,
-                       const std::string& answer, const data::BuildingStatsEntry* shop = nullptr);
+                       const image::Font& speech_font, assets::AssetCache& cache, int picture,
+                       const game::Conversation& talk, const std::string& answer,
+                       const data::BuildingStatsEntry* shop = nullptr, bool multiple = false,
+                       std::string_view hire = {});
 template <typename BoundsFn>
 void draw_indoor(render::SceneRenderer& scene, const world::MapSession& session,
                  assets::AssetCache& cache, const render::Vec3& lamp, float glow,

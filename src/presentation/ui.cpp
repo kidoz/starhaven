@@ -104,13 +104,13 @@ void draw_campaign_panel(render::Framebuffer& fb, const image::Font& font,
 
 // Draw a decoded bitmap straight into the framebuffer, one pixel to one
 // pixel. The portraits are 59x79 and belong on the panel at their own size.
-void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top) {
+void blit(render::Framebuffer& fb, const render::Texture& texture, int left, int top, int rows) {
     if (texture.empty()) {
         return;
     }
     auto pixels = fb.color();
     const auto source = texture.pixels();
-    for (int y = 0; y < static_cast<int>(texture.height()); ++y) {
+    for (int y = 0; y < std::min(rows, static_cast<int>(texture.height())); ++y) {
         const int dy = top + y;
         if (dy < 0 || dy >= fb.height()) {
             continue;
@@ -486,10 +486,11 @@ void draw_hud_details(render::Framebuffer& fb, assets::AssetCache& cache, const 
     };
     for (std::size_t i = 0; i < hirelings.size() && i < 2; ++i) {
         const auto& hire = hirelings[i];
-        if (hire.npc_id > 0 && hire.npc_id < 1000) {
-            blit(fb, cache.icon("NPC" + icon_number(hire.npc_id)), kFollowers[i].x,
+        const auto& roster = live.session.everyone;
+        const auto person = std::ranges::find(roster, hire.npc_id, &world::SessionNpc::npc_id);
+        if (person != roster.end() && person->picture > 0 && person->picture < 1000)
+            blit(fb, cache.icon("NPC" + icon_number(person->picture)), kFollowers[i].x,
                  kFollowers[i].y);
-        }
     }
     std::string effects;
     if (live.map_eye_rank() >= 0)
@@ -727,189 +728,171 @@ void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
                     dim, shadow);
 }
 
+namespace {
+constexpr render::Color kGold{255, 226, 149, 255};
+constexpr render::Color kIvory{255, 248, 225, 255};
+constexpr render::Color kShade{0, 0, 0, 255};
+
+void character_frame(Controls& controls, int member, render::SceneRenderer& scene,
+                     assets::AssetCache& cache, const game::Character& who,
+                     const data::ItemStatsTable& items, int page) {
+    auto& fb = scene.framebuffer();
+    blit(fb, cache.icon("detbgrnd"), 8, 8);
+    draw_doll(scene, cache, items, who);
+    constexpr std::array kButtons{"buttsta", "buttski", "buttinv", "buttawa", "buttexi"};
+    for (int i = 0; i < 5; ++i) {
+        const int x = 20 + i * 93;
+        blit(fb,
+             cache.icon(std::string(kButtons[static_cast<std::size_t>(i)]) +
+                        (page == i ? "2" : "1")),
+             x, 315);
+        controls.add({x, 315, 64, 32}, i == 4 ? Command{Action::Close} : Command{Action::Page, i});
+    }
+    for (int i = 0; i < 4; ++i) {
+        const auto seat = portrait_bounds(i);
+        controls.add(seat, {Action::Member, i});
+        if (i == member)
+            blit(fb, cache.icon("BUTTyel"), seat.x + 56, seat.y - 2);
+    }
+}
+}  // namespace
+
+// Secondary actions occupy the stone below the resource display.
+void draw_panel_action(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
+                       const image::Font& font, int slot, std::string_view label, Command action) {
+    if (slot == 0) {
+        const auto& stone = cache.icon("leather");
+        blit(fb, stone, 483, 385);
+        draw_border(fb, 483, 385, 157, 95, {179, 149, 97, 255});
+    }
+    const int x = 488 + 74 * (slot % 2);
+    const int y = 390 + 28 * (slot / 2);
+    const auto text = game::fit_text(font, label, 70);
+    game::draw_text(fb, font, x + 36 - font.text_width(text) / 2, y + 4, text, kGold, kShade);
+    fill_rect(fb, x + 4, y + 25, 64, 1, {49, 37, 22, 255});
+    fill_rect(fb, x + 4, y + 26, 64, 1, {144, 125, 94, 255});
+    controls.add({x, y, 73, 27}, action);
+}
+
 void draw_sheet(Controls& controls, int member, render::SceneRenderer& scene,
                 const image::Font& font, assets::AssetCache& cache, const game::Character& who,
-                const data::DescriptionTable& stats, const data::DescriptionTable& classes,
-                std::int64_t minute, const data::JournalTable& awards, const std::set<int>& earned,
-                int page, const data::ItemStatsTable& items) {
-    if (font.glyph_count() == 0) {
+                const data::DescriptionTable& stats, std::int64_t minute,
+                const data::JournalTable& awards, const std::set<int>& earned, int page,
+                const data::ItemStatsTable& items) {
+    if (font.glyph_count() == 0)
         return;
-    }
     auto& fb = scene.framebuffer();
-    const render::Color gold{244, 210, 137, 255};
-    const render::Color rule{107, 94, 73, 255};
-    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
-    draw_border(fb, 6, 6, kWidth - 12, kHeight - 12, gold);
-    draw_border(fb, 10, 10, kWidth - 20, kHeight - 20, rule);
-    fill_rect(fb, 22, 113, kWidth - 44, 1, rule);
-    const render::Color white{230, 230, 230, 255};
-    const render::Color dim{170, 170, 170, 255};
-    const render::Color shadow{0, 0, 0, 255};
-    const int line = font.height() + 2;
-
-    constexpr std::array<const char*, 4> kTitles{"Statistics", "Skills", "Equipment", "Honors"};
-    page = std::clamp(page, 0, 3);
-    blit(scene.framebuffer(),
-         cache.icon(game::portrait_entry(who.face, game::portrait_frame_of(who, false))), 24, 28);
-    game::draw_text(scene.framebuffer(), font, 100, 30, who.name, white, shadow);
-    game::draw_text(scene.framebuffer(), font, 100, 30 + line,
-                    who.class_name + ", level " + std::to_string(who.level), dim, shadow);
-    controls.members(fb, font, 310, 19, member);
-    for (int i = 0; i < 4; ++i)
-        controls.button(fb, font, {98 + 90 * i, 77, 87, 27}, kTitles[static_cast<std::size_t>(i)],
-                        {Action::Page, i}, page == i);
-    controls.button(fb, font, {310, 47, 68, 25}, "I Pack", {Action::Key, 'i'});
-    controls.button(fb, font, {382, 47, 68, 25}, "Close", {Action::Close});
-
+    character_frame(controls, member, scene, cache, who, items, page);
+    const int line = font.height() + 1;
+    const auto text = [&](int x, int y, int width, std::string_view value,
+                          render::Color color = kIvory) {
+        game::draw_text(fb, font, x, y, game::fit_text(font, value, width), color, kShade);
+    };
+    const auto field = [&](int x, int y, int width, std::string_view label,
+                           const std::string& value) {
+        const auto v = game::fit_text(font, value, width / 2);
+        const int left = x + width - font.text_width(v);
+        text(x, y, left - x - 4, label, kGold);
+        text(left, y, width, v);
+    };
+    blit(fb, cache.icon(page == 0 ? "fr_stats" : page == 1 ? "fr_skill" : "fr_award"), 16, 12);
+    text(24, 15, 295, who.name + ",  " + who.class_name, kGold);
+    text(325, 15, 128,
+         page == 1   ? std::to_string(who.skill_points) + " points"
+         : page == 3 ? "Awards"
+                     : "Level " + std::to_string(who.level),
+         kGold);
     if (page == 0) {
-        // The seven attributes, named and ordered by stats.txt itself.
-        int y = 126;
-        for (std::size_t a = 0; a < game::kAttributeCount; ++a) {
-            const std::string_view label = game::stat_label(stats, a);
-            const int value = who.attribute(static_cast<game::Attribute>(a));
-            const int bonus = game::attribute_bonus(value);
-            std::string text = std::string(label) + "  " + std::to_string(value);
-            if (who.temp_attributes[a] > 0) {
-                text += " (+" + std::to_string(who.temp_attributes[a]) + " temp)";
-            }
-            text += bonus == 0 ? ""
-                               : (bonus > 0 ? "  +" + std::to_string(bonus)
-                                            : "  " + std::to_string(bonus));
-            game::draw_text(scene.framebuffer(), font, 24, y, text, white, shadow);
-            y += line;
+        for (std::size_t i = 0; i < game::kAttributeCount; ++i) {
+            const auto v = who.attribute(static_cast<game::Attribute>(i));
+            field(26, 51 + 18 * static_cast<int>(i), 214, game::stat_label(stats, i),
+                  std::to_string(v) + " / " + std::to_string(who.attributes[i]));
         }
-
-        // The named conditions the potions set, with the sheet's own hours.
+        field(26, 195, 214, game::stat_label(stats, 7),
+              std::to_string(who.hit_points) + " / " + std::to_string(who.max_hit_points));
+        field(26, 213, 214, game::stat_label(stats, 9),
+              std::to_string(who.spell_points) + " / " + std::to_string(who.max_spell_points));
+        field(26, 231, 214, game::stat_label(stats, 8), std::to_string(who.armor_class));
+        std::string condition = "Good";
+        if (!who.affliction.empty())
+            condition = who.affliction;
+        else if (who.hit_points <= 0)
+            condition = "Unconscious";
+        else if (who.poisoned > 0)
+            condition = "Poisoned";
+        else if (who.diseased > 0)
+            condition = "Diseased";
+        field(26, 265, 214, game::stat_label(stats, 10), condition);
+        field(26, 283, 214, "Skill points", std::to_string(who.skill_points));
+        field(272, 50, 177, game::stat_label(stats, 12), std::to_string(who.age));
+        field(272, 68, 177, game::stat_label(stats, 13), std::to_string(who.level));
+        field(272, 86, 177, game::stat_label(stats, 14), std::to_string(who.experience));
+        text(272, 125, 177, "Equipment", kGold);
+        int y = 144;
+        for (int id : who.equipped) {
+            if (id <= 0 || y + font.height() > 197)
+                continue;
+            if (const auto* item = items.at(static_cast<std::size_t>(id))) {
+                text(272, y, 177, data::cp1252_to_utf8(item->name));
+                y += line;
+            }
+        }
+        if (y == 144)
+            text(272, y, 177, "Unarmed");
+        controls.add({264, 120, 193, 78}, {Action::Page, 2});
+        constexpr std::array names{"Fire", "Electricity", "Cold", "Poison", "Magic"};
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto r = i == 4 ? static_cast<std::size_t>(data::Resistance::Magic) : i;
+            field(272, 212 + 18 * static_cast<int>(i), 177, names[i],
+                  std::to_string(who.resistances[r] + who.gear_resistances[r] +
+                                 who.temp_resistances[r]));
+        }
         std::string active;
-        const auto note = [&](const char* name, std::int64_t until) {
-            if (until > minute) {
-                active += (active.empty() ? "" : ", ");
-                active += name;
-            }
+        const auto note = [&](const char* name, bool enabled) {
+            if (enabled)
+                active += (active.empty() ? std::string{} : "   ") + name;
         };
-        note("hasted", who.haste_until);
-        note("blessed", who.bless_until);
-        note("heroic", who.heroism_until);
-        note("stone skin", who.stone_skin_until);
-        if (who.temp_armor > 0) {
-            active += (active.empty() ? "" : ", ");
-            active += "+" + std::to_string(who.temp_armor) + " AC until rest";
-        }
-        if (!active.empty()) {
-            game::draw_text(scene.framebuffer(), font, 24, y + 4, active,
-                            render::Color{170, 215, 170, 255}, shadow);
-        }
-
-        // And the derived numbers, in the same order the table lists them.
-        y = 126;
-        const std::array<std::pair<std::size_t, std::string>, 5> derived{{
-            {7, std::to_string(who.hit_points) + " / " + std::to_string(who.max_hit_points)},
-            {8, std::to_string(who.armor_class)},
-            {9, std::to_string(who.spell_points) + " / " + std::to_string(who.max_spell_points)},
-            {12, std::to_string(who.age)},
-            {14, std::to_string(who.experience)},
-        }};
-        for (const auto& [row, value] : derived) {
-            game::draw_text(scene.framebuffer(), font, 320, y,
-                            std::string(game::stat_label(stats, row)) + "  " + value, white,
-                            shadow);
-            y += line;
-        }
-
-        // What the class is, in the designers' own words, below.
-        if (const auto* described = classes.find(who.class_name);
-            described != nullptr && !described->text.empty()) {
-            const std::string text = data::cp1252_to_utf8(described->text.front());
-            fill_rect(fb, 22, 290, kWidth - 44, 1, rule);
-            int top = 300;
-            for (const auto& row : game::wrap_text(font, text, kWidth - 48, (460 - top) / line)) {
-                game::draw_text(fb, font, 24, top, row, dim, shadow);
-                top += line;
-            }
-        }
+        note("Haste", who.haste_until > minute);
+        note("Bless", who.bless_until > minute);
+        note("Heroism", who.heroism_until > minute);
+        note("Stone Skin", who.stone_skin_until > minute);
+        note("Armor +", who.temp_armor > 0);
+        text(20, 354, 440, active.empty() ? "Statistics" : active, kGold);
     } else if (page == 1) {
-        // Every skill held, with what raising it would cost. The staircase
-        // is the engine's own; the effects are the table's lines.
-        int y = 126;
-        game::draw_text(scene.framebuffer(), font, 24, y,
-                        "Skills  (" + std::to_string(who.skill_points) + " to spend)", white,
-                        shadow);
-        y += line;
-        int numbered = 5;
+        const int rows = std::max(1, 252 / line);
+        int i = 0;
         for (const auto& [skill, packed] : who.skills) {
-            // The stored byte is points and rank together; the sheet used to
-            // print it raw, so a master's five points read as 133.
+            if (i >= 2 * rows)
+                break;
+            const int x = 24 + (i / rows) * 222, y = 49 + (i % rows) * line;
             const int points = game::skill_points(packed);
-            const int rank = game::skill_rank(packed);
-            std::string label = (numbered <= 9 ? std::to_string(numbered) + "  " : "   ") + skill +
-                                "  " + std::to_string(points) + " " +
-                                std::string(game::kRankNames[static_cast<std::size_t>(rank)]) +
-                                "  (raise for " + std::to_string(game::raise_cost(points)) + ")";
-            if (rank < 2) {
-                label += ", " + std::string(game::kRankNames[static_cast<std::size_t>(rank + 1)]) +
-                         " for " + std::to_string(game::teach_price(rank + 1)) + " gold";
-            }
-            game::draw_text(scene.framebuffer(), font, 24, y, game::fit_text(font, label, 592),
-                            who.skill_points >= game::raise_cost(points) ? white : dim, shadow);
-            y += line;
-            if (numbered <= 9)
-                controls.add({22, y - line, 588, line}, {Action::Key, '0' + numbered});
-            ++numbered;
-            if (y > kHeight - line * 2) {
-                break;
-            }
+            const auto label = (i < 5 ? std::to_string(i + 5) + "  " : "") + skill;
+            const auto rank = game::skill_rank(packed);
+            text(x, y, 124, label, who.skill_points >= game::raise_cost(points) ? kGold : kIvory);
+            text(x + 126, y, 76,
+                 (rank > 0 ? std::string(game::kRankNames[static_cast<std::size_t>(rank)]) + " "
+                           : "") +
+                     std::to_string(points));
+            controls.add({x, y, 204, line}, {Action::RaiseSkill, i++});
         }
-    } else if (page == 2) {
-        draw_doll(scene, cache, items, who);
-        int y = 126;
-        for (std::size_t i = 0; i < game::kSlotCount && y + line < 432; ++i) {
-            if (who.equipped[i] <= 0)
-                continue;
-            const auto* row = items.at(static_cast<std::size_t>(who.equipped[i]));
-            if (row == nullptr)
-                continue;
-            const auto name =
-                data::cp1252_to_utf8(row->name) + (who.equipped_broken[i] ? " (broken)" : "");
-            controls.add({22, y, 432, line}, {Action::Remove, static_cast<int>(i)});
-            game::draw_text(fb, font, 24, y, game::slot_name(static_cast<game::Slot>(i)), gold,
-                            shadow);
-            game::draw_text(fb, font, 164, y, game::fit_text(font, name, 275), white, shadow);
-            y += line;
-        }
-        if (y == 126)
-            game::draw_text(fb, font, 24, y, "Nothing equipped", dim, shadow);
-        game::draw_text(fb, font, 24, 438, "Click a worn item to return it to the pack", gold,
-                        shadow);
+        text(20, 354, 440, "Click a skill to spend its next level in points", kGold);
     } else {
-        // The honors the quests set, worded by Awards.txt itself — all of
-        // them, on their own page.
-        int y = 126;
-        game::draw_text(scene.framebuffer(), font, 24, y, "Honors", white, shadow);
-        y += line;
+        int y = 49;
         for (const auto& row : awards.entries()) {
-            if (!earned.contains(row.bit) || !row.has_text()) {
+            if (!earned.contains(row.bit) || !row.has_text())
                 continue;
+            for (const auto& part :
+                 game::wrap_text(font, data::cp1252_to_utf8(row.text), 393, (305 - y) / line)) {
+                text(26, y, 393, part);
+                y += line;
             }
-            if (y > kHeight - line * 2) {
-                game::draw_text(scene.framebuffer(), font, 32, y, "...", dim, shadow);
-                break;
-            }
-            game::draw_text(scene.framebuffer(), font, 32, y,
-                            game::fit_text(font, data::cp1252_to_utf8(row.text), 584), dim, shadow);
-            y += line;
         }
-        if (earned.empty()) {
-            game::draw_text(scene.framebuffer(), font, 32, y, "none yet", dim, shadow);
-        }
+        if (y == 49)
+            text(26, y, 393, "No awards yet");
+        text(20, 354, 440, "Party awards", kGold);
     }
 }
 
-// Who is in the party, seated in the portrait bar's own ovals: Border2's
-// dark seats sit 113 pixels apart starting at x=22, with a narrow gauge
-// groove either side of each — both measured from the art itself. The face
-// wears the frame its condition picks from the portrait sheet's own 53.
-// Hits fill the left groove and mana the right; which is which the art
-// does not say. `inferred`
 void draw_party_strip(render::SceneRenderer& scene, assets::AssetCache& cache,
                       const std::array<game::Character, 4>& party,
                       const std::array<bool, 4>& wincing) {
@@ -1295,16 +1278,25 @@ void draw_doll(render::SceneRenderer& scene, assets::AssetCache& cache,
     body += static_cast<char>('a' + who.face - (female ? game::kMaleFaceCount : 0));
     blit(scene.framebuffer(), cache.icon(body + "bod"), kBodyLeft, kBodyTop);
 
-    if (const auto* armor = worn(data::ItemEquipType::Armor);
-        armor != nullptr && armor->picture.size() > 4) {
+    const auto* armor = worn(data::ItemEquipType::Armor);
+    std::string arm = body;
+    if (armor != nullptr && armor->picture.size() > 4) {
         // "chn1icon" wears as "chn1bod", centred on the body with its top at
         // the shoulder line. The rule is calibrated by eye. `inferred`
         const std::string stem = armor->picture.substr(0, armor->picture.size() - 4);
+        if (!cache.icon(stem + "arm1").empty())
+            arm = stem;
         const render::Texture& torso = cache.icon(stem + "bod");
         blit(scene.framebuffer(), torso, kBodyLeft + (114 - static_cast<int>(torso.width())) / 2,
              kBodyTop + 60);
     }
 
+    // The base body ends at the far shoulder. A two-handed grip reaches
+    // across the torso, the free arm hangs just inside the panel.
+    const bool across = worn(data::ItemEquipType::TwoHandedWeapon) != nullptr;
+    const auto& sleeve = cache.icon(arm + (across ? "arm2" : "arm1"));
+    const int arm_x = across ? kBodyLeft + 18 : 631 - static_cast<int>(sleeve.width());
+    blit(scene.framebuffer(), sleeve, arm_x, kBodyTop + 50);
     for (const int id : who.equipped) {
         if (id <= 0) {
             continue;
@@ -1320,7 +1312,8 @@ void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
                const image::Font& font, assets::AssetCache& cache, const game::Character& who,
                const game::Pack& pack,  // NOLINT
                const data::ItemStatsTable& items, const data::StandardBonusTable& standard,
-               const data::SpecialBonusTable& special, int cursor_x, int cursor_y, int sale_offer) {
+               const data::SpecialBonusTable& special, bool worn, bool trading, int cursor_x,
+               int cursor_y, int sale_offer) {
     if (font.glyph_count() == 0) {
         return;
     }
@@ -1329,16 +1322,51 @@ void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
     const render::Color dim{189, 197, 202, 255};
     const render::Color shadow{0, 0, 0, 255};
     const render::Color rule{107, 94, 73, 255};
-    constexpr int kLeft = 9;
-    constexpr int kTop = 60;
+    constexpr int kLeft = 14;
+    constexpr int kTop = 13;
     constexpr int kGridWidth = game::kPackWidth * game::kCellSize;
     constexpr int kGridHeight = game::kPackHeight * game::kCellSize;
     static_assert(kLeft + kGridWidth < 467);
-    fill_rect(fb, 0, 0, kWidth, kHeight, {19, 30, 46, 255});
-    game::draw_text(fb, font, 16, 14, who.name + "'s pack", gold, shadow);
-    game::draw_text(fb, font, 190, 14,
-                    std::to_string(pack.size()) + (pack.size() == 1 ? " item" : " items"), dim,
-                    shadow);
+    if (trading) {
+        blit(fb, cache.icon("leather"), 8, 8);
+        draw_doll(scene, cache, items, who);
+        for (int i = 0; i < 4; ++i)
+            controls.add(portrait_bounds(i), {Action::Member, i});
+        game::draw_text(fb, font, 23, 321, who.name + "   /   Return to counter", gold, shadow);
+        blit(fb, cache.icon("buttexi1"), 392, 315);
+        controls.add({16, 309, 442, 41}, {Action::Close});
+    } else {
+        character_frame(controls, member, scene, cache, who, items, 2);
+    }
+    controls.add({467, 0, 173, 353}, {Action::Worn});
+    if (worn) {
+        blit(fb, cache.icon("fr_skill"), 16, 12);
+        game::draw_text(fb, font, 27, 15, who.name + "  /  Equipment", gold, shadow);
+        for (std::size_t i = 0; i < game::kSlotCount; ++i) {
+            const int x = i < 5 ? 26 : 248, y = 54 + static_cast<int>(i % 5) * 50;
+            game::draw_text(fb, font, x, y, game::slot_name(static_cast<game::Slot>(i)), gold,
+                            shadow);
+            const auto* item =
+                who.equipped[i] > 0 ? items.at(static_cast<std::size_t>(who.equipped[i])) : nullptr;
+            const auto name = item ? data::cp1252_to_utf8(item->name) +
+                                         (who.equipped_broken[i] ? " (broken)" : "")
+                                   : "-";
+            game::draw_text(fb, font, x, y + 19, game::fit_text(font, name, 198), kIvory, shadow);
+            if (item)
+                controls.add({x, y, 199, 43}, {Action::Remove, static_cast<int>(i)});
+        }
+        game::draw_text(fb, font, 20, 354, "Click a worn item to return it to the pack", gold,
+                        shadow);
+        draw_panel_action(controls, fb, cache, font, 0, "Pack", {Action::Worn});
+        draw_panel_action(controls, fb, cache, font, 1, "Close", {Action::Close});
+        return;
+    }
+    draw_panel_action(controls, fb, cache, font, 0, "Equip", {Action::Key, 'e'});
+    draw_panel_action(controls, fb, cache, font, 1, "Use", {Action::Key, 'u'});
+    draw_panel_action(controls, fb, cache, font, 2, "Mix", {Action::Key, 'm'});
+    draw_panel_action(controls, fb, cache, font, 3, "Worn", {Action::Worn});
+    if (sale_offer >= 0)
+        draw_panel_action(controls, fb, cache, font, 4, "Sell", {Action::Key, 's'});
     fill_rect(fb, kLeft, kTop, kGridWidth, kGridHeight, {12, 21, 32, 255});
     const auto& grid = cache.icon("fr_inven");
     if (!grid.empty()) {
@@ -1349,7 +1377,6 @@ void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
         for (int x = 0; x <= kGridWidth; x += game::kCellSize)
             fill_rect(fb, kLeft + x, kTop, 1, kGridHeight + 1, rule);
     }
-    controls.members(fb, font, 310, 10, member);
     for (int y = 0; y < game::kPackHeight; ++y)
         for (int x = 0; x < game::kPackWidth; ++x)
             controls.add(
@@ -1389,29 +1416,21 @@ void draw_pack(Controls& controls, int member, render::SceneRenderer& scene,
                             row->name, standard.at(static_cast<std::size_t>(under->standard_bonus)),
                             special.at(static_cast<std::size_t>(under->special_bonus))))
                       : data::cp1252_to_utf8(row->unidentified_name) + " (unidentified)";
-            game::draw_text(fb, font, 16, 361, game::fit_text(font, label, 438), gold, shadow);
-            if (sale_offer >= 0 || known) {
-                const auto price = sale_offer >= 0
-                                       ? "S    Sell for " + std::to_string(sale_offer) + " gold"
-                                       : "Value    " + std::to_string(row->value) + " gold";
-                if (sale_offer >= 0)
-                    controls.button(fb, font, {12, 382, 306, 26}, price, {Action::Key, 's'});
-                else
-                    game::draw_text(fb, font, 16, 384, price, dim, shadow);
-            }
+            const auto price = sale_offer >= 0 ? "Sell for " + std::to_string(sale_offer) + " gold"
+                               : known         ? std::to_string(row->value) + " gold"
+                                               : std::string{};
+            game::draw_text(fb, font, 18, 354,
+                            game::fit_text(font, label, 432 - font.text_width(price)), gold,
+                            shadow);
+            game::draw_text(fb, font, 453 - font.text_width(price), 354, price, kIvory, shadow);
         } else {
-            game::draw_text(fb, font, 16, 361, "Empty slot", dim, shadow);
+            game::draw_text(fb, font, 18, 354,
+                            who.name + "   /   " + std::to_string(pack.size()) + " items", dim,
+                            shadow);
         }
     }
-    draw_doll(scene, cache, items, who);
-    fill_rect(fb, 12, 415, 444, 1, rule);
-    controls.button(fb, font, {12, 432, 106, 32}, "E Equip", {Action::Key, 'e'});
-    controls.button(fb, font, {122, 432, 94, 32}, "U Use", {Action::Key, 'u'});
-    controls.button(fb, font, {220, 432, 94, 32}, "M Mix", {Action::Key, 'm'});
-    controls.button(fb, font, {318, 432, 140, 32}, "Equipment", {Action::Page, 2});
-    controls.button(fb, font, {474, 432, 150, 32}, "I Close", {Action::Close});
-    controls.add({467, 0, 173, 353}, {Action::Page, 2});
 }
+
 // The game's own interface font. A missing font is not fatal: the world still
 // renders, without the overlay.
 image::Font load_font(const std::filesystem::path& data_dir, const char* name) {

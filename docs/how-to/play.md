@@ -180,12 +180,14 @@ Hover over the strip below the followers for the day and time, a portrait
 for health and spell points, or a button for its action. The line above
 the party shows the result.
 
-- **Party.** Click a portrait. Pick a member and a tab. On
-  **Skills**, click a numbered skill to spend points. The wheel changes tabs.
+- **Party.** Click a portrait. The five gold buttons open statistics,
+  skills, inventory and awards, then close the sheet. Use the wheel to
+  change pages. Click a skill to spend points or choose another portrait
+  to switch members.
 - **Pack.** Press `I` and click an item or move the selection with the arrows.
   **Equip** and **Use** act on that item. **Mix** pairs the selected potion
-  with the first other eligible item. On **Equipment**, click a worn item to
-  return it to the pack. If it won't fit, it stays equipped. Modifiers,
+  with the first other eligible item. Click the paperdoll or **Worn**,
+  then click a worn item to return it to the pack. If it won't fit, it stays equipped. Modifiers,
   damage and remaining wand charges stay with the item.
 - **Spells.** Press `B`, choose a caster and school, then click a spell or use
   the wheel to select it. Check its cost and description before choosing
@@ -193,7 +195,12 @@ the party shows the result.
 - **Shops and conversations.** Press `Tab` for nearby establishments. Use the
   wheel or page buttons, then click a row or press `1`–`9` on that page.
   At a counter, select merchandise before buying. Click speakers and topics
-  to talk. The wheel changes speakers. Text answers still use the keyboard.
+  to talk. The arrows beside a portrait and the wheel change speakers.
+  **Back** returns to the room and **Leave** returns to the world.
+  At A Lonely Knight, choose a service below Dirk or click one of the
+  guests. Renting a room rests the party without using food. Buying food
+  adds a day of provisions. A drink makes one party member drunk, and
+  tipping the innkeeper buys news. Text answers still use the keyboard.
 - **Display.** Resize the window or choose **Controls** in the pause menu to change
   scale or toggle fullscreen. `F11` toggles fullscreen. Start with `--scale 1`
   through `--scale 6` to set the initial size. The default is 2×. The game
