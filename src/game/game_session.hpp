@@ -9,12 +9,23 @@
 #include "game/monster_ai.hpp"
 #include "game/new_game.hpp"
 #include "game/party_event.hpp"
+#include "game/rest.hpp"
 #include "game/script_object_effects.hpp"
 #include "game/script_walk.hpp"
 #include "game/shop.hpp"
 #include "game/simulation.hpp"
 
 namespace starhaven::game {
+struct TrapResult {
+    std::array<bool, 4> dodged{};
+    std::string message;
+};
+
+struct StrikeResult {
+    std::optional<std::size_t> member;
+    std::string message;
+};
+
 struct TravelCost {
     int fare = 0;
     int days = 0;
@@ -89,6 +100,20 @@ struct GameSession {
     // In turn mode a strike during recovery spends one round waiting.
     [[nodiscard]] bool prepare_strike();
     [[nodiscard]] bool wait_turn();
+    [[nodiscard]] TrapResult resolve_trap(int chest);
+    // Call after prepare_strike admits the action.
+    [[nodiscard]] StrikeResult strike(const data::MonsterStatsTable& monster_stats,
+                                      const data::ItemStatsTable& item_stats,
+                                      const data::RandomItemTable& random_items,
+                                      const data::StandardBonusTable& standard_bonuses,
+                                      const data::SpecialBonusTable& special_bonuses,
+                                      const data::DescriptionTable& skill_table,
+                                      std::optional<render::Vec3> aim = std::nullopt);
+    void arrive_at(const world::MapTravel& travel);
+    [[nodiscard]] bool apply_doors(const WalkOutcome& outcome);
+    [[nodiscard]] bool recover_from_defeat();
+    void arrive_at_refuge();
+    [[nodiscard]] RestResult camp();
     void credit_kill(int monster_id);
     [[nodiscard]] std::optional<std::uint16_t> council_event(int room) const;
     [[nodiscard]] bool claim_chest(int chest, const data::RandomItemTable& random_items,
@@ -110,6 +135,8 @@ struct GameSession {
     [[nodiscard]] std::string update_hirelings();
     [[nodiscard]] bool refill_if_due(const data::MonsterStatsTable& monster_stats,
                                      assets::AssetCache& cache);
+    // Predict movement without consuming a tick or moving the actors.
+    void step_camera(render::Camera& view, float& velocity, const MoveInput& in, bool fly) const;
     [[nodiscard]] SimulationResult advance(const MoveInput& in, bool fly,
                                            const data::MonsterStatsTable& monster_stats,
                                            const data::SpellStatsTable& spell_stats);

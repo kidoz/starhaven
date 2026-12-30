@@ -479,3 +479,68 @@ TEST_CASE("decorations above and below the party leave the path clear", "[sessio
     (void)live.advance(input, false, {}, {});
     REQUIRE(live.camera.position.z < -490);
 }
+
+TEST_CASE("an opened chest cannot fire its trap again", "[session]") {
+    GameSession live;
+    live.session.chest_flags = {0, 1};
+    live.session.lock_difficulty = 10;
+    for (auto& member : live.party) {
+        member.hit_points = 200;
+    }
+    REQUIRE(live.resolve_trap(0).message.empty());
+    REQUIRE(live.resolve_trap(-1).message.empty());
+    REQUIRE_FALSE(live.resolve_trap(1).message.empty());
+    const int remaining = live.party.front().hit_points;
+    REQUIRE(remaining < 200);
+    live.opened_chests.insert(1);
+    REQUIRE(live.resolve_trap(1).message.empty());
+    REQUIRE(live.party.front().hit_points == remaining);
+}
+
+TEST_CASE("a missed target costs no strike or turn", "[session]") {
+    GameSession live;
+    live.turn_based = true;
+    REQUIRE(live.prepare_strike());
+    const auto result = live.strike({}, {}, {}, {}, {}, {});
+    REQUIRE_FALSE(result.member.has_value());
+    REQUIRE_FALSE(live.pending_round);
+    REQUIRE(live.party_recovery == 0);
+    REQUIRE(live.striker == 0);
+}
+
+TEST_CASE("turn mode prevents walking even while a round advances", "[session]") {
+    GameSession live;
+    live.camera.position = {10, 45, 20};
+    live.turn_based = true;
+    live.pending_round = true;
+    MoveInput input;
+    input.forward = true;
+    input.up = true;
+    REQUIRE(live.advance(input, true, {}, {}).elapsed == 1);
+    CHECK(live.camera.position.x == 10);
+    CHECK(live.camera.position.y == 45);
+    CHECK(live.camera.position.z == 20);
+}
+
+TEST_CASE("a defeat costs one week and resting after rescue consumes food", "[session]") {
+    GameSession live;
+    live.party_food = kRestFoodCost;
+    for (auto& member : live.party) {
+        member.hit_points = 0;
+        member.max_hit_points = 20;
+    }
+    const auto day = live.clock.day();
+    REQUIRE(live.recover_from_defeat());
+    REQUIRE_FALSE(live.recover_from_defeat());
+    REQUIRE(live.clock.day() == day + 7);
+    REQUIRE(live.reputation == -10);
+    REQUIRE(live.party.front().hit_points == 1);
+    live.pending_round = true;
+    live.party_recovery = 5;
+    live.arrive_at_refuge();
+    REQUIRE_FALSE(live.pending_round);
+    REQUIRE(live.party_recovery == 0);
+    REQUIRE(live.camp() == RestResult::Rested);
+    REQUIRE(live.party_food == 0);
+    REQUIRE(live.party.front().hit_points == 20);
+}

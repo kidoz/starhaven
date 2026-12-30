@@ -1057,8 +1057,6 @@ int run(int argc, char** argv) {
     auto& pending_round = live.pending_round;
     auto& hourglass_turn = live.hourglass_turn;  // rounds resolved, for the HGLAS frames
 
-    auto& striker = live.striker;  // whose turn it is to swing
-
     // Time, and when this map is next due to refill. The interval is the map's
     // own: see docs/formats/text-tables.md.
     auto& clock = live.clock;
@@ -1575,30 +1573,6 @@ int run(int argc, char** argv) {
         return power;
     };
 
-    // The weapon skill behind a swing: the striker's points in the equipped
-    // weapon's own Skill Group plus the best hired master's, split into what
-    // that skill's SKILLDES.TXT lines actually grant.
-    const auto weapon_skill_of = [&](const game::Character& who) -> game::SkillPower {
-        const int held = who.equipped[static_cast<std::size_t>(game::Slot::Weapon)];
-        const auto* row = held > 0 ? item_stats.at(static_cast<std::size_t>(held)) : nullptr;
-        if (row == nullptr || row->skill_group.empty()) {
-            return {};
-        }
-        int points = 0;
-        if (const auto it = who.skills.find(row->skill_group); it != who.skills.end()) {
-            points = game::skill_points(it->second);
-        }
-        int mastered = 0;
-        for (const auto& h : hirelings) {
-            mastered = std::max(mastered, h.benefit.weapon_skill_bonus);
-        }
-        points += mastered;
-        const auto* skill = skill_table.find(row->skill_group);
-        if (points <= 0 || skill == nullptr) {
-            return {};
-        }
-        return game::skill_power(skill->text, points);
-    };
     // And the school skill behind a cast: the caster's points in the school's
     // own heading, the hired masters added, their level standing in only
     // when they have no points at all.
@@ -4774,19 +4748,7 @@ int run(int argc, char** argv) {
             // waking at a single hit point — every number the engine's own,
             // marked; the tables say nothing about defeat.
             {
-                bool anyone = false;
-                for (const auto& member : party) {
-                    anyone = anyone || member.hit_points > 0;
-                }
-                if (!anyone && !message_paused) {
-                    clock.advance_hours(7 * game::kHoursPerDay);
-                    reputation -= 10;
-                    for (auto& member : party) {
-                        member.hit_points = 1;
-                        member.poisoned = 0;
-                        member.diseased = 0;
-                        member.affliction.clear();
-                    }
+                if (!message_paused && live.recover_from_defeat()) {
                     pick_up_message = "The party is dragged from the field. A week is lost.";
                     pick_up_shown = frame_ms;
                     const auto refuge = live.defeat_destination();
@@ -4795,11 +4757,7 @@ int run(int argc, char** argv) {
                         pick_up_message =
                             "The road is closed. You recover at the local starting point.";
                     }
-                    live.arrive_at_start();
-                    camera.yaw = 0.6f;
-                    camera.pitch = -0.3f;
-                    party_recovery = 0;
-                    pending_round = false;
+                    live.arrive_at_refuge();
                     want_strike = false;
                     spell_shots.clear();
                     spell_bursts.clear();
@@ -4929,36 +4887,9 @@ int run(int argc, char** argv) {
             }
 
             if (want_rest) {
-                const bool disturbed =
-                    battle.anything_near(session, camera.position, game::kRestDisturbance);
-                // The camp's appetite, less the best food-saver hired, never
-                // below the one day the professions' own floors state.
-                int saved = 0;
-                for (const auto& h : hirelings) {
-                    saved = std::max(saved, h.benefit.food_saved_camping);
-                }
-                const int cost = std::max(1, game::kRestFoodCost - saved);
-                const game::RestResult result =
-                    game::rest(party, clock, disturbed, party_food, cost);
+                const auto result = live.camp();
                 if (result == game::RestResult::Rested) {
-                    // A rest ends every spell: the original's own rest routine
-                    // walks the party's sixteen slots and each character's
-                    // sixteen and expires them all. See src/game/buffs.hpp.
-                    party_buffs.clear();
-                    for (auto& who : party) {
-                        who.buffs.clear();
-                    }
-                    // And the wearing-down starts again from nothing.
-                    hours_awake = 0;
-                    fatigue_hour = clock.minutes() / game::kMinutesPerHour;
                     speak(party[0], 22);  // line 22: the waking word
-                    // What lasts until a rest ends with one, fountains included.
-                    for (auto& member : party) {
-                        member.rest_expires();
-                    }
-                    for (int a = 25; a <= 31; ++a) {
-                        script_state.variables[a] = 0;
-                    }
                 }
                 pick_up_message = game::rest_message(result, clock);
                 pick_up_shown = frame_ms;
@@ -5084,23 +5015,7 @@ int run(int argc, char** argv) {
                 (void)game::apply_script_faces(session, outcome.faces, face_changes);
                 (void)game::apply_script_pictures(session, outcome.pictures, picture_changes);
 
-                // A thrown door moves: its own vertices slide along its own
-                // direction by its own distance, and the collision world is
-                // rebuilt so the doorway really opens. The move is a snap
-                // rather than the original's timed slide. `inferred`
-                bool doors_moved = false;
-                for (const auto& [id, state] : outcome.doors) {
-                    for (auto& door : session.doors) {
-                        if (door.id != static_cast<std::uint32_t>(id)) {
-                            continue;
-                        }
-                        // Only the destination changes here; the frame loop
-                        // slides the geometry there at the door's own speed.
-                        door.open = state == 2 ? !door.open : state != 0;
-                        doors_moved = true;
-                        break;
-                    }
-                }
+                const bool doors_moved = live.apply_doors(outcome);
                 // A summon fills the room: the count it asks, from the map's
                 // own encounter slot, in the A/B/C variant it names, spread
                 // around the point the way spawn groups are.
@@ -5230,66 +5145,13 @@ int run(int argc, char** argv) {
                 // acting character's Disarm and the map's lock number
                 // (docs/formats/event-tables.md, "The chest flags word").
                 if (outcome.chest >= 0 && !opened_chests.contains(outcome.chest)) {
-                    std::string took;
-                    const auto chest_index = static_cast<std::size_t>(outcome.chest);
-                    const bool trapped = chest_index < session.chest_flags.size() &&
-                                         (session.chest_flags[chest_index] & 1) != 0;
-                    if (trapped) {
-                        // The hirelings' promised points, one per trade held.
-                        std::set<int> hireling_trades;
-                        for (const auto& h : hirelings) {
-                            if (h.benefit.disarm_bonus > 0) {
-                                hireling_trades.insert(h.benefit.disarm_bonus);
-                            }
-                        }
-                        int hireling_points = 0;
-                        for (const int points : hireling_trades) {
-                            hireling_points += points;
-                        }
-                        // The original spends the acting character's skill; this
-                        // shell has no chosen portrait yet, so the best hand in
-                        // the party stands in. `inferred`
-                        int disarm = 0;
-                        for (const auto& member : party) {
-                            disarm = std::max(
-                                disarm, game::character_disarm_value(member, hireling_points));
-                        }
-                        if (game::disarm_check(disarm, session.lock_difficulty, misc_random)) {
-                            took = "A trap clicks, disarmed.  ";
-                        } else {
-                            const game::TrapElement element = game::trap_element(misc_random);
-                            // One roll shared by the whole party, the Trap
-                            // column's worth of d20s; each member may leap
-                            // clear by Perception, and resistance answers the
-                            // element for the rest.
-                            const int rolled =
-                                game::trap_damage(session.trap_difficulty, misc_random);
-                            for (auto& member : party) {
-                                int perception = 0;
-                                if (const auto it = member.skills.find("Perception");
-                                    it != member.skills.end()) {
-                                    perception = it->second;
-                                }
-                                // The record already holds the packed byte the
-                                // dodge wants; nothing needs repacking.
-                                // "Point bonus to Perception skill" — a Scout's or
-                                // a Psychic's, on top of the character's own byte.
-                                perception += game::best_hired(
-                                    hirelings, &game::HireBenefit::perception_bonus);
-                                if (game::perception_dodges(perception, misc_random)) {
-                                    speak(member, 33);  // line 33: the close call's word
-                                    continue;
-                                }
-                                const int through = game::after_resistance(
-                                    rolled,
-                                    game::resistance_to(member, game::trap_element_type(element)));
-                                member.hit_points = std::max(0, member.hit_points - through);
-                            }
-                            took = "A ";
-                            took += game::trap_element_name(element);
-                            took += " trap explodes!  ";
+                    auto trap = live.resolve_trap(outcome.chest);
+                    for (std::size_t i = 0; i < party.size(); ++i) {
+                        if (trap.dodged[i]) {
+                            speak(party[i], 33);
                         }
                     }
+                    std::string took = std::move(trap.message);
                     // The chest's own slots: the designers' fixed items and the
                     // −1..−6 placeholders the generator resolves against the
                     // map's treasure class.
@@ -5351,14 +5213,7 @@ int run(int argc, char** argv) {
                     const auto& travel = *outcome.travel;
                     const bool stays = travel.destination.empty();
                     if (stays || open_map(travel.destination)) {
-                        camera.position = world::to_render_space(travel.x, travel.y, travel.z);
-                        camera.position.y += game::kEyeHeight;
-                        // The facing counts 0..2047 anticlockwise from MM6's +X;
-                        // the camera's yaw looks down -Z at zero. `inferred`
-                        camera.yaw =
-                            (static_cast<float>(travel.facing) / 2048.0f) * 2.0f * render::kPi +
-                            render::kPi / 2.0f;
-                        camera.pitch = 0.0f;
+                        live.arrive_at(travel);
                         pick_up_message =
                             stays ? "You step through" : "You travel to " + session.title();
                         pick_up_shown = frame_ms;
@@ -5369,225 +5224,53 @@ int run(int argc, char** argv) {
                 }
             }
 
-            // A blow lands on whatever the party is aiming at, in reach, alive.
-            // A drawn bow — the Missile equip type, the item table's own word —
-            // reaches to missile range; everyone else needs arm's length.
-            const auto reach_of = [&](const game::Character& who) {
-                const int held = who.equipped[static_cast<std::size_t>(game::Slot::Weapon)];
-                const auto* row =
-                    held > 0 ? item_stats.at(static_cast<std::size_t>(held)) : nullptr;
-                return row != nullptr && row->equip_type == data::ItemEquipType::Missile
-                           ? game::kMissileRange
-                           : game::kPartyReach;
-            };
             if (want_strike && !live.prepare_strike()) {
                 if (turn_based) {
                     pick_up_message = "The party recovers for one turn";
                     pick_up_shown = frame_ms;
                 }
             } else if (want_strike) {
-                const render::Vec3 forward = camera.forward();
-                float longest = game::kPartyReach;
-                for (const auto& member : party) {
-                    if (member.can_act() && !member.afraid()) {
-                        longest = std::max(longest, reach_of(member));
+                auto result = live.strike(monster_stats, item_stats, random_items, standard_bonuses,
+                                          special_bonuses, skill_table);
+                if (result.member) {
+                    const auto who = *result.member;
+                    auto& blow = result.message;
+                    if (blow.find(" and kills it") != std::string::npos) {
+                        speak(party[who], 1);  // line 1: the victor's word
                     }
-                }
-                if (const std::size_t target =
-                        game::aimed_actor(session, battle, camera.position, forward, longest);
-                    target != game::kNoActor) {
-                    const auto& actor = session.actors[target];
-                    const float away = std::sqrt(game::body_range_squared(
-                        camera.position, actor.position, game::actor_body(session, actor).height));
-                    for (int tries = 0; tries < 4; ++tries) {
-                        const auto who = static_cast<std::size_t>(striker);
-                        striker = (striker + 1) % static_cast<int>(party.size());
-                        // The unconscious and the held-under act for nobody, and
-                        // the afraid keep their feet but lose their swing.
-                        if (!party[who].can_act() || party[who].afraid() ||
-                            reach_of(party[who]) < away) {
-                            continue;
+                    // The release and the blow: archive names picked by
+                    // this engine, marked as such.
+                    const int held_now =
+                        party[who].equipped[static_cast<std::size_t>(game::Slot::Weapon)];
+                    const auto* held_row =
+                        held_now > 0 ? item_stats.at(static_cast<std::size_t>(held_now)) : nullptr;
+                    // The blow in the weapon's own voice: the archive
+                    // names hits by kind and weight — sword, axe, blunt,
+                    // arrow, light to heavy — and the skill group picks
+                    // among them. The join is the engine's. `inferred`
+                    if (held_row != nullptr &&
+                        held_row->equip_type == data::ItemEquipType::Missile) {
+                        ambient.play_once("ArchShoot");
+                    } else {
+                        const std::string kind =
+                            held_row != nullptr ? held_row->skill_group : std::string();
+                        const char weight = "lmh"[(frame_ms / 97) % 3];
+                        const char digit =
+                            static_cast<char>('1' + static_cast<int>((frame_ms / 97) % 3));
+                        std::string name;
+                        if (kind == "Axe") {
+                            name = std::string("hit with axe0") + digit + weight;
+                        } else if (kind == "Mace" || kind == "Staff") {
+                            name = std::string("hit with blunt weapon 0") + digit + weight;
+                        } else {
+                            name = std::string("hit with sword 0") + digit + weight;
                         }
-                        // The held weapon's special rider, if its prose rolls.
-                        game::EnchantPower rider;
-                        if (const int sp =
-                                party[who]
-                                    .worn_special[static_cast<std::size_t>(game::Slot::Weapon)];
-                            sp > 0) {
-                            if (const auto* bonus =
-                                    special_bonuses.at(static_cast<std::size_t>(sp))) {
-                                rider = game::special_power(*bonus);
-                            }
-                        }
-                        // Bless and Heroism, out of the character's own slots:
-                        // "a bonus to hit increased by 5 + 1 per point of skill"
-                        // and "increases the damage ... by 5 + 1 point per
-                        // point", which is what their rows say and what the
-                        // slots now carry.
-                        game::SkillPower swung = weapon_skill_of(party[who]);
-                        if (const int blessed =
-                                party[who].buffs.power(game::CharacterBuff::Bless, clock.minutes());
-                            blessed > 0) {
-                            swung.to_hit += game::kBlessBase + blessed;
-                        }
-                        if (const int heroic = party[who].buffs.power(game::CharacterBuff::Heroism,
-                                                                      clock.minutes());
-                            heroic > 0) {
-                            swung.damage += game::kBlessBase + heroic;
-                        }
-                        std::string blow = battle.strike(
-                            target, party[who], packs[who], session, monster_stats, item_stats,
-                            random_items, standard_bonuses, special_bonuses, swung,
-                            rider.extra_damage, rider.damage_element,
-                            game::best_hired(hirelings, &game::HireBenefit::weapon_skill_bonus));
-                        if (!blow.empty()) {
-                            if (blow.find(" and kills it") != std::string::npos) {
-                                speak(party[who], 1);  // line 1: the victor's word
-                            }
-                            // The release and the blow: archive names picked by
-                            // this engine, marked as such.
-                            const int held_now =
-                                party[who].equipped[static_cast<std::size_t>(game::Slot::Weapon)];
-                            const auto* held_row =
-                                held_now > 0 ? item_stats.at(static_cast<std::size_t>(held_now))
-                                             : nullptr;
-                            // The blow in the weapon's own voice: the archive
-                            // names hits by kind and weight — sword, axe, blunt,
-                            // arrow, light to heavy — and the skill group picks
-                            // among them. The join is the engine's. `inferred`
-                            if (held_row != nullptr &&
-                                held_row->equip_type == data::ItemEquipType::Missile) {
-                                ambient.play_once("ArchShoot");
-                            } else {
-                                const std::string kind =
-                                    held_row != nullptr ? held_row->skill_group : std::string();
-                                const char weight = "lmh"[(frame_ms / 97) % 3];
-                                const char digit =
-                                    static_cast<char>('1' + static_cast<int>((frame_ms / 97) % 3));
-                                std::string name;
-                                if (kind == "Axe") {
-                                    name = std::string("hit with axe0") + digit + weight;
-                                } else if (kind == "Mace" || kind == "Staff") {
-                                    name = std::string("hit with blunt weapon 0") + digit + weight;
-                                } else {
-                                    name = std::string("hit with sword 0") + digit + weight;
-                                }
-                                ambient.play_once(name);
-                            }
-                            pick_up_message = std::move(blow);
-                            pick_up_shown = frame_ms;
-                            pending_round = turn_based;
-                            // The original's own recovery, in `Rec` points: the
-                            // table at 0x4c2750 answers for whatever is in hand
-                            // — 100 for a bare fist — and worn armour and a
-                            // held shield add their own entries on top, halved
-                            // by their skill's expert line and gone at master.
-                            // See src/game/skills.hpp.
-                            const auto gear_of =
-                                [&](game::Slot slot) -> const data::ItemStatsEntry* {
-                                const auto i = static_cast<std::size_t>(slot);
-                                const int id = party[who].equipped[i];
-                                if (id <= 0 || party[who].equipped_broken[i]) {
-                                    return nullptr;
-                                }
-                                return item_stats.at(static_cast<std::size_t>(id));
-                            };
-                            const auto lift_for = [&](const data::ItemStatsEntry& row) {
-                                int points = 0;
-                                if (const auto it = party[who].skills.find(row.skill_group);
-                                    it != party[who].skills.end()) {
-                                    points = game::skill_points(it->second);
-                                }
-                                const auto* skill = skill_table.find(row.skill_group);
-                                return skill != nullptr && points > 0
-                                           ? game::skill_power(skill->text, points)
-                                                 .armor_penalty_lift
-                                           : 0;
-                            };
-                            int rec_points = game::kBareHandRecovery;
-                            if (const auto* held_row = gear_of(game::Slot::Weapon);
-                                held_row != nullptr && !held_row->skill_group.empty()) {
-                                // A group the table does not name — "Club", which
-                                // ITEMS.TXT gives three weapons — leaves the
-                                // bare-hand default standing, as the routine does.
-                                if (const int cost = game::gear_recovery(held_row->skill_group);
-                                    cost > 0) {
-                                    rec_points = cost;
-                                }
-                            }
-                            // A Squire's "armor and weapon skills are increased"
-                            // reaches the drag too: enough hired points lift the
-                            // penalty the way a rung does.
-                            const int hired_armour =
-                                game::best_hired(hirelings, &game::HireBenefit::armor_skill_bonus);
-                            for (const game::Slot slot : {game::Slot::Armor, game::Slot::Shield}) {
-                                const auto* row = gear_of(slot);
-                                if (row == nullptr || row->skill_group.empty()) {
-                                    continue;
-                                }
-                                const int lift =
-                                    std::min(2, lift_for(*row) + (hired_armour > 0 ? 1 : 0));
-                                rec_points += game::worn_recovery_penalty(
-                                    game::gear_recovery(row->skill_group), lift);
-                            }
-                            // The original drains recovery half again as fast for
-                            // a character wearing an unbroken item "of Recovery",
-                            // the special table's row 17 — traced at 0x488605.
-                            // Haste keeps the same figure as this engine's own
-                            // reading of the spell.
-                            float haste = 1.0f;
-                            for (std::size_t slot = 0; slot < game::kSlotCount; ++slot) {
-                                if (party[who].equipped[slot] > 0 &&
-                                    !party[who].equipped_broken[slot] &&
-                                    party[who].worn_special[slot] == game::kSpecialOfRecovery) {
-                                    haste = game::kOfRecoveryDrain;
-                                    break;
-                                }
-                            }
-                            if (clock.minutes() < party[who].haste_until) {
-                                haste = game::kOfRecoveryDrain;
-                            }
-                            // What the routine then takes back off the total:
-                            // the Speed bonus off the sheet's own ladder, the
-                            // level of a Sword, Axe or Bow held at expert or
-                            // better, and a flat 20 for anything worn "of
-                            // Swiftness". The result floors at nothing.
-                            // The routine scales the Speed term by the worst
-                            // condition before the ladder reads it, so a poisoned
-                            // character recovers as though slower.
-                            rec_points -= game::attribute_bonus(game::ailing_attribute(
-                                party[who], game::Attribute::Speed, game::kAgeRecoveryPercent));
-                            if (const auto* held_row = gear_of(game::Slot::Weapon);
-                                held_row != nullptr &&
-                                game::skill_quickens_attack(held_row->skill_group)) {
-                                if (const auto it = party[who].skills.find(held_row->skill_group);
-                                    it != party[who].skills.end() &&
-                                    game::rank_of(it->second) >= 1) {
-                                    rec_points -= game::skill_points(it->second);
-                                }
-                            }
-                            for (std::size_t slot = 0; slot < game::kSlotCount; ++slot) {
-                                const int id = party[who].equipped[slot];
-                                if (id <= 0 || party[who].equipped_broken[slot]) {
-                                    continue;
-                                }
-                                const bool swift =
-                                    party[who].worn_special[slot] == game::kSpecialOfSwiftness ||
-                                    std::find(game::kSwiftArtifacts.begin(),
-                                              game::kSwiftArtifacts.end(),
-                                              id) != game::kSwiftArtifacts.end();
-                                if (swift) {
-                                    rec_points -= game::kSwiftItemRelief;
-                                    break;
-                                }
-                            }
-                            rec_points = std::max(0, rec_points);
-                            party_recovery = game::recovery_seconds(rec_points) / haste;
-                        }
-                        break;
+                        ambient.play_once(name);
                     }
-                } else {
-                    pick_up_message = "No target in reach";
+                    pick_up_message = std::move(blow);
+                    pick_up_shown = frame_ms;
+                } else if (!result.message.empty()) {
+                    pick_up_message = std::move(result.message);
                     pick_up_shown = frame_ms;
                 }
             }

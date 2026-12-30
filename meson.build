@@ -94,6 +94,7 @@ starhaven_core_sources = files(
   'src/game/campaign.cpp',
   'src/game/equipment.cpp',
   'src/game/simulation.cpp',
+  'src/game/party_actions.cpp',
   'src/game/world_transition.cpp',
   'src/game/party_event.cpp',
   'src/game/completion.cpp',

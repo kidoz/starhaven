@@ -28,12 +28,8 @@ bool GameSession::prepare_strike() {
     return !turn_based || !pending_round;
 }
 
-SimulationResult GameSession::advance(const MoveInput& in, bool fly,
-                                      const data::MonsterStatsTable& monster_stats,
-                                      const data::SpellStatsTable& spell_stats) {
-    // Spell-borne flight counts as the flag while it lasts; the spell's
-    // own words keep it outdoors.
-    const bool fly_now = fly || (session.outdoor() && clock.minutes() < fly_until);
+void GameSession::step_camera(render::Camera& view, float& velocity, const MoveInput& in,
+                              bool fly) const {
     const auto terrain = [&](float x, float z) -> std::optional<float> {
         if (!session.outdoor())
             return std::nullopt;
@@ -50,8 +46,16 @@ SimulationResult GameSession::advance(const MoveInput& in, bool fly,
         }
         return slide_scenery(session, from, to, kBodyRadius, kBodyHeight);
     };
-    step_player(camera, fall_speed, fly_now, in, session.collision, terrain, obstacles);
-
+    step_player(view, velocity, fly, in, session.collision, terrain, obstacles);
+}
+SimulationResult GameSession::advance(const MoveInput& in, bool fly,
+                                      const data::MonsterStatsTable& monster_stats,
+                                      const data::SpellStatsTable& spell_stats) {
+    // Spell-borne flight counts as the flag while it lasts; the spell's
+    // own words keep it outdoors.
+    const bool fly_now = fly || (session.outdoor() && clock.minutes() < fly_until);
+    if (!turn_based)
+        step_camera(camera, fall_speed, in, fly_now);
     SimulationResult result;
     constexpr float kRoundSeconds = 1.0f;
     const float round_time = pending_round ? kRoundSeconds : 0.0f;
