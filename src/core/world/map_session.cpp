@@ -127,9 +127,9 @@ std::string ground_kind_of(std::string_view tile_name) {
 
 // Ground textures for the tile indices this map actually uses, resolved
 // through DTILE.BIN (see docs/formats/dtile.md).
-int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& terrain,
-                      render::TileSet& out, std::array<std::string, 256>& grounds,
-                      std::array<bool, 256>& water_tile,
+int load_ground_tiles(const std::filesystem::path& data_dir, const OdmHeader& header,
+                      const OdmTerrain& terrain, render::TileSet& out,
+                      std::array<std::string, 256>& grounds, std::array<bool, 256>& water_tile,
                       std::array<std::optional<std::uint8_t>, 256>& shore_water,
                       std::vector<MapSession::WaterTile>& water) {
     lod::LodArchive icons;
@@ -156,7 +156,7 @@ int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& t
     for (std::size_t i = 0; i < used.size(); ++i) {
         if (!used[i])
             continue;
-        if (const auto base = table.water_base(static_cast<std::uint8_t>(i))) {
+        if (const auto base = table.water_base(header, static_cast<std::uint8_t>(i))) {
             shore_water[i] = base;
             used[*base] = true;
         }
@@ -167,7 +167,7 @@ int load_ground_tiles(const std::filesystem::path& data_dir, const OdmTerrain& t
         if (!used[static_cast<std::size_t>(i)]) {
             continue;
         }
-        const auto* record = table.at(static_cast<std::uint8_t>(i));
+        const auto* record = table.for_map(header, static_cast<std::uint8_t>(i));
         // An empty name is a reserved slot, not an error: the shipped table
         // has more rows than art.
         if (record == nullptr || record->name.empty()) {
@@ -468,8 +468,8 @@ MapSessionError load_outdoor(std::span<const std::byte> entry,
         return MapSessionError::BadMap;
     }
     out.terrain_mesh = render::build_terrain_mesh(out.terrain, {});
-    if (load_ground_tiles(data_dir, out.terrain, out.tiles, out.tile_grounds, out.water_tile,
-                          out.shore_water, out.water_tiles) <= 0) {
+    if (load_ground_tiles(data_dir, out.odm.header, out.terrain, out.tiles, out.tile_grounds,
+                          out.water_tile, out.shore_water, out.water_tiles) <= 0) {
         out.tiles = render::TileSet::make_placeholder();
     }
     if (extract_models(out.odm, out.models) != OdmError::None) {

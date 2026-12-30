@@ -1,10 +1,12 @@
 #include "core/world/tile_table.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
 #include "core/image/zlib_util.hpp"
 #include "core/io/byte_reader.hpp"
+#include "core/world/odm_map.hpp"
 
 namespace starhaven::world {
 
@@ -65,24 +67,34 @@ TileTableError TileTable::parse(std::span<const std::byte> entry, TileTable& out
     return TileTableError::None;
 }
 
-const TileTableEntry* TileTable::at(std::uint8_t tile_index) const noexcept {
-    const std::size_t i = tile_index;
-    if (i >= entries_.size()) {
-        return nullptr;
-    }
-    return &entries_[i];
+const TileTableEntry* TileTable::at(std::size_t row) const noexcept {
+    return row < entries_.size() ? &entries_[row] : nullptr;
 }
 
-std::optional<std::uint8_t> TileTable::water_base(std::uint8_t edge) const noexcept {
+const TileTableEntry* TileTable::for_map(const OdmHeader& header,
+                                         std::uint8_t tile) const noexcept {
+    // 1.2, 0x46e21d: three 36-slot ranges followed by the remaining slots.
+    if (tile < 90)
+        return at(tile);
+    const std::size_t slot = tile - 90;
+    const auto block = std::min<std::size_t>(slot / 36, 3);
+    const auto offset = header.tilesets[block].offset;
+    if (offset < 0)
+        return nullptr;
+    return at(static_cast<std::size_t>(offset) + slot - 36 * block);
+}
+
+std::optional<std::uint8_t> TileTable::water_base(const OdmHeader& header,
+                                                  std::uint8_t edge) const noexcept {
     constexpr unsigned kWater = 2;
     constexpr unsigned kEdge = 256;
-    const auto* row = at(edge);
+    const auto* row = for_map(header, edge);
     if (row == nullptr || row->name.empty() || (row->attributes & kEdge) == 0)
         return std::nullopt;
-    for (std::size_t i = 0; i < entries_.size() && i < 256; ++i) {
-        const auto& base = entries_[i];
-        if (row->group == base.group && !base.name.empty() &&
-            (base.attributes & (kWater | kEdge)) == kWater)
+    for (std::size_t i = 0; i < 256; ++i) {
+        const auto* base = for_map(header, static_cast<std::uint8_t>(i));
+        if (base && row->group == base->group && !base->name.empty() &&
+            (base->attributes & (kWater | kEdge)) == kWater)
             return static_cast<std::uint8_t>(i);
     }
     return std::nullopt;

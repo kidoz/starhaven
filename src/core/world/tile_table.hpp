@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace starhaven::world {
+struct OdmHeader;
 
 // One row of the global ground-tile table (`DTILE.BIN`). See
 // docs/formats/dtile.md.
@@ -27,7 +28,7 @@ enum class TileTableError {
     BadCount,       // record count disagrees with the decompressed length
 };
 
-// The global tile table, indexed directly by an ODM tilemap byte.
+// The global tile table. Map-local slots can reference any of its rows.
 //
 // Parses the raw `DTILE.BIN` entry exactly as stored in `icons.lod`: a
 // 48-byte header followed by a zlib stream, which inflates to a u32 record
@@ -42,13 +43,12 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
     [[nodiscard]] const std::vector<TileTableEntry>& entries() const noexcept { return entries_; }
 
-    // Resolve a tilemap byte. The lookup is a direct index (docs/formats/
-    // dtile.md); returns nullptr when the table is shorter than the index,
-    // which malformed or truncated data can produce.
-    [[nodiscard]] const TileTableEntry* at(std::uint8_t tile_index) const noexcept;
-
-    // A named water edge uses a water base from the same tile group.
-    [[nodiscard]] std::optional<std::uint8_t> water_base(std::uint8_t edge) const noexcept;
+    [[nodiscard]] const TileTableEntry* at(std::size_t row) const noexcept;
+    [[nodiscard]] const TileTableEntry* for_map(const OdmHeader& header,
+                                                std::uint8_t tile) const noexcept;
+    // Return a local slot, suitable for the terrain mesh and water animation.
+    [[nodiscard]] std::optional<std::uint8_t> water_base(const OdmHeader& header,
+                                                         std::uint8_t edge) const noexcept;
 
 private:
     std::vector<TileTableEntry> entries_;

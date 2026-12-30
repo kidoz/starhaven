@@ -3,7 +3,7 @@ title: "Terrain texturing"
 summary: "Implemented data path from Might and Magic VI outdoor tile identifiers to textured StarHaven terrain."
 doc_type: explanation
 status: verified
-last_updated: 2026-12-24
+last_updated: 2026-12-30
 source_files:
   - src/presentation/world.cpp
   - src/core/world/tile_table.cpp
@@ -84,7 +84,7 @@ the installation. The cadence and filtering are StarHaven choices.
 
 The [ground tile flags](../formats/dtile.md) identify water edges and
 water bases. For each named edge, StarHaven loads the first named water
-base in the same group that fits a tilemap byte. It draws the edge first,
+base in the same group reachable through the map header. It draws the edge first,
 then draws the animated water with the same geometry, lighting and UVs.
 Opaque bank pixels already have depth, so the strict depth test admits
 water only through the transparent areas. This keeps the sky pass from
@@ -93,7 +93,7 @@ are engine decisions.
 
 ## Evidence boundary
 
-The direct tilemap-byte to `DTILE.BIN` row lookup, bitmap names, group fields,
+The map-specific conversion of tile slots to `DTILE.BIN` rows, bitmap names, group fields,
 and section ordinals are `observed` and canonical in
 [`dtile.md`](../formats/dtile.md). Perspective-correct sampling, the
 placeholder checker, ground-kind classification, and water animation cadence

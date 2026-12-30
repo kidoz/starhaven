@@ -3,7 +3,7 @@ title: "Ground tile table (DTILE.BIN)"
 summary: "Container layout and mappings from outdoor tile bytes to Might and Magic VI ground textures."
 doc_type: reference
 status: verified
-last_updated: 2026-08-01
+last_updated: 2026-12-30
 tags:
   - mm6
   - dtile
@@ -32,7 +32,7 @@ structural facts, names, sizes and counts are recorded here.
 | `data/icons.lod` | 32,772,165 bytes, 2703 entries `observed` |
 | `data/BITMAPS.LOD` | 46,673,937 bytes, 1958 entries `observed` |
 | Entry `DTILE.BIN` | in `icons.lod`, stored 2112 bytes, container-uncompressed `observed` |
-| Map used | `Outa1.odm`, `ground_name` = `"grastyl"` `observed` |
+| Maps examined | All 15 outdoor headers and the New Sorpigal gate road in `OutE3.Odm` |
 
 Reproduce with:
 
@@ -106,25 +106,28 @@ Groups are contiguous runs, almost all exactly 36 records. `observed`
 
 ## The lookup: tilemap byte → record
 
-**A tilemap byte is a direct index into this table.** `observed`
+The map stores a local slot. MM6 1.2 resolves it before indexing a
+26-byte record. At `0x46e21d`–`0x46e26f` the first comparison singles out
+slots 198 and above, using the fourth signed offset at header `+0xae`.
+For slots 90–197, division of `slot - 90` by 36 selects a signed base at
+`+0xa2 + 4 × block`. The remainder selects the row within that block.
+`observed`
 
-The competing hypothesis — that indices ≥ 90 are remapped through the map
-header's four `(group, offset)` tileset definitions in blocks of 36 — is
-**refuted** by the data:
+| Local slot | Global row |
+| --- | --- |
+| 0–89 | slot |
+| 90–125 | tileset 0 offset + slot − 90 |
+| 126–161 | tileset 1 offset + slot − 126 |
+| 162–197 | tileset 2 offset + slot − 162 |
+| 198–255 | tileset 3 offset + slot − 198 |
 
-| Evidence | Direct | Remapped |
-| --- | --- | --- |
-| `ground_name` is `"grastyl"`; index 90 covers 8989 of 16384 cells | record 90 = `grastyl` ✅ | record 162 = `crktyl` ❌ |
-| Map also uses indices 1–4 | `dirttyl` (dirt) ✅ | `dirttyl` ✅ |
-| Map uses 102–113 (306, 220, 216, 204, 118, 115, 111, 92, 88, 86 cells) | `grdrtE/N/S/W/NE/SE/XNE/XSE/XNW/XSW` — grass↔dirt transitions, coherent with the dirt at 1–4 ✅ | `crkdrt*` — cracked↔dirt transitions, incoherent with a grass map ❌ |
-
-The `grdrt*` directional naming is a standard autotile transition set, and it
-co-occurs in the same map with both of the surfaces it transitions between.
-That, plus the exact `ground_name` match at index 90, settles it.
-
-Consistency check: the map header's tileset definitions
-`(6,162) (5,126) (6,162) (22,774)` each point at a record whose `tilesetGroup`
-equals the declared group — 162→group 6, 126→group 5, 774→group 22. `observed`
+New Sorpigal demonstrates why the distinction matters. Grass at slot 90
+and water at slot 126 resolve to rows of the same numbers. The gate
+road uses slot 200. Its fourth offset is 774, so the bitmap comes from
+row 776. Looking up row 200 directly would give volcanic terrain.
+`src/core/world/tile_table.cpp` uses global row numbers for `at` and
+local slots for `for_map`. The terrain mesh and water underlays retain
+their local slots.
 
 ## The lookup: record → pixels
 
@@ -192,10 +195,8 @@ own run.)
 
 The four slots hold the same shape on every map: `tileset[1]` is always
 `(5, 126)` (water) and `tileset[3]` is always `(22, 774)`, while `tileset[0]`
-and `tileset[2]` are the map's terrain pair (grass/dirt/snow/etc.). A tile
-resolves either way — by the name this table carries, or by the group+offset
-the map header carries — and both reach the same record. The engine's primary
-path is the index; the name is the readable convenience. `observed`
+and `tileset[2]` are the map's terrain pair (grass, dirt, snow and other
+surfaces). Each resolved record names the bitmap to load. `observed`
 
 ## The lookup holds on every outdoor map
 

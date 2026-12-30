@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <zlib.h>
 
+#include "core/world/odm_map.hpp"
 #include "core/world/tile_table.hpp"
 
 using namespace starhaven::world;
@@ -90,17 +91,15 @@ TEST_CASE("water edges resolve a named water base in the same group", "[tile_tab
     });
     TileTable table;
     REQUIRE(TileTable::parse(bytes, table) == TileTableError::None);
-    CHECK(table.water_base(1) == 3);
-    CHECK_FALSE(table.water_base(3));
-    CHECK_FALSE(table.water_base(4));
-    CHECK_FALSE(table.water_base(5));
-    CHECK_FALSE(table.water_base(6));
-    CHECK_FALSE(table.water_base(255));
+    CHECK(table.water_base({}, 1) == 3);
+    CHECK_FALSE(table.water_base({}, 3));
+    CHECK_FALSE(table.water_base({}, 4));
+    CHECK_FALSE(table.water_base({}, 5));
+    CHECK_FALSE(table.water_base({}, 6));
+    CHECK_FALSE(table.water_base({}, 255));
 }
 
-TEST_CASE("a tilemap byte indexes the table directly", "[tile_table]") {
-    // The lookup is direct, not remapped through the map's tileset offsets.
-    // See the refutation table in docs/formats/dtile.md.
+TEST_CASE("map tiles select global rows through four tileset offsets", "[tile_table]") {
     std::vector<Row> rows;
     for (int i = 0; i < 120; ++i)
         rows.push_back({"filler", 0, 0, 0});
@@ -113,6 +112,22 @@ TEST_CASE("a tilemap byte indexes the table directly", "[tile_table]") {
     REQUIRE(t.at(90) != nullptr);
     REQUIRE(t.at(90)->name == "grastyl");
     REQUIRE(t.at(1)->name == "dirttyl");
+    OdmHeader header;
+    header.tilesets = {{{0, 90}, {5, 126}, {3, 198}, {22, 774}}};
+    CHECK(t.for_map(header, 200) == nullptr);
+    rows.resize(882);
+    rows[776] = {"road", 22, 2, 512};
+    TileTable all;
+    REQUIRE(TileTable::parse(entry_of(rows), all) == TileTableError::None);
+    CHECK(all.for_map(header, 89) == all.at(89));
+    CHECK(all.for_map(header, 90) == all.at(90));
+    CHECK(all.for_map(header, 126) == all.at(126));
+    CHECK(all.for_map(header, 162) == all.at(198));
+    CHECK(all.for_map(header, 197) == all.at(233));
+    CHECK(all.for_map(header, 198) == all.at(774));
+    REQUIRE(all.for_map(header, 200));
+    CHECK(all.for_map(header, 200)->name == "road");
+    CHECK(all.for_map(header, 255) == all.at(831));
 }
 
 TEST_CASE("an index past the end resolves to nullptr, not garbage", "[tile_table]") {
