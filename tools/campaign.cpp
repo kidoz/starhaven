@@ -537,6 +537,11 @@ struct Campaign {
         run(11);
         talk(1);
         if (walking) {
+            check(live.script_state.resolved_quests.contains(81) && live.has_item(505),
+                  "first audience must resolve the opening request and keep the letter");
+            checkpoint();
+            check(live.script_state.resolved_quests.contains(81) && live.has_item(505),
+                  "first audience lost on reload");
             opening_battle();
             go("E2");
             run(90);
