@@ -53,6 +53,15 @@ for MM6 1.2. The [outdoor lens and lighting](rendering/software-rasterizer.md)
 are calibrated against a published gate view. Native frames at known
 poses are still needed to verify the projection, atmosphere and scale.
 
+The [opening media check](explanation/startup-journey.md#opening-media-in-mm6-12)
+found an intermediate `jvc` request in MM6 1.2. A native run must still
+establish which reels appear, what each skip input does, how the smaller
+intro is displayed and which of its two audio tracks play.
+The [New Game routes](explanation/startup-journey.md#new-path) and
+[preset assignments](formats/party-record.md#where-a-new-game-begins)
+are supported by the 1.2 dispatcher and initialization data. Scroll
+timing, original starting equipment and random item rolls remain open.
+
 | Document | Answer | Status |
 | --- | --- | --- |
 | [`bitmap.md`](formats/bitmap.md) | `0x0100` marks a compressed pseudo-image/non-image payload decoded through the entry's zlib path. `anotherPaletteId` is a runtime loaded-palette slot and is zero on disk in the examined MM6 files. `0x0010` and a separate nonzero colorkey remain unsupported by evidence. | partial |

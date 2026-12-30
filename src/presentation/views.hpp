@@ -69,6 +69,17 @@ void draw_map_page(render::SceneRenderer& scene, const world::MapSession& sessio
 void draw_quick_reference(render::SceneRenderer& scene, const image::Font& font,
                           assets::AssetCache& cache, const std::array<game::Character, 4>& party,
                           const data::DescriptionTable& stats, int gold, int food);
+struct OpeningStory {
+    image::Font font;
+    std::vector<std::string> lines;
+    std::uint64_t started = 0;
+    bool skipped = false;
+
+    void load(const std::filesystem::path& data_dir, const image::Font& fallback);
+    void draw(render::Framebuffer& fb, assets::AssetCache& cache, std::uint64_t now, int focus,
+              std::string_view message) const;
+};
+
 void draw_title(render::Framebuffer& fb, assets::AssetCache& cache, int focus, int phase);
 void draw_game_menu(Controls& controls, render::Framebuffer& fb, assets::AssetCache& cache,
                     const image::Font& font, const GameMenu& menu, int slot);

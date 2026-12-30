@@ -16,6 +16,16 @@ namespace starhaven::presentation {
 constexpr render::Viewport title_plate(int index) {
     return {482, 9 + index * 62, 135, 45};
 }
+// Button hit boxes in the 1.2 story screen. The pressed art is 218x40.
+constexpr render::Viewport story_button(int index) {
+    return {index == 0 ? 74 : 350, 434, 217, 41};
+}
+constexpr int story_choice_at(int x, int y) {
+    if (story_button(0).contains(x, y))
+        return 0;
+    return story_button(1).contains(x, y) ? 1 : -1;
+}
+
 constexpr render::Viewport menu_plate(int index) {
     return {18 + (index % 2) * 224, 160 + (index / 2) * 53, index % 2 == 0 ? 219 : 215, 39};
 }

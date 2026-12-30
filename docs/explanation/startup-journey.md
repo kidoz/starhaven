@@ -9,6 +9,9 @@ source_files:
   - src/game/new_game.cpp
   - tests/test_new_game.cpp
   - src/game/startup_media.cpp
+  - src/game/startup_media_player.cpp
+  - src/application/input_router.cpp
+  - src/presentation/menus.cpp
   - src/core/platform/game_install.cpp
   - src/application/game_loop.cpp
   - src/game/game_session.cpp
@@ -42,7 +45,7 @@ legal installation.
 This contract covers:
 
 - installation discovery before opening media;
-- the two opening video entries and their order;
+- the opening video entries and their order;
 - skip behavior and the four title choices;
 - the New and Load input journeys;
 - the first map, position, facing, and loading-screen boundary;
@@ -52,21 +55,37 @@ It does not specify MM6 save-file compatibility, exact transition timing,
 loading progress arithmetic, or startup behavior for other Might and Magic
 versions.
 
-The opening archive was not configured in the verification environment on
-2026-08-12, so this page consolidates the repository's earlier authorized
-observations rather than claiming a new media run. The canonical supporting
-references are the [VID container](../formats/vid.md),
+The supporting references are the [VID container](../formats/vid.md),
 [Smacker stream](../formats/smacker.md),
 [interface panels](../formats/interface-panels.md), and
 [party runtime record](../formats/party-record.md) pages.
+
+## Opening media in MM6 1.2
+
+On 2026-12-30, read-only inspection of the local `Anims2.vid` directory and
+SMK2 headers yielded the following measurements. Each frame has a nominal
+duration of 66.66 ms. The audio column counts nonzero track descriptors.
+
+| Entry | Encoded size | Frames | Nominal seconds | Audio descriptors |
+| --- | --- | ---: | ---: | ---: |
+| `3dologo` | 640 × 480 | 81 | 5.399 | 1 |
+| `jvc` | 640 × 480 | 90 | 5.999 | 1 |
+| `MM6Intro` | 320 × 240 | 2,047 | 136.453 | 2 |
+| `credits` | 640 × 480 | 1,875 | 124.988 | 1 |
+
+The MM6 1.2 startup path can request all three opening entries in the
+order above. It checks a shared flag after each of the first two requests
+and can continue directly to the title. Credits has a separate call site.
+The installed data and call order are **observed**. Actual elapsed time,
+intro scaling, audible tracks and which inputs bypass later reels are
+**unknown** pending a native playback trace.
 
 ## MM6 compatibility observations
 
 | Journey fact | Evidence status | Compatibility statement |
 | --- | --- | --- |
-| Opening entries | observed | The user-owned `Anims1.vid` / `Anims2.vid` set contains entries named `3dologo` and `MM6Intro`. Entry names have no extension. |
-| Opening order | observed | Normal startup presents `3dologo`, then `MM6Intro`, then the title screen. |
-| Skip | observed | A keyboard input advances the active opening reel; the next input advances the next reel rather than skipping the whole sequence. Original mouse-button skip behavior is `unknown`. |
+| Opening order | observed | The full executable path requests `3dologo`, `jvc`, then `MM6Intro` before title setup. The visible sequence may depend on settings and input. |
+| Skip | observed in an earlier two-reel trace | A key advanced one reel at a time. Whether Escape, other keys and mouse buttons behave alike with all three entries present is `unknown`. |
 | Title choices | observed | The title art presents New, Load, Credits, and Exit. |
 | Title plate geometry | observed | The menu's four stone plates stack on the sky at the painting's right edge: the install's `Title.pcx` (640x480) bakes them in, and the separate `MMNEW1`/`MMLOA1`/`MMCRE1`/`MMESC1` bitmaps match one plate each at 135x45. Aligning the four `Start00a` through `Start00d` images with the painting places their upper left corners at x 482, y 9 with a 62-pixel pitch. `MM6TITLE.PCX` is the same painting without any plates; the original's keyboard-focus look is `unknown`. |
 | New destination | observed | New creates the party for `oute3.odm`, New Sorpigal. |
@@ -88,23 +107,34 @@ STARHAVEN_GAME_DIR=/path/to/mm6 ./buildDir/play_smk --list
 ./buildDir/starhaven --game-dir /path/to/mm6
 ```
 
-Confirm that the list contains `3dologo`, `MM6Intro`, and `credits`. Do not add
-the listing or captured frames to the repository.
+Check for `3dologo`, `jvc`, `MM6Intro`, and `credits`. Record any missing
+entries. Keep the listing and captured frames out of the repository.
+
+The following traces describe StarHaven. The 1.2 New dispatcher
+separates the editable party and preset paths. The original handler
+references `Segue_bg.pcx`, `Seg_scrl.pcx`, `quick.fnt`, `intro.str` and
+the two button images. The 512 × 900 panorama and embedded NUL-separated
+story paragraphs are read from the installation. Scroll speed, highlight
+style and navigation shortcuts are engine choices.
 
 ### New path
 
 | Step | Input | Expected observation |
 | --- | --- | --- |
-| 1 | Launch with no map or debug option. | The 3DO logo is active; the world does not accept movement. |
-| 2 | Press one ordinary key. | Only `3dologo` ends and `MM6Intro` becomes active. |
-| 3 | Press one ordinary key. | Only `MM6Intro` ends and the title with four choices appears. |
-| 4 | Press `N`, or click New. | Party creation appears. Escape returns to Title. |
-| 5 | Choose the four party records and press Enter. | The flow commits the new party and enters the world. |
-| 6 | Check the clock and compass before moving. | The party enters `OutE3.Odm` at 09:00 facing north toward the gate. |
+| 1 | Launch without a map or debug option. | The 3DO logo is active. The world does not accept movement. |
+| 2 | Press one key. | JVC starts if present. Otherwise the introduction starts. |
+| 3 | Skip JVC if present, then skip the introduction. | Each press advances one reel. Title appears. |
+| 4 | Choose New with the pointer or N. | The story scrolls. Escape returns to Title. |
+| 5 | Press C or click Create Party. | The editor starts with 50 points. Escape returns to the story. |
+| 6 | Spend all points and choose both electives per seat, then confirm. | Loading prepares the edited party. |
+| 7 | Repeat through step 4 and choose Quick Start with Q or a click. | The [preset party](../formats/party-record.md#where-a-new-game-begins) goes through the same loading boundary. |
+| 8 | Check the clock and compass before moving on each route. | The party enters `OutE3.Odm` at 09:00 facing north toward the gate. |
 
-Repeating steps 1–3 without pressing a key confirms natural reel completion in
-the same order. Either run is sufficient for the state ordering; the second
-separately checks decoder completion.
+Repeat steps 1–3 without pressing a key to check decoder completion.
+The media log includes the outcome, frame count and elapsed time. The
+intro uses nearest-neighbor scaling to fill the logical 640 × 480 display.
+StarHaven decodes audio track zero. Verify track selection and actual
+scaling separately on a native reference system.
 
 ### Load path
 
@@ -126,8 +156,8 @@ to the original game remains unverified.
 | Area | StarHaven behavior | Compatibility consequence |
 | --- | --- | --- |
 | Resource discovery | `--game-dir`, a persisted per-user setting, then `STARHAVEN_GAME_DIR` are validated without writing to the install. A 640x480 recovery window can select another folder. | Player-facing boot recovery is implemented; opening videos remain optional later in the flow. |
-| Opening and title | `StartupFlow` owns logo, intro, title, credits, and skip transitions. `StartupMediaController` owns one decoder at a time and reports finished, skipped, unavailable, or failed reels. `--no-movies` reaches Title without changing game state. | Opening playback completes before map construction; the order, one-reel-at-a-time skip contract, and failure cleanup are testable without SDL or proprietary data. |
-| New | Title New opens party creation. Confirming enters loading. | A failed load preserves the draft for retry. |
+| Opening and title | `StartupFlow` owns both logos, intro, title, story, credits, and skip transitions. `StartupMediaController` owns one decoder at a time and reports finished, skipped, unavailable, or failed reels. `--no-movies` reaches Title without changing game state. | Opening playback completes before map construction; the order, one-reel-at-a-time skip contract, and failure cleanup are testable without SDL or proprietary data. |
+| New | Title New opens the story. Create Party and Quick Start share a loading path. | A failed load returns to the editor with the draft intact or to the story for a preset retry. |
 | First view | `make_new_game_state` sets minute 540 and north (180° renderer yaw). The [adventure screen layout](../formats/interface-panels.md#adventure-screen-layout) uses the observed panel origins. | The render check compares Title → New with a fixed 09:00 camera. Loading keeps the saved pose and time. |
 | Load | Title Load opens the seven visible rows of the nine-slot selector and validates each slot. | An invalid slot leaves the selector usable. |
 | Loading | Loading prepares the map memories, world and party before play begins. | A failed destination leaves the active world intact. |
@@ -135,16 +165,17 @@ to the original game remains unverified.
 
 ## Testable requirements
 
-The evidence above establishes only these startup compatibility requirements:
+The current StarHaven regression checks cover these behaviors:
 
-1. Preserve `3dologo` -> `MM6Intro` -> Title order when both entries are
-   available.
+1. Preserve `3dologo` → `jvc` → `MM6Intro` → Title order. Bypass missing entries.
 2. Advance at most one active reel for one skip input.
 3. Expose New, Load, Credits, and Exit at Title.
 4. Put a new party in `OutE3.Odm` at 09:00 at the observed coordinates, facing north. Preserve saved time and orientation on Load.
 5. Treat missing media and invalid saves as recoverable startup results.
-6. Do not infer loading mode, slot UI behavior, mouse skip, or original credits
-   return behavior until direct evidence resolves them.
+
+Verifying the complete MM6 opening also requires a run with `jvc` present.
+Record the loading mode, slot behavior, skip scope and Credits return
+destination separately.
 
 The SDL-free transition contract is covered by `tests/test_startup_flow.cpp`;
 media lifecycle behavior by `tests/test_startup_media.cpp`; and installation

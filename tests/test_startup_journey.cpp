@@ -37,7 +37,8 @@ std::array<Character, 4> dealt_party() {
 TEST_CASE("the new-game journey reaches playing and returns home through a save", "[journey]") {
     StartupFlow flow;
     REQUIRE(flow.dispatch(StartupAction::ResourcesReadyWithoutMovies).to == StartupState::Title);
-    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::PartyCreation);
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::Story);
+    REQUIRE(flow.dispatch(StartupAction::CreateParty).to == StartupState::PartyCreation);
 
     // A confirmed draft leaves for the loading boundary carrying its seed,
     // and the boundary spends its named phases before playing.

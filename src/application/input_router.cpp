@@ -54,32 +54,55 @@ bool accepts_panel_key(Panel panel, SDL_Keycode key) {
     }
 }
 
-InputResult InputRouter::title_input(const SDL_Event& event) {
-    constexpr std::array kActions{
-        InputResult::TitleNew,
-        InputResult::TitleLoad,
-        InputResult::Credits,
-        InputResult::Quit,
+InputResult InputRouter::front_input(const SDL_Event& event, bool story) {
+    using enum InputResult;
+    constexpr std::array kTitleActions{TitleNew, TitleLoad, Credits, Quit};
+    constexpr std::array<SDL_Keycode, 4> kTitleKeys{SDLK_N, SDLK_L, SDLK_C, SDLK_ESCAPE};
+    constexpr std::array<SDL_Keycode, 2> kStoryKeys{SDLK_C, SDLK_Q};
+    int& focus = story ? story_focus : title_focus;
+    const int count = story ? 2 : 4;
+    const auto hit = [&](float x, float y) {
+        const int px = static_cast<int>(x);
+        const int py = static_cast<int>(y);
+        return story ? story_choice_at(px, py) : plate_at(true, px, py);
     };
-    constexpr std::array<SDL_Keycode, 4> kKeys{SDLK_N, SDLK_L, SDLK_C, SDLK_ESCAPE};
+
     int chosen = -1;
-    if (event.type == SDL_EVENT_KEY_DOWN) {
+    if (event.type == SDL_EVENT_WINDOW_MOUSE_LEAVE || event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        pressed_choice = focus = -1;
+    } else if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        focus = hit(event.motion.x, event.motion.y);
+    } else if (event.type == SDL_EVENT_KEY_DOWN) {
+        pressed_choice = -1;
         const auto key = event.key.key;
         if (key == SDLK_LEFT || key == SDLK_UP) {
-            title_focus = title_focus < 0 ? 3 : (title_focus + 3) % 4;
+            focus = focus < 0 ? count - 1 : (focus + count - 1) % count;
         } else if (key == SDLK_RIGHT || key == SDLK_DOWN) {
-            title_focus = (title_focus + 1) % 4;
+            focus = (focus + 1) % count;
         } else if (!event.key.repeat) {
-            chosen = menu_choice(key, std::max(title_focus, 0), kKeys);
+            if (story && key == SDLK_ESCAPE)
+                return BackToTitle;
+            if (story && key == SDLK_SPACE)
+                return SkipStory;
+            chosen = story ? menu_choice(key, std::max(focus, 0), kStoryKeys)
+                           : menu_choice(key, std::max(focus, 0), kTitleKeys);
         }
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                event.button.button == SDL_BUTTON_LEFT) {
-        chosen = plate_at(true, static_cast<int>(event.button.x), static_cast<int>(event.button.y));
+        pressed_choice = focus = hit(event.button.x, event.button.y);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_LEFT) {
+        focus = hit(event.button.x, event.button.y);
+        if (focus == pressed_choice)
+            chosen = focus;
+        pressed_choice = -1;
     }
     if (chosen < 0)
-        return InputResult::Consumed;
-    title_focus = chosen;
-    return kActions[static_cast<std::size_t>(chosen)];
+        return Consumed;
+    focus = chosen;
+    if (story)
+        return chosen == 0 ? CreateParty : QuickStart;
+    story_focus = -1;
+    return kTitleActions[static_cast<std::size_t>(chosen)];
 }
 
 InputResult InputRouter::menu_key(SDL_Keycode key, bool repeat, bool title) {
@@ -156,6 +179,14 @@ InputResult InputRouter::route(SDL_Event& event, Panel active, game::StartupStat
         return Forward;
     // A submitted answer already cleared the question. Until its continuation
     // runs, even a direct HUD click must not be allowed to pause the world.
+    if (state == State::Credits) {
+        const bool skip = (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) ||
+                          event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        return skip ? Forward : Consumed;
+    }
+    if (state == State::PartyCreation && event.type == SDL_EVENT_KEY_DOWN && event.key.repeat &&
+        (event.key.key == SDLK_C || event.key.key == SDLK_N || event.key.key == SDLK_F))
+        return Consumed;
     if (script_pending || state == State::LoadingWorld)
         return Consumed;
     if (event.type == SDL_EVENT_KEY_DOWN) {
@@ -182,18 +213,15 @@ InputResult InputRouter::route(SDL_Event& event, Panel active, game::StartupStat
         pointer_x = static_cast<int>(event.motion.x);
         pointer_y = static_cast<int>(event.motion.y);
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION &&
-        (state == State::Title || active == Panel::GameMenu)) {
-        const int hovered = plate_at(state == State::Title, static_cast<int>(event.motion.x),
-                                     static_cast<int>(event.motion.y));
-        if (state == State::Title)
-            title_focus = hovered;
-        else if (hovered >= 0)
+    if (state == State::Title || state == State::Story)
+        return front_input(event, state == State::Story);
+    if (event.type == SDL_EVENT_MOUSE_MOTION && active == Panel::GameMenu) {
+        const int hovered =
+            plate_at(false, static_cast<int>(event.motion.x), static_cast<int>(event.motion.y));
+        if (hovered >= 0)
             menu.focus = hovered;
         return Consumed;
     }
-    if (state == State::Title)
-        return title_input(event);
     if (event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y != 0) {
         const bool up = event.wheel.y > 0;
         SDL_Keycode key = SDLK_UNKNOWN;

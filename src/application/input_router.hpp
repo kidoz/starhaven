@@ -19,6 +19,9 @@ enum class InputResult : std::uint8_t {
     Larger,
     TitleNew,
     TitleLoad,
+    CreateParty,
+    QuickStart,
+    SkipStory,
     Credits,
     Quit,
     OpenSlots,
@@ -34,6 +37,8 @@ struct InputRouter {
     presentation::GameMenu menu;
     presentation::SlotMenu slots;
     int title_focus = -1;
+    int story_focus = -1;
+    int pressed_choice = -1;
     bool inspecting = false;
     int pointer_x = -1;
     int pointer_y = -1;
@@ -44,7 +49,7 @@ struct InputRouter {
                                     const presentation::Controls& controls);
 
 private:
-    [[nodiscard]] InputResult title_input(const SDL_Event& event);
+    [[nodiscard]] InputResult front_input(const SDL_Event& event, bool story);
     [[nodiscard]] InputResult menu_key(SDL_Keycode key, bool repeat, bool title);
 };
 

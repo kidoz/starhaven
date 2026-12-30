@@ -168,6 +168,38 @@ int list_maps(const std::filesystem::path& data_dir) {
     return 0;
 }
 
+struct GameDisplay {
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+
+    bool initialized = false;
+    GameDisplay() = default;
+    GameDisplay(const GameDisplay&) = delete;
+    GameDisplay& operator=(const GameDisplay&) = delete;
+    ~GameDisplay() {
+        if (renderer != nullptr)
+            SDL_DestroyRenderer(renderer);
+        if (window != nullptr)
+            SDL_DestroyWindow(window);
+        if (initialized)
+            SDL_Quit();
+    }
+    bool open(int scale) {
+        initialized = SDL_Init(SDL_INIT_VIDEO);
+        if (!initialized)
+            return false;
+        window =
+            SDL_CreateWindow("StarHaven", kWidth * scale, kHeight * scale, SDL_WINDOW_RESIZABLE);
+        if (window == nullptr)
+            return false;
+        SDL_SetWindowMinimumSize(window, kWidth, kHeight);
+        renderer = SDL_CreateRenderer(window, nullptr);
+        return renderer != nullptr &&
+               SDL_SetRenderLogicalPresentation(renderer, kWidth, kHeight,
+                                                SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+    }
+};
+
 }  // namespace
 
 int run(int argc, char** argv) {
@@ -391,19 +423,18 @@ int run(int argc, char** argv) {
     assets::AssetCache cache;
     cache.open(data_dir);
 
-    // Opening media runs before the world exists. The player can skip either
-    // reel independently; --no-movies reaches the same title state without
-    // changing party, save, or map data.
-    if (interactive_startup && !start_title && !force_create && movies_wanted) {
-        const game::OpeningMediaResult opening = game::play_opening_media(cache, window_scale);
-        if (opening == game::OpeningMediaResult::Quit) {
-            return 0;
-        }
-        if (opening == game::OpeningMediaResult::PlatformError) {
-            std::cerr << "error: could not open the startup media window: " << SDL_GetError()
-                      << "\n";
-            return 1;
-        }
+    // Keep the same presentation surface from the first logo through gameplay.
+    // The benchmark still runs without a window or an SDL video driver.
+    GameDisplay display;
+    if (bench_frames == 0 && !display.open(window_scale)) {
+        std::cerr << "Could not open game window: " << SDL_GetError() << '\n';
+        return 1;
+    }
+    SDL_Window* window = display.window;
+    SDL_Renderer* sdl_renderer = display.renderer;
+    if (interactive_startup && !start_title && !force_create && movies_wanted &&
+        !game::play_opening_media(cache, sdl_renderer)) {
+        return 0;
     }
 
     const auto load_started = std::chrono::steady_clock::now();
@@ -588,40 +619,14 @@ int run(int argc, char** argv) {
         return 0;
     }
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        std::cerr << "error: SDL_Init: " << SDL_GetError() << "\n";
-        return 1;
-    }
     const std::string title = "StarHaven - " + session.title() + " (" + session.file_name + ")";
-    // The 640x480 framebuffer, presented at an integer multiple: the window
-    // grows, the pixels stay square, and every screen keeps its measures.
-    SDL_Window* window = SDL_CreateWindow(title.c_str(), kWidth * window_scale,
-                                          kHeight * window_scale, SDL_WINDOW_RESIZABLE);
-    if (window == nullptr) {
-        std::cerr << "Could not open game window: " << SDL_GetError() << '\n';
-        SDL_Quit();
-        return 1;
-    }
-    SDL_SetWindowMinimumSize(window, kWidth, kHeight);
-    SDL_Renderer* sdl_renderer = SDL_CreateRenderer(window, nullptr);
-    if (sdl_renderer == nullptr ||
-        !SDL_SetRenderLogicalPresentation(sdl_renderer, kWidth, kHeight,
-                                          SDL_LOGICAL_PRESENTATION_INTEGER_SCALE)) {
-        std::cerr << "Could not configure presentation: " << SDL_GetError() << '\n';
-        SDL_DestroyRenderer(sdl_renderer);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
+    SDL_SetWindowTitle(window, title.c_str());
     SDL_Texture* screen = SDL_CreateTexture(sdl_renderer, SDL_PIXELFORMAT_ABGR8888,
                                             SDL_TEXTUREACCESS_STREAMING, kWidth, kHeight);
 
     if (screen == nullptr || !SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST)) {
         std::cerr << "Could not configure screen texture: " << SDL_GetError() << '\n';
         SDL_DestroyTexture(screen);
-        SDL_DestroyRenderer(sdl_renderer);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
         return 1;
     }
     const bool mouse_look = screenshot.empty();
@@ -744,6 +749,8 @@ int run(int argc, char** argv) {
     // boundary.
     data::InterfaceStrings interface_words;
     (void)data::load_interface_strings(data_dir, interface_words);
+    OpeningStory story;
+    story.load(data_dir, font);
     auto creation_draft = game::starting_draft(interface_words);
     std::string creation_message;
     auto& packs = live.packs;
@@ -1099,15 +1106,18 @@ int run(int argc, char** argv) {
     render::Texture movie_frame;
     std::string media_warning;
     std::uint64_t media_warning_until = 0;
-    std::uint64_t media_next_frame_at = 0;
+    game::ReelClock credit_clock;
 
     // A single sample drives everything drawn during one frame. Captures
     // use their fixed simulation clock, independent of CPU and disk speed.
     std::uint64_t frame_ms = screenshot.empty() ? SDL_GetTicks() : 0;
     const auto finish_startup_media = [&](const game::StartupMediaReport& report) {
+        std::cout << "credits: " << game::startup_media_outcome_name(report.outcome) << " ("
+                  << credit_clock.frames() << " frames in " << credit_clock.elapsed(frame_ms)
+                  << " ms)\n";
         ambient.stop_room();
         movie_frame = {};
-        media_next_frame_at = 0;
+        credit_clock = {};
         (void)startup.dispatch(game::startup_action_for_media_outcome(report.outcome));
         if (report.outcome == game::StartupMediaOutcome::Unavailable) {
             media_warning = report.reel + " is unavailable; continuing.";
@@ -2069,6 +2079,107 @@ int run(int argc, char** argv) {
         pick_up_message = ok ? "Returned to pack" : "No space in pack";
         pick_up_shown = frame_ms;
     };
+    const auto present_frame = [&] {
+        scene.framebuffer().quantize_rgb565();
+        SDL_UpdateTexture(screen, nullptr, scene.framebuffer().color().data(), kWidth * 4);
+        SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(sdl_renderer);
+        SDL_RenderTexture(sdl_renderer, screen, nullptr, nullptr);
+        SDL_RenderPresent(sdl_renderer);
+
+        if (!screenshot.empty() && frame >= game::kSettleFrames) {
+            if (!render::write_ppm(screenshot, scene.framebuffer())) {
+                std::cerr << "error: could not write " << screenshot << "\n";
+            } else {
+                std::cout << "wrote " << screenshot << "\n";
+            }
+            running = false;
+        }
+    };
+    const auto draw_front_end = [&] {
+        // Transparent panel edges should never expose a preloaded map.
+        controls.reset(panel());
+        scene.framebuffer().clear({0, 0, 0, 255});
+        if (startup.state() == game::StartupState::PartyCreation) {
+            draw_creation(controls, scene, font, cache, creation_draft, create_slot, create_stat,
+                          stat_descriptions, creation_message, editing_name);
+            if (!creation_help.empty()) {
+                const auto lines = game::wrap_text(font, creation_help, 484, 12);
+                const int height = 20 + static_cast<int>(lines.size()) * (font.height() + 2);
+                int y = (480 - height) / 2;
+                fill_rect(scene.framebuffer(), 66, y, 508, height, {22, 29, 25, 255});
+                draw_border(scene.framebuffer(), 66, y, 508, height, {222, 193, 113, 255});
+                y += 9;
+                for (const auto& line : lines) {
+                    game::draw_text(scene.framebuffer(), font, 78, y, line, {245, 232, 193, 255},
+                                    {0, 0, 0, 255});
+                    y += font.height() + 2;
+                }
+            }
+        }
+
+        if (startup.media_active()) {
+            // Credits own the whole frame. The opening reels have already run
+            // before map construction through the same controller.
+            const std::string reel{startup.movie_name()};
+            if (!movie.active()) {
+                std::vector<std::byte> bytes;
+                (void)cache.interior_bytes(reel, bytes);
+                if (const auto report = movie.begin(reel, bytes)) {
+                    finish_startup_media(*report);
+                }
+            }
+            if (movie.active() && credit_clock.due(frame_ms)) {
+                game::StartupMediaFrame media_frame;
+                if (const auto report = movie.advance(media_frame)) {
+                    finish_startup_media(*report);
+                } else if (!media_frame.rgba.empty()) {
+                    std::vector<std::uint8_t> pixels(media_frame.rgba.begin(),
+                                                     media_frame.rgba.end());
+                    if (!render::Texture::create(static_cast<std::uint16_t>(media_frame.width),
+                                                 static_cast<std::uint16_t>(media_frame.height),
+                                                 std::move(pixels), movie_frame)) {
+                        game::StartupMediaReport report{
+                            game::StartupMediaOutcome::DecodeFailed,
+                            std::string(movie.reel()),
+                        };
+                        movie.release();
+                        finish_startup_media(report);
+                    } else {
+                        if (mouse_look && !media_frame.audio.empty()) {
+                            ambient.play_room_chunk(media_frame.audio.data(),
+                                                    media_frame.audio.size(),
+                                                    static_cast<int>(media_frame.audio_rate),
+                                                    media_frame.audio_channels == 2);
+                        }
+                        credit_clock.presented(frame_ms, media_frame.fps);
+                    }
+                }
+            }
+            if (!movie_frame.empty()) {
+                // Centred on black, at its own size.
+                blit(scene.framebuffer(), movie_frame, (kWidth - movie_frame.width()) / 2,
+                     (kHeight - movie_frame.height()) / 2);
+            }
+        }
+        // A reel may have just finished. Return to Title in the same frame.
+        if (startup.state() == game::StartupState::SaveSelection) {
+            draw_save_selection(controls, scene.framebuffer(), cache, font, save_slots, slots_view,
+                                true, false);
+        } else if (startup.state() == game::StartupState::Story) {
+            story.draw(scene.framebuffer(), cache, frame_ms, input.story_focus, creation_message);
+        } else if (startup.state() == game::StartupState::Title) {
+            const int pulse = static_cast<int>((frame_ms / 90) % 12);
+            draw_title(scene.framebuffer(), cache, input.title_focus, 6 - std::abs(6 - pulse));
+        } else if (startup.state() == game::StartupState::LoadingWorld) {
+            draw_loading(scene, font, cache, load_plan);
+        }
+        if (frame_ms < media_warning_until && font.glyph_count() > 0) {
+            game::draw_text(scene.framebuffer(), font, 24, 390, media_warning,
+                            render::Color{245, 205, 135, 255}, render::Color{0, 0, 0, 255});
+        }
+    };
+
     while (running) {
         ++frame;
         frame_ms = screenshot.empty()
@@ -2125,10 +2236,14 @@ int run(int argc, char** argv) {
                     smoke_press(smoke_mode == 1 ? SDLK_N : SDLK_L);
                 }
                 break;
+            case game::StartupState::Story:
+                smoke_press(SDLK_C);
+                break;
             case game::StartupState::PartyCreation:
                 // Keep the default distribution, but exercise real text input,
                 // correction and a transfer of one point before confirmation.
                 if (smoke_creation_step == 0) {
+                    smoke_press(SDLK_P);
                     smoke_press(SDLK_MINUS);
                     smoke_press(SDLK_DOWN);
                     smoke_press(SDLK_PLUS);
@@ -2511,6 +2626,8 @@ int run(int argc, char** argv) {
                                           static_cast<float>(y) + 0.5f, &click.button.x,
                                           &click.button.y);
             SDL_PushEvent(&click);
+            click.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            SDL_PushEvent(&click);
         }
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -2609,15 +2726,34 @@ int run(int argc, char** argv) {
                 }
                 continue;
             case InputResult::TitleNew:
+                ambient.play_once("ClickStart");
+                story.started = frame_ms;
+                story.skipped = false;
+                creation_message.clear();
+                (void)startup.dispatch(game::StartupAction::ChooseNewGame);
+                continue;
+            case InputResult::SkipStory:
+                story.skipped = true;
+                continue;
+            case InputResult::QuickStart:
+                if (!game::start_campaign(game::starting_draft(interface_words), seed_start,
+                                          item_stats, cache, pending_load)) {
+                    creation_message = "Check the installed party and item data.";
+                    continue;
+                }
+                (void)startup.dispatch(game::StartupAction::QuickStart);
+                load_plan.begin(game::LoadRequestKind::NewGame, 0);
+                continue;
+            case InputResult::CreateParty:
             case InputResult::NewParty:
-                if (result == InputResult::TitleNew)
-                    ambient.play_once("ClickStart");
-                creation_draft = game::starting_draft(interface_words);
+                creation_draft = game::starting_draft(interface_words, false);
                 create_stat = 0;
                 creation_help.clear();
                 create_slot = 0;
                 creation_message.clear();
-                (void)startup.dispatch(game::StartupAction::ChooseNewGame);
+                (void)startup.dispatch(result == InputResult::CreateParty
+                                           ? game::StartupAction::CreateParty
+                                           : game::StartupAction::ChooseNewGame);
                 continue;
             case InputResult::TitleLoad:
                 ambient.play_once("ClickStart");
@@ -3021,9 +3157,8 @@ int run(int argc, char** argv) {
                     }
                     pick_up_shown = frame_ms;
                 }
-            } else if (startup.media_active() && (event.type == SDL_EVENT_KEY_DOWN ||
-                                                  event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
-                // Keyboard and mouse use the same one-reel skip operation.
+            } else if (startup.media_active()) {
+                // The input router forwards only fresh skip gestures here.
                 if (const auto report = movie.skip()) {
                     finish_startup_media(*report);
                 }
@@ -5653,6 +5788,16 @@ int run(int argc, char** argv) {
                 pick_up_shown = frame_ms;
             }
         }
+        if (!startup.world_active()) {
+            if (running) {
+                draw_front_end();
+                present_frame();
+                if (screenshot.empty() && smoke_mode == 0)
+                    SDL_Delay(8);
+            }
+            continue;
+        }
+
         // The sea shimmers: the water tiles' own blue rings rotated a
         // step every few ticks and re-baked. The cadence is the engine's.
         if (session.outdoor() && !session.water_tiles.empty()) {
@@ -5890,7 +6035,7 @@ int run(int argc, char** argv) {
             draw_game_menu(controls, scene.framebuffer(), cache, font, menu, slots_view.selected);
         } else if (panel() == Panel::Slots) {
             draw_save_selection(controls, scene.framebuffer(), cache, font, save_slots, slots_view,
-                                !startup.world_active(), menu.page == MenuPage::Save);
+                                false, menu.page == MenuPage::Save);
         }
         if (rest_screen && font.glyph_count() > 0) {
             // The camp: restmain's own panel, its three button slots worn
@@ -6215,79 +6360,6 @@ int run(int argc, char** argv) {
         if (panel() == Panel::Directory)
             draw_directory(controls, scene, font, session, clock, trade_talk, shops_here,
                            directory_page);
-        if (startup.state() == game::StartupState::PartyCreation) {
-            draw_creation(controls, scene, font, cache, creation_draft, create_slot, create_stat,
-                          stat_descriptions, creation_message, editing_name);
-            if (!creation_help.empty()) {
-                const auto lines = game::wrap_text(font, creation_help, 484, 12);
-                const int height = 20 + static_cast<int>(lines.size()) * (font.height() + 2);
-                int y = (480 - height) / 2;
-                fill_rect(scene.framebuffer(), 66, y, 508, height, {22, 29, 25, 255});
-                draw_border(scene.framebuffer(), 66, y, 508, height, {222, 193, 113, 255});
-                y += 9;
-                for (const auto& line : lines) {
-                    game::draw_text(scene.framebuffer(), font, 78, y, line, {245, 232, 193, 255},
-                                    {0, 0, 0, 255});
-                    y += font.height() + 2;
-                }
-            }
-        }
-
-        if (startup.media_active()) {
-            // Credits own the whole frame. The opening reels have already run
-            // before map construction through the same controller.
-            auto pixels = scene.framebuffer().color();
-            std::fill(pixels.begin(), pixels.end(), 0);
-            const std::string reel{startup.movie_name()};
-            if (!movie.active()) {
-                std::vector<std::byte> bytes;
-                (void)cache.interior_bytes(reel, bytes);
-                if (const auto report = movie.begin(reel, bytes)) {
-                    finish_startup_media(*report);
-                }
-            }
-            if (movie.active() && frame_ms >= media_next_frame_at) {
-                game::StartupMediaFrame media_frame;
-                if (const auto report = movie.advance(media_frame)) {
-                    finish_startup_media(*report);
-                } else if (!media_frame.rgba.empty()) {
-                    std::vector<std::uint8_t> pixels(media_frame.rgba.begin(),
-                                                     media_frame.rgba.end());
-                    if (!render::Texture::create(static_cast<std::uint16_t>(media_frame.width),
-                                                 static_cast<std::uint16_t>(media_frame.height),
-                                                 std::move(pixels), movie_frame)) {
-                        game::StartupMediaReport report{game::StartupMediaOutcome::DecodeFailed,
-                                                        std::string(movie.reel())};
-                        movie.release();
-                        finish_startup_media(report);
-                    } else {
-                        if (mouse_look && !media_frame.audio.empty()) {
-                            ambient.play_room_chunk(media_frame.audio.data(),
-                                                    media_frame.audio.size(),
-                                                    static_cast<int>(media_frame.audio_rate),
-                                                    media_frame.audio_channels == 2);
-                        }
-                        const double fps = media_frame.fps > 1.0 ? media_frame.fps : 15.0;
-                        media_next_frame_at = frame_ms + static_cast<std::uint64_t>(1000.0 / fps);
-                    }
-                }
-            }
-            if (!movie_frame.empty()) {
-                // Centred on black, at its own size.
-                blit(scene.framebuffer(), movie_frame,
-                     (kWidth - static_cast<int>(movie_frame.width())) / 2,
-                     (kHeight - static_cast<int>(movie_frame.height())) / 2);
-            }
-        } else if (startup.state() == game::StartupState::Title) {
-            const int pulse = static_cast<int>((frame_ms / 90) % 12);
-            draw_title(scene.framebuffer(), cache, input.title_focus, 6 - std::abs(6 - pulse));
-        } else if (startup.state() == game::StartupState::LoadingWorld) {
-            draw_loading(scene, font, cache, load_plan);
-        }
-        if (frame_ms < media_warning_until && font.glyph_count() > 0) {
-            game::draw_text(scene.framebuffer(), font, 24, 390, media_warning,
-                            render::Color{245, 205, 135, 255}, render::Color{0, 0, 0, 255});
-        }
         if (showing_world)
             draw_status(scene.framebuffer(), font, live, pointer_x, pointer_y,
                         !pick_up_message.empty() && frame_ms - pick_up_shown < 3000
@@ -6338,21 +6410,7 @@ int run(int argc, char** argv) {
             draw_campaign_panel(scene.framebuffer(), font, overland, show_victory, clock.day() + 1);
         game::draw_script_message(scene.framebuffer(), font, script_message);
 
-        scene.framebuffer().quantize_rgb565();
-        SDL_UpdateTexture(screen, nullptr, scene.framebuffer().color().data(), kWidth * 4);
-        SDL_SetRenderDrawColor(sdl_renderer, 0, 0, 0, 255);
-        SDL_RenderClear(sdl_renderer);
-        SDL_RenderTexture(sdl_renderer, screen, nullptr, nullptr);
-        SDL_RenderPresent(sdl_renderer);
-
-        if (!screenshot.empty() && frame >= game::kSettleFrames) {
-            if (!render::write_ppm(screenshot, scene.framebuffer())) {
-                std::cerr << "error: could not write " << screenshot << "\n";
-            } else {
-                std::cout << "wrote " << screenshot << "\n";
-            }
-            running = false;
-        }
+        present_frame();
     }
 
     movie.release();
@@ -6362,9 +6420,6 @@ int run(int argc, char** argv) {
     music.stop();
     ambient.stop();
     SDL_DestroyTexture(screen);
-    SDL_DestroyRenderer(sdl_renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
     if (smoke_mode != 0 && smoke_failures > 0) {
         return 1;
     }

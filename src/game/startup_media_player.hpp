@@ -1,7 +1,7 @@
 #ifndef STARHAVEN_GAME_STARTUP_MEDIA_PLAYER_HPP
 #define STARHAVEN_GAME_STARTUP_MEDIA_PLAYER_HPP
 
-#include <cstdint>
+struct SDL_Renderer;
 
 namespace starhaven::assets {
 class AssetCache;
@@ -9,15 +9,9 @@ class AssetCache;
 
 namespace starhaven::game {
 
-enum class OpeningMediaResult : std::uint8_t {
-    ReachedTitle,
-    Quit,
-    PlatformError,
-};
-
-// SDL adapter for the two opening reels. It runs before any map, battle,
-// clock, ambient source, or map-music object is constructed.
-[[nodiscard]] OpeningMediaResult play_opening_media(assets::AssetCache& cache, int window_scale);
+// Use the application's logical 640x480 renderer before world construction.
+// False means the player closed the window during the opening.
+[[nodiscard]] bool play_opening_media(assets::AssetCache& cache, SDL_Renderer* renderer);
 
 }  // namespace starhaven::game
 

@@ -48,11 +48,11 @@ export STARHAVEN_GAME_DIR=/path/to/your/MM6/install   # contains MM6.exe and Dat
 
 ## Opening movies
 
-A normal launch plays the 3DO logo and then the intro, each once. Any key or
-mouse click skips the reel on screen; one press per reel, and the next screen
-is the same whether a reel played, was skipped, or was missing. A reel that is
-unavailable or cannot be decoded shows a short warning ("is unavailable;
-continuing.") and the journey continues.
+A normal launch plays the 3DO logo, the JVC reel when installed, and
+the introduction. Press a key or click once to skip the current reel.
+Holding a key does not skip the next one. Missing JVC media is silently
+bypassed. Other missing or damaged videos show a brief warning and startup
+continues in the same window.
 
 `--no-movies` goes straight from launch to the title screen. It is a
 development and accessibility option and changes nothing about saves or game
@@ -71,9 +71,17 @@ bottom: **New**, **Load**, **Credits** and **Exit**.
 
 ## Party creation
 
-**New** opens four seats with a ready-to-play party. Press `Enter` or
-click the check mark to begin. Choose **Reset** (`R`) to build your own
-party or **Preset** (`P`) to restore the starting choices.
+**New** opens the scrolling story. Press Space to finish the scroll.
+The two buttons work immediately. Click one, use the arrows and Enter,
+or use its shortcut.
+
+- **Quick Start** (`Q`) takes the preset party straight to New Sorpigal.
+- **Create Party** (`C`) opens four editable seats with 50 points to spend.
+  Choose **Reset** (`R`) to start allocation over or **Preset** (`P`) to
+  edit the Quick Start party. Press Enter or click the check mark to begin.
+- Escape returns from the editor to the story, then to the title.
+
+In the editor you can change each member using these controls.
 
 - Click a seat or press `1`–`4`. Use the portrait arrows or `F` for the
   face. Click the name or press `N` to type up to 12 printable ASCII
@@ -230,11 +238,11 @@ to `starhaven.save`. Open **Load** and check the map and day.
 
 ## Recovery messages
 
-Every failure before play is recoverable; nothing silently starts a new party
-or exposes a half-built world.
+A failed slot or party confirmation leaves the current screen available for another choice.
 
 | Message | Meaning | Way out |
 | --- | --- | --- |
+| `Check the installed party and item data.` | Quick Start could not build the starting party. | Check the game data folder or choose Create Party. |
 | `Empty slot` | The slot holds no save. | Choose another slot or go Back. |
 | `Not a StarHaven save` | The file is not this engine's save format. | Choose another slot or go Back. |
 | `Unsupported save version N` | The save was written by another engine version. | Choose another slot or go Back. |

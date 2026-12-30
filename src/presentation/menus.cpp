@@ -38,6 +38,75 @@ void stone(render::Framebuffer& fb, assets::AssetCache& cache) {
 }
 }  // namespace
 
+void OpeningStory::load(const std::filesystem::path& data_dir, const image::Font& fallback) {
+    font = load_font(data_dir, "quick.fnt");
+    if (font.glyph_count() == 0)
+        font = fallback;
+    lines.clear();
+    data::TextTable table;
+    if (data::load_text_table(data_dir, "intro.str", table) != data::GameDataError::None)
+        return;
+    // The inflated entry contains NUL-delimited paragraphs and spacer rows.
+    std::string_view text = table.cell(0, 0);
+    while (!text.empty() && lines.size() < 256) {
+        const auto end = text.find('\0');
+        const auto paragraph = data::trim(text.substr(0, end));
+        if (paragraph.empty()) {
+            lines.emplace_back();
+        } else {
+            const auto wrapped = game::wrap_text(font, data::cp1252_to_utf8(paragraph), 476, 64);
+            lines.insert(lines.end(), wrapped.begin(), wrapped.end());
+        }
+        if (end == std::string_view::npos)
+            break;
+        text.remove_prefix(end + 1);
+    }
+}
+
+void OpeningStory::draw(render::Framebuffer& fb, assets::AssetCache& cache, std::uint64_t now,
+                        int focus, std::string_view message) const {
+    const auto& background = cache.icon("Segue_bg.pcx");
+    if (background.empty())
+        stone(fb, cache);
+    else
+        blit(fb, background, 0, 0);
+    const int step = font.height() + 2;
+    const int distance = static_cast<int>(lines.size()) * step + 320;
+    const int scroll =
+        skipped || lines.empty()
+            ? distance
+            : static_cast<int>(std::min<std::uint64_t>((now - started) / 32, distance));
+    const auto& scene = cache.icon("Seg_scrl.pcx");
+    if (!scene.empty() && scene.height() >= 320) {
+        const int source_y = (scene.height() - 320) * scroll / distance;
+        panel_piece(fb, scene, {0, source_y, 512, 320}, 64, 104);
+    }
+    int y = 424 - scroll;
+    for (const auto& line : lines) {
+        if (y >= 424)
+            break;
+        if (y >= 104 && y + font.height() <= 424)
+            game::draw_text(fb, font, 320 - font.text_width(line) / 2, y, line, kIvory, kInk);
+        y += step;
+    }
+    for (int i = 0; i < 2; ++i) {
+        const auto area = story_button(i);
+        const auto& art = cache.icon(i == 0 ? "CREAT_DN" : "QUICK_DN");
+        if (focus == i && !art.empty()) {
+            blit(fb, art, area.x, area.y);
+        } else if (background.empty()) {
+            fill_rect(fb, area.x, area.y, area.width, area.height, kInk);
+            centered(fb, font, area, i == 0 ? "Create Party" : "Quick Start");
+        }
+        if (focus == i)
+            draw_border(fb, area.x, area.y, area.width, area.height, kGold);
+    }
+    if (!message.empty()) {
+        fill_rect(fb, 64, 392, 512, 32, kInk);
+        centered(fb, font, {64, 392, 512, 32}, message, kGold);
+    }
+}
+
 void draw_title(render::Framebuffer& fb, assets::AssetCache& cache, int focus, int phase) {
     blit(fb, cache.icon("Title.pcx"), 0, 0);
     if (focus < 0 || focus >= 4)

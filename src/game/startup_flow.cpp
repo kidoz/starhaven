@@ -5,14 +5,16 @@ namespace starhaven::game {
 StartupFlow::StartupFlow(StartupState initial) noexcept : state_(initial) {}
 
 bool StartupFlow::media_active() const noexcept {
-    return state_ == StartupState::OpeningLogo || state_ == StartupState::OpeningIntro ||
-           state_ == StartupState::Credits;
+    return state_ == StartupState::OpeningLogo || state_ == StartupState::OpeningJvc ||
+           state_ == StartupState::OpeningIntro || state_ == StartupState::Credits;
 }
 
 std::string_view StartupFlow::movie_name() const noexcept {
     switch (state_) {
     case StartupState::OpeningLogo:
         return "3dologo";
+    case StartupState::OpeningJvc:
+        return "jvc";
     case StartupState::OpeningIntro:
         return "MM6Intro";
     case StartupState::Credits:
@@ -51,31 +53,42 @@ StartupTransition StartupFlow::dispatch(StartupAction action) noexcept {
         }
         break;
     case StartupState::OpeningLogo:
-        if (action == StartupAction::MediaFinished || action == StartupAction::MediaSkipped ||
-            action == StartupAction::MediaUnavailable ||
-            action == StartupAction::MediaDecodeFailed) {
-            state_ = StartupState::OpeningIntro;
-        }
-        break;
+    case StartupState::OpeningJvc:
     case StartupState::OpeningIntro:
         if (action == StartupAction::MediaFinished || action == StartupAction::MediaSkipped ||
             action == StartupAction::MediaUnavailable ||
             action == StartupAction::MediaDecodeFailed) {
-            state_ = StartupState::Title;
+            if (state_ == StartupState::OpeningLogo)
+                state_ = StartupState::OpeningJvc;
+            else if (state_ == StartupState::OpeningJvc)
+                state_ = StartupState::OpeningIntro;
+            else
+                state_ = StartupState::Title;
         }
         break;
     case StartupState::Title:
         if (action == StartupAction::ChooseNewGame) {
-            creation_return_ = state_;
-            state_ = StartupState::PartyCreation;
+            state_ = StartupState::Story;
         } else if (action == StartupAction::ChooseLoad) {
             state_ = StartupState::SaveSelection;
         } else if (action == StartupAction::ChooseCredits) {
-            credits_seen_ = !credits_seen_;
+            credits_seen_ = true;
             state_ = StartupState::Credits;
         } else if (action == StartupAction::ChooseExit || action == StartupAction::Back) {
             state_ = StartupState::Quit;
             effect = StartupEffect::QuitApplication;
+        }
+        break;
+    case StartupState::Story:
+        if (action == StartupAction::CreateParty) {
+            creation_return_ = state_;
+            state_ = StartupState::PartyCreation;
+        } else if (action == StartupAction::QuickStart) {
+            loading_return_ = state_;
+            state_ = StartupState::LoadingWorld;
+            effect = StartupEffect::LoadNewGame;
+        } else if (action == StartupAction::Back) {
+            state_ = StartupState::Title;
         }
         break;
     case StartupState::PartyCreation:

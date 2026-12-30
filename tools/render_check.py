@@ -27,17 +27,24 @@ SCENES = {
               "--time", "8"],
     "castle": ["CD1.Blv"],
     "hive": ["Hive.Blv"],
-    "creation": ["OutE3.Odm", "--create"],
+    "preset": ["OutE3.Odm", "--create"],
     "sheet": ["OutE3.Odm", "--sheet", "1"],
     "pack": ["OutE3.Odm", "--pack", "1"],
     "shop": ["OutE3.Odm", "--shop", "1"],
     "throne": ["OutD3.Odm", "--walk", "43"],
-    "speaker": ["OutD3.Odm", "--walk", "43", *clicks((500, 64), (404, 461))],
+    "speaker": ["OutD3.Odm", "--walk", "43", *clicks((548, 69), (609, 52))],
+    "tower": ["OutE3.Odm", "--pos", "-17727,1768,-14520", "--look", "5,0", "--time", "10"],
+    "inn": ["OutE3.Odm", "--shop", "10"],
+    "andover": ["OutE3.Odm", "--shop", "10", *clicks((519, 241))],
+    "maria": ["OutE3.Odm", "--shop", "10", *clicks((589, 241))],
+    "letter": ["OutE3.Odm", "--shop", "10", *clicks((519, 241), (555, 152))],
     "town": ["OutD3.Odm", "--look", "-120,0", "--time", "12"],
     "book": ["OutE3.Odm", "--book"],
     "camp": ["OutE3.Odm", "--rest", "--time", "12"],
     "notes": ["OutE3.Odm", *clicks((536, 275))],
     "title": ["--title"],
+    "story": ["--title", *clicks((540, 30))],
+    "creation": ["--title", *clicks((540, 30), (165, 450))],
     "new_game": ["--title", *clicks((540, 30), (540, 450))],
     "reset": ["--create", *clicks((55, 11), (540, 450))],
     "title_load": ["--title", *clicks((540, 92))],
@@ -46,10 +53,10 @@ SCENES = {
     "save_menu": ["OutE3.Odm", *clicks((609, 429), (115, 280))],
     "load_menu": ["OutE3.Odm", *clicks((609, 429), (321, 230))],
     "zoom": [*START, "--time", "12", *clicks((603, 50))],
-    # Buy the first weapon, equip it, leave the shop and inspect the equipment tab.
+    # Select the second weapon, buy, open the pack, equip, return and inspect.
     "gear": ["OutE3.Odm", "--shop", "1",
-             *clicks((511, 95), (476, 467), (157, 466), (84, 85), (54, 445),
-                     (556, 445), (590, 465), (48, 390), (305, 89))],
+             *clicks((511, 95), (599, 427), (521, 430), (88, 32), (514, 401),
+                     (417, 329), (526, 405), (48, 390), (230, 329))],
 }
 MAPS = ("OutE3.Odm", "OutC2.Odm", "CD1.Blv", "Hive.Blv")
 TIMING = re.compile(r"(geometry|billboards|frame)\s*:\s*median ([.\d]+) ms, p95 ([.\d]+) ms")
@@ -94,7 +101,7 @@ def count_color(rgb, color):
 
 def check_custom_party(binary, path, gate):
     # Spend one point before changing class. The class reset must refund it.
-    route = [(540, 30), (55, 10), (592, 410), (62, 407)]
+    route = [(540, 30), (165, 450), (55, 10), (592, 410), (62, 407)]
     for x in (24, 183, 341, 500):
         # Ten Might and two elective skills per seat.
         route += [(x, 178)] + [(592, 410)] * 10 + [(222, 410), (312, 410)]
@@ -134,11 +141,18 @@ def screenshots(binary):
             raise SystemExit("New game differs from the 09:00 north-facing gate view")
         check_custom_party(binary, path, gate)
         routes = {
-            "pack": ["--scale", "3", "--sheet", "1", *clicks((336, 61))],
+            "pack": ["--scale", "3", "--sheet", "1", *clicks((230, 329))],
+            "sheet": ["--scale", "2", "--pack", "1", *clicks((41, 330))],
+            "maria": ["--scale", "3", "--shop", "10", *clicks((516, 241), (610, 55))],
+            "inn": ["--scale", "1", "--shop", "10", *clicks((516, 241), (514, 402))],
             "book": ["--scale", "1", *clicks((504, 429))],
             "game_menu": ["--scale", "3", *clicks((609, 429))],
             "options": ["--scale", "3", *clicks((609, 429), (350, 181))],
             "title_load": ["--title", "--scale", "3", *clicks((483, 72))],
+            "title": ["--title", "--scale", "1", *clicks((617, 9))],
+            "story": ["--title", "--scale", "3", *clicks((482, 9))],
+            "creation": ["--title", "--scale", "1", *clicks((616, 53), (74, 434))],
+            "new_game": ["--title", "--scale", "3", *clicks((540, 30), (566, 474))],
         }
         for name, args in routes.items():
             if capture(binary, ["OutE3.Odm", *args], path) != images[name]:
@@ -168,6 +182,24 @@ def screenshots(binary):
             raise SystemExit(f"Visible map mask in {name}")
     if not any(crop(images["camp"], 16, 26, 460, 134)):
         raise SystemExit("Missing camp landscape")
+    # Each gold socket surrounds two six-pixel columns. Quick Start fills both.
+    for offset in (0, 113, 226, 338):
+        for x, channel in ((96 + offset, 1), (105 + offset, 2)):
+            for y in range(382, 462):
+                rgb = crop(images["new_game"], x, y, x + 1, y + 1)
+                filled = rgb[channel] > 170 and rgb[channel] == max(rgb)
+                if filled != (383 <= y < 461):
+                    raise SystemExit(f"Misplaced party gauge at {x},{y}")
+    for name in ("sheet", "pack", "inn", "andover", "maria"):
+        if crop(images[name], 88, 377, 111, 466) != crop(images["day"], 88, 377, 111, 466):
+            raise SystemExit(f"Missing party strip on {name}")
+    if crop(images["letter"], 556, 355, 607, 370) == crop(images["inn"], 556, 355, 607, 370):
+        raise SystemExit("The Letter did not change the displayed gold")
+    # The north-facing wall at Goblinwatch is dark stone. A brown patch in
+    # the mortar here is the ground showing through index-zero texels.
+    stone = crop(images["tower"], 210, 192, 335, 299)
+    if sum(r > b + 22 for r, b in zip(stone[::3], stone[2::3])) > 50:
+        raise SystemExit("Terrain visible through the tower")
     if crop(images["gear"], 470, 8, 630, 343) == crop(images["pack"], 470, 8, 630, 343):
         raise SystemExit("Equipping a weapon did not change the portrait")
     if len(set(hashes.values())) != len(images):

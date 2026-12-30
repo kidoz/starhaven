@@ -35,6 +35,32 @@ struct StartupMediaFrame {
     double fps = 0.0;
 };
 
+// Both players schedule against the first picture, preserving fractional
+// milliseconds. A slow render must not shift all subsequent deadlines.
+class ReelClock {
+public:
+    [[nodiscard]] bool due(std::uint64_t now_ms) const noexcept {
+        return !started_ || static_cast<double>(now_ms - start_ms_) >= elapsed_ms_;
+    }
+    [[nodiscard]] std::uint32_t frames() const noexcept { return frames_; }
+    [[nodiscard]] std::uint64_t elapsed(std::uint64_t now_ms) const noexcept {
+        return started_ ? now_ms - start_ms_ : 0;
+    }
+    void presented(std::uint64_t now_ms, double fps) noexcept {
+        if (!started_) {
+            started_ = true;
+            start_ms_ = now_ms;
+        }
+        elapsed_ms_ = static_cast<double>(++frames_) * 1000.0 / (fps > 0.0 ? fps : 15.0);
+    }
+
+private:
+    bool started_ = false;
+    std::uint64_t start_ms_ = 0;
+    std::uint32_t frames_ = 0;
+    double elapsed_ms_ = 0;
+};
+
 // Owns one optional startup reel at a time. Resource lookup, clocks, SDL
 // textures and audio devices remain adapter responsibilities; decoder and
 // decoded-frame lifetime end together on every terminal outcome.

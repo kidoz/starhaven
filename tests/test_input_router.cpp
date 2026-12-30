@@ -121,3 +121,69 @@ TEST_CASE("inspection follows the held right button only in the world", "[input]
     route(focus);
     CHECK_FALSE(router.inspecting);
 }
+
+TEST_CASE("all title and story choices require a matching release in logical pixels") {
+    InputRouter router;
+    const auto route = [&](SDL_Event event, StartupState state = StartupState::Title) {
+        return router.route(event, Panel::Other, state, false, true, {});
+    };
+    constexpr std::array kActions{
+        InputResult::TitleNew,
+        InputResult::TitleLoad,
+        InputResult::Credits,
+        InputResult::Quit,
+    };
+    constexpr std::array kKeys{SDLK_N, SDLK_L, SDLK_C, SDLK_ESCAPE};
+    for (int i = 0; i < 4; ++i) {
+        const auto y = static_cast<float>(9 + 62 * i);
+        const auto row = static_cast<std::size_t>(i);
+        CHECK(route(key_down(kKeys[row])) == kActions[row]);
+        CHECK(route(key_down(kKeys[row], true)) == InputResult::Consumed);
+        CHECK(route(click(482, y)) == InputResult::Consumed);
+        auto release = click(616, y + 44);
+        release.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        CHECK(route(release) == kActions[row]);
+        CHECK(route(click(500, y)) == InputResult::Consumed);
+        release.button.x = 617;
+        CHECK(route(release) == InputResult::Consumed);
+        CHECK(router.title_focus == -1);
+        CHECK(route(click(500, y + 45)) == InputResult::Consumed);
+        release.button.x = 500;
+        CHECK(route(release) == InputResult::Consumed);
+    }
+    SDL_Event leave{};
+    leave.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
+    CHECK(route(click(500, 9)) == InputResult::Consumed);
+    CHECK(route(leave) == InputResult::Consumed);
+    CHECK(router.title_focus == -1);
+    auto up = click(500, 9);
+    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    CHECK(route(up) == InputResult::Consumed);
+    CHECK(route(key_down(SDLK_UP)) == InputResult::Consumed);
+    CHECK(route(key_down(SDLK_RETURN)) == InputResult::Quit);
+    for (int i = 0; i < 2; ++i) {
+        auto event = click(i != 0 ? 350 : 74, 434);
+        CHECK(route(event, StartupState::Story) == InputResult::Consumed);
+        event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        CHECK(route(event, StartupState::Story) ==
+              (i != 0 ? InputResult::QuickStart : InputResult::CreateParty));
+    }
+    CHECK(route(key_down(SDLK_C), StartupState::Story) == InputResult::CreateParty);
+    CHECK(route(key_down(SDLK_Q), StartupState::Story) == InputResult::QuickStart);
+    CHECK(route(key_down(SDLK_SPACE), StartupState::Story) == InputResult::SkipStory);
+    CHECK(route(key_down(SDLK_ESCAPE), StartupState::Story) == InputResult::BackToTitle);
+}
+
+TEST_CASE("a held shortcut cannot skip credits or edit the next screen") {
+    InputRouter router;
+    for (auto event : {key_down(SDLK_C, true), key_down(SDLK_N, true), key_down(SDLK_F, true)}) {
+        CHECK(router.route(event, Panel::Other, StartupState::Credits, false, true, {}) ==
+              InputResult::Consumed);
+        CHECK(router.route(event, Panel::Creation, StartupState::PartyCreation, false, true, {}) ==
+              InputResult::Consumed);
+    }
+    for (auto event : {key_down(SDLK_ESCAPE), click(540, 154)}) {
+        CHECK(router.route(event, Panel::Other, StartupState::Credits, false, true, {}) ==
+              InputResult::Forward);
+    }
+}

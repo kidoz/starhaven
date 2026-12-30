@@ -139,7 +139,7 @@ public:
         const std::size_t index = archive_.find(name);
         if (index < archive_.size() && archive_.read(index, riff) == audio::SndError::None &&
             audio::decode_wav(riff, decoded) == audio::WavError::None && !decoded.samples.empty() &&
-            SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            ensure_audio()) {
             const SDL_AudioSpec spec{SDL_AUDIO_S16LE, decoded.channels,
                                      static_cast<int>(decoded.sample_rate)};
             effect_.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
@@ -161,7 +161,7 @@ public:
         }
         if (room_.stream == nullptr || rate != room_rate_ || stereo != room_stereo_) {
             stop_room();
-            if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            if (!ensure_audio()) {
                 return;
             }
             const SDL_AudioSpec spec{SDL_AUDIO_S16LE, stereo ? 2 : 1, rate};
@@ -198,7 +198,7 @@ public:
         const std::size_t index = archive_.find(name);
         if (index < archive_.size() && archive_.read(index, riff) == audio::SndError::None &&
             audio::decode_wav(riff, decoded) == audio::WavError::None && !decoded.samples.empty() &&
-            SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            ensure_audio()) {
             const SDL_AudioSpec spec{SDL_AUDIO_S16LE, decoded.channels,
                                      static_cast<int>(decoded.sample_rate)};
             step_.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
@@ -230,10 +230,15 @@ public:
             SDL_DestroyAudioStream(effect_.stream);
             effect_ = {};
         }
-        if (!voices_.empty()) {
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        if (step_.stream != nullptr) {
+            SDL_DestroyAudioStream(step_.stream);
+            step_ = {};
         }
         voices_.clear();
+        if (audio_started_) {
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            audio_started_ = false;
+        }
     }
 
     [[nodiscard]] std::size_t voice_count() const noexcept { return voices_.size(); }
@@ -263,7 +268,7 @@ private:
         const std::size_t index = entry == nullptr ? archive_.size() : archive_.find(entry->name);
         if (index < archive_.size() && archive_.read(index, riff) == audio::SndError::None &&
             audio::decode_wav(riff, decoded) == audio::WavError::None && !decoded.samples.empty() &&
-            SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+            ensure_audio()) {
             const SDL_AudioSpec spec{SDL_AUDIO_S16LE, decoded.channels,
                                      static_cast<int>(decoded.sample_rate)};
             voice.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
@@ -279,6 +284,15 @@ private:
         return it->second.stream == nullptr ? nullptr : &it->second;
     }
 
+    // SDL counts successful subsystem starts. Hold one reference per mixer,
+    // including the movie-only mixer which never opens a sound archive.
+    bool ensure_audio() {
+        if (!audio_started_)
+            audio_started_ = SDL_InitSubSystem(SDL_INIT_AUDIO);
+        return audio_started_;
+    }
+
+    bool audio_started_ = false;
     audio::SndArchive archive_;
     std::map<std::uint32_t, Voice> voices_;
     Voice effect_;  // the current one-shot; a new one replaces it

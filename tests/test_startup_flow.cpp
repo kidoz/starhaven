@@ -4,7 +4,7 @@
 
 using namespace starhaven::game;
 
-TEST_CASE("the normal opening advances through both movies to the title", "[startup]") {
+TEST_CASE("the normal opening advances through three movies to the title", "[startup]") {
     StartupFlow flow;
 
     REQUIRE(flow.state() == StartupState::Boot);
@@ -12,6 +12,9 @@ TEST_CASE("the normal opening advances through both movies to the title", "[star
     REQUIRE(flow.media_active());
     REQUIRE(flow.movie_name() == "3dologo");
 
+    (void)flow.dispatch(StartupAction::MediaFinished);
+    REQUIRE(flow.media_active());
+    REQUIRE(flow.movie_name() == "jvc");
     REQUIRE(flow.dispatch(StartupAction::MediaFinished).to == StartupState::OpeningIntro);
     REQUIRE(flow.movie_name() == "MM6Intro");
 
@@ -32,9 +35,12 @@ TEST_CASE("opening movies can be bypassed without entering the world", "[startup
 TEST_CASE("a confirmed party loads the new game through the world boundary", "[startup]") {
     StartupFlow flow{StartupState::Title};
 
-    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::PartyCreation);
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::Story);
+    REQUIRE(flow.dispatch(StartupAction::CreateParty).to == StartupState::PartyCreation);
+    REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Story);
     REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Title);
-    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::PartyCreation);
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::Story);
+    REQUIRE(flow.dispatch(StartupAction::CreateParty).to == StartupState::PartyCreation);
 
     const auto transition = flow.dispatch(StartupAction::ConfirmParty);
     REQUIRE(transition.to == StartupState::LoadingWorld);
@@ -62,7 +68,7 @@ TEST_CASE("credits return to the title after completion or skip", "[startup]") {
     REQUIRE(flow.dispatch(StartupAction::MediaFinished).to == StartupState::Title);
 
     REQUIRE(flow.dispatch(StartupAction::ChooseCredits).to == StartupState::Credits);
-    REQUIRE_FALSE(flow.credits_seen());
+    REQUIRE(flow.credits_seen());
     REQUIRE(flow.dispatch(StartupAction::MediaSkipped).to == StartupState::Title);
 }
 
@@ -96,6 +102,7 @@ TEST_CASE("missing media advances but unrelated actions do not", "[startup]") {
     REQUIRE_FALSE(ignored.changed());
     REQUIRE(flow.state() == StartupState::OpeningLogo);
 
+    REQUIRE(flow.dispatch(StartupAction::MediaUnavailable).to == StartupState::OpeningJvc);
     REQUIRE(flow.dispatch(StartupAction::MediaUnavailable).to == StartupState::OpeningIntro);
     REQUIRE(flow.dispatch(StartupAction::MediaUnavailable).to == StartupState::Title);
 }
@@ -124,11 +131,21 @@ TEST_CASE("back behavior is explicit in each menu phase", "[startup]") {
 }
 
 TEST_CASE("quit has one terminal state from every active phase", "[startup]") {
-    for (const StartupState state :
-         {StartupState::Boot, StartupState::InstallRequired, StartupState::OpeningLogo,
-          StartupState::OpeningIntro, StartupState::Title, StartupState::PartyCreation,
-          StartupState::SaveSelection, StartupState::Credits, StartupState::LoadingWorld,
-          StartupState::Playing, StartupState::FatalError}) {
+    for (const StartupState state : {
+             StartupState::Boot,
+             StartupState::InstallRequired,
+             StartupState::OpeningLogo,
+             StartupState::OpeningJvc,
+             StartupState::OpeningIntro,
+             StartupState::Title,
+             StartupState::Story,
+             StartupState::PartyCreation,
+             StartupState::SaveSelection,
+             StartupState::Credits,
+             StartupState::LoadingWorld,
+             StartupState::Playing,
+             StartupState::FatalError,
+         }) {
         StartupFlow flow{state};
         const auto transition = flow.dispatch(StartupAction::Quit);
         REQUIRE(transition.to == StartupState::Quit);
@@ -145,6 +162,19 @@ TEST_CASE("a new party draft opened during play can be cancelled even after load
     REQUIRE(flow.dispatch(StartupAction::LoadFailed).to == StartupState::PartyCreation);
     REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Playing);
     REQUIRE(flow.dispatch(StartupAction::Back).to == StartupState::Title);
-    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::PartyCreation);
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::Story);
+    REQUIRE(flow.dispatch(StartupAction::CreateParty).to == StartupState::PartyCreation);
+    CHECK(flow.dispatch(StartupAction::Back).to == StartupState::Story);
     CHECK(flow.dispatch(StartupAction::Back).to == StartupState::Title);
+}
+
+TEST_CASE("Quick Start publishes only after a successful load and can be retried", "[startup]") {
+    StartupFlow flow{StartupState::Title};
+    REQUIRE(flow.dispatch(StartupAction::ChooseNewGame).to == StartupState::Story);
+    CHECK_FALSE(flow.world_active());
+    REQUIRE(flow.dispatch(StartupAction::QuickStart).effect == StartupEffect::LoadNewGame);
+    CHECK_FALSE(flow.world_active());
+    REQUIRE(flow.dispatch(StartupAction::LoadFailed).to == StartupState::Story);
+    REQUIRE(flow.dispatch(StartupAction::QuickStart).to == StartupState::LoadingWorld);
+    CHECK(flow.dispatch(StartupAction::LoadSucceeded).to == StartupState::Playing);
 }

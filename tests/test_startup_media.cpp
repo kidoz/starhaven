@@ -179,13 +179,13 @@ TEST_CASE("finished and skipped reels take the same startup transition", "[start
     StartupFlow mouse_skip{StartupState::OpeningLogo};
 
     REQUIRE(natural.dispatch(startup_action_for_media_outcome(StartupMediaOutcome::Finished)).to ==
-            StartupState::OpeningIntro);
+            StartupState::OpeningJvc);
     REQUIRE(
         keyboard_skip.dispatch(startup_action_for_media_outcome(StartupMediaOutcome::Skipped)).to ==
-        StartupState::OpeningIntro);
+        StartupState::OpeningJvc);
     REQUIRE(
         mouse_skip.dispatch(startup_action_for_media_outcome(StartupMediaOutcome::Skipped)).to ==
-        StartupState::OpeningIntro);
+        StartupState::OpeningJvc);
 }
 
 TEST_CASE("decode failure advances an optional reel without entering play", "[startup_media]") {
@@ -196,4 +196,45 @@ TEST_CASE("decode failure advances an optional reel without entering play", "[st
 
     REQUIRE(transition.to == StartupState::Title);
     REQUIRE_FALSE(flow.world_active());
+}
+
+TEST_CASE("a delayed presentation never changes the nominal reel duration", "[startup_media]") {
+    ReelClock clock;
+    constexpr double kFps = 100000.0 / 6666.0;
+    REQUIRE(clock.due(120));
+    clock.presented(120, kFps);
+    CHECK_FALSE(clock.due(186));
+    CHECK(clock.due(187));
+    clock.presented(210, kFps);
+    CHECK(clock.due(254));
+    for (int i = 2; i < 2047; ++i)
+        clock.presented(120 + i * 67, kFps);
+    CHECK_FALSE(clock.due(120 + 136453));
+    CHECK(clock.due(120 + 136454));
+    clock = {};
+    CHECK(clock.due(0));
+}
+
+TEST_CASE("a missing middle reel releases the previous frame and continues to intro",
+          "[startup_media]") {
+    StartupFlow flow{StartupState::OpeningLogo};
+    StartupMediaController media;
+    const auto bytes = one_frame_video();
+    REQUIRE_FALSE(media.begin(flow.movie_name(), bytes));
+    StartupMediaFrame frame;
+    REQUIRE_FALSE(media.advance(frame));
+    const auto finished = media.advance(frame);
+    REQUIRE(finished.has_value());
+    REQUIRE(flow.dispatch(startup_action_for_media_outcome(
+                              finished.value_or(StartupMediaReport{}).outcome))
+                .to == StartupState::OpeningJvc);
+    const auto missing = media.begin(flow.movie_name(), {});
+    REQUIRE(missing.has_value());
+    CHECK(missing.value_or(StartupMediaReport{}).reel == "jvc");
+    REQUIRE_FALSE(media.active());
+    REQUIRE(flow.dispatch(startup_action_for_media_outcome(
+                              missing.value_or(StartupMediaReport{}).outcome))
+                .to == StartupState::OpeningIntro);
+    REQUIRE_FALSE(media.begin(flow.movie_name(), bytes));
+    CHECK(media.reel() == "MM6Intro");
 }
