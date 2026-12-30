@@ -1,8 +1,12 @@
 #include "game/new_game.hpp"
 
+#include <algorithm>
 #include <ranges>
+#include <string>
 
 #include "core/data/interface_strings.hpp"
+#include "core/data/item_generation.hpp"
+#include "core/random.hpp"
 #include "game/clock.hpp"
 #include "game/inventory.hpp"
 #include "game/player.hpp"  // kEyeHeight, the camera's height over the feet
@@ -52,20 +56,50 @@ const auto& base_stats(const Character& who) {
     return kBaseStats[static_cast<std::size_t>(class_family_of(who.class_name))];
 }
 
-// Prefer the first ordinary item of the requested type in the installed
-// table. Schools get a book to study. Exact starting rolls are unverified.
-const data::ItemStatsEntry* starter(const data::ItemStatsTable& items, int skill) {
-    for (const auto& row : items.entries()) {
-        if (row.id <= 0 || row.picture.empty() || row.material == "Artifact" ||
-            row.material == "Relic")
-            continue;
-        if (skill < 12 && static_cast<int>(row.skill_type) == skill + 1)
-            return &row;
-        if (skill >= 12 && row.equip_type == data::ItemEquipType::Book &&
-            data::scroll_spell_of(row.modifier_1) == (skill - 12) * 11 + 1)
-            return &row;
+// Skill-indexed starter gear IDs observed in the preset switch at 0x485ec0
+// and the editor switch at 0x452b4c. Zero means the skill grants no gear.
+[[nodiscard]] int starter_gear_item(int skill) noexcept {
+    switch (skill) {
+    case 0:
+        return 61;  // Staff
+    case 1:
+        return 1;  // Longsword
+    case 2:
+        return 15;  // Dagger
+    case 3:
+        return 23;  // Hand Axe
+    case 4:
+        return 31;  // Spear
+    case 5:
+        return 47;  // Crossbow
+    case 6:
+        return 50;  // Mace
+    case 8:
+        return 84;  // Wooden Shield
+    case 9:
+        return 66;  // Leather Armor
+    case 10:
+        return 71;  // Chain Mail
+    case 11:
+        return 76;  // Plate Armor
+    default:
+        return 0;
     }
-    return nullptr;
+}
+
+[[nodiscard]] bool grants_potion_bundle(int skill) noexcept {
+    switch (skill) {
+    case 21:  // Identify
+    case 23:  // Repair
+    case 25:  // Meditation
+    case 26:  // Perception
+    case 27:  // Diplomacy
+    case 29:  // Disarm Traps
+    case 30:  // Learning
+        return true;
+    default:
+        return false;
+    }
 }
 }  // namespace
 
@@ -185,29 +219,90 @@ PartyDraft starting_draft(const data::InterfaceStrings& words, bool preset) {
 }
 
 bool start_campaign(const PartyDraft& draft, bool seed_quest, const data::ItemStatsTable& items,
-                    assets::AssetCache& cache, SaveState& out) {
+                    const StarterGenerationTables& generation, assets::AssetCache& cache,
+                    SaveState& out, bool quick_start, std::uint32_t herb_seed) {
     SaveState state;
     if (!draft.ready() || !make_new_game_state(draft.members, seed_quest, state))
         return false;
+    const auto row_for = [&items](int item_id) -> const data::ItemStatsEntry* {
+        const auto* row = items.at(static_cast<std::size_t>(item_id));
+        return row != nullptr && row->id == item_id && !row->picture.empty() ? row : nullptr;
+    };
+    const auto add_to_pack = [&](Pack& pack, int item_id, int standard = 0, int strength = 0,
+                                 int special = 0, int charges = 0) {
+        const auto* row = row_for(item_id);
+        if (row == nullptr)
+            return false;
+        const auto& art = cache.icon(row->picture);
+        return pack.add(item_id, std::max(1, cells_across(art.width())),
+                        std::max(1, cells_across(art.height())), true, standard, strength, special,
+                        charges);
+    };
+    const auto equip_direct = [&](Character& who, Pack& pack, int item_id) {
+        const auto* row = row_for(item_id);
+        if (row == nullptr)
+            return false;
+        const Slot slot = slot_for(row->equip_type);
+        if (slot == Slot::Count)
+            return false;
+        const auto index = static_cast<std::size_t>(slot);
+        if (who.equipped[index] > 0 && !add_to_pack(pack, who.equipped[index]))
+            return false;
+        who.equipped[index] = item_id;
+        who.equipped_broken[index] = false;
+        who.worn_standard[index] = 0;
+        who.worn_strength[index] = 0;
+        who.worn_special[index] = 0;
+        who.worn_charges[index] = 0;
+        return true;
+    };
+
+    Mm6Random random{herb_seed};
+    data::ArtifactGenerationState artifacts;
     for (std::size_t m = 0; m < state.party.size(); ++m) {
+        Character& who = state.party[m];
         Pack pack;
-        for (const auto& item : state.packs[m])
-            if (!pack.place(item))
-                return false;
-        for (const auto& [name, rank] : state.party[m].skills) {
-            const int id = skill_id(name);
-            if (id < 0 || id > 18)
+        // newItemGen(out=slot 0, type=40 RingCategory, level=2) at 0x4857d3 and
+        // 0x4528bd runs before the skill grants; all starting items end identified.
+        data::GeneratedItem ring;
+        if (data::generate_random_item(generation.random_items, items, generation.standard_bonuses,
+                                       generation.special_bonuses, 2,
+                                       data::ItemGenerationType::RingCategory, random, artifacts,
+                                       ring) != data::ItemGenerationError::None)
+            return false;
+        if (!add_to_pack(pack, ring.item_id, ring.standard_bonus, ring.standard_bonus_strength,
+                         ring.special_bonus, ring.charges))
+            return false;
+        if (!quick_start && !equip_direct(who, pack, 58))
+            return false;
+        for (std::size_t s = 0; s < kSkillNames.size(); ++s) {
+            const int skill = static_cast<int>(s);
+            const std::string name(kSkillNames[s]);
+            const auto it = who.skills.find(name);
+            if (it == who.skills.end() || it->second < 1)
                 continue;
-            const auto* row = starter(items, id);
-            if (row == nullptr)
-                return false;
-            const auto& art = cache.icon(row->picture);
-            if (!pack.add(row->id, std::max(1, cells_across(art.width())),
-                          std::max(1, cells_across(art.height()))))
-                return false;
+            if (const int gear = starter_gear_item(skill); gear != 0) {
+                const bool ok =
+                    quick_start ? equip_direct(who, pack, gear) : add_to_pack(pack, gear);
+                if (!ok)
+                    return false;
+            } else if (skill >= 12 && skill <= 18) {
+                who.known_spells.insert(1 + 11 * (skill - 12));
+                if (!add_to_pack(pack, 301 + 11 * (skill - 12)))
+                    return false;
+            } else if (grants_potion_bundle(skill)) {
+                if (!add_to_pack(pack, 163))
+                    return false;
+                const int herb = 160 + random.next() % 3;
+                if (!add_to_pack(pack, herb))
+                    return false;
+            }
         }
+        if (m == 0 && seed_quest && !add_to_pack(pack, 505))
+            return false;
         state.packs[m] = pack.items();
     }
+    state.misc_seed = random.state();
     out = std::move(state);
     return true;
 }

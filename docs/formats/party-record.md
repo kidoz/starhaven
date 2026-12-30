@@ -3,7 +3,7 @@ title: "Party runtime record"
 summary: "Observed structure and partially named fields of the Might and Magic VI in-memory party record."
 doc_type: reference
 status: partial
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 tags:
   - mm6
   - runtime
@@ -349,8 +349,47 @@ initializer maps display columns five and six to player offsets
 | Cleric | 9 | 11 | 7 | 17 | 15 | 13 | 11 | 12 | Mind, Meditation |
 | Sorcerer | 7 | 11 | 17 | 7 | 15 | 13 | 13 | 9 | Water, Meditation |
 
-StarHaven loads names at runtime. Both paths validate the point budget,
-two mandatory skills and two eligible choices per member. Each starting
-weapon or armor skill supplies an ordinary matching item. Each starting
-magic school supplies a first spellbook in the pack. These equipment
-choices and exact original item rolls remain unverified.
+Before skill grants, both routes generate one item through `newItemGen`
+(`0x448790`) into item slot 0 with type `40` (`RingCategory`) and treasure
+level `2` (`0x4857d3`, `0x4528bd`). Base ring rows in `ITEMS.TXT` include Fine
+Ring (120), Sparkling Ring (121), Lunar Ring (122) and Witch Ring (123).
+Then both routes grant skill items and known spells by walking skill
+IDs 0–30 in ascending order and acting on every skill the character holds
+(preset `0x4857e5`–`0x485dca`, editor `0x4529e1`–`0x452ad8`). `observed`
+
+| Skill IDs | Original grant |
+| --- | --- |
+| 0 Staff, 1 Sword, 2 Dagger, 3 Axe, 4 Spear, 5 Bow, 6 Mace | Gear item IDs 61, 1, 15, 23, 31, 47, 50 respectively |
+| 8 Shield, 9 Leather, 10 Chain, 11 Plate | Gear item IDs 84, 66, 71, 76 respectively |
+| 12–18 Fire through Body Magic | School spell 1 known (spell IDs 1, 12, 23, 34, 45, 56, 67) and the spell-2 book in the pack (item IDs 301, 312, 323, 334, 345, 356, 367) |
+| 21 Identify, 23 Repair, 25 Meditation, 26 Perception, 27 Diplomacy, 29 Disarm Traps, 30 Learning | Potion Bottle (item 163) plus one herb drawn from items 160, 161 or 162 (`rand() % 3`) per such skill |
+| 7 Blaster, 19 Light, 20 Dark, 22 Merchant, 24 Bodybuilding, 28 Thievery | Nothing |
+
+In the preset route the skill gear is worn into its item's body anchor
+(`0x4bf8a0[equip_type]`). In the editor route every member wears a Club
+(item 58, `0x4528d3`–`0x4528d5`) and the skill gear goes into the pack via
+`0x486f80` alongside the books and bottles. Member 0 receives The Letter
+(item 505) in the pack after the skill loop (`0x485dd7`, `0x452ae5`), and
+every non-empty item slot is marked identified (flag bit 0 at item `+0x14`,
+`0x485df6`–`0x485e21`, `0x452af3`–`0x452b0a`). Class initialization zeroes
+the known-spell bytes (`0x483e7f`–`0x483e8f`), so a new character's known
+spells come from the school grants above, not from a universal First Aid
+grant. `observed`
+
+A live native run of this 1.2 build under Sikarugir Wine confirmed the Quick
+Start item slots, equipped anchors and known-spell indices above, including
+the generated ring in item slot 0 of every pack, seat 0's `345` book and `505`
+letter, school spell 1 known (`44` -> spell `45`, `11` -> `12`, `55,66` ->
+`56,67`, `0,22` -> `1,23`), and potion bottle `163` plus a herb in
+`160`–`162`. It also showed original missile gear occupying its own body
+anchor (`anchor 2` for Crossbow) alongside a melee weapon at `anchor 1`.
+
+StarHaven loads names at runtime, validates the point budget, two mandatory
+skills and two eligible choices per member, and applies these grants in
+`src/game/new_game.cpp` (`start_campaign`). Its pack is 14 × 9 cells using
+the engine's icon-cell rule. StarHaven's `Slot` enum has one weapon slot, so
+`slot_for` maps missile gear to `Slot::Weapon` and moves an item displaced
+from an occupied slot into the pack rather than adding a separate missile
+anchor. Starting ring and herb draws use one explicit `Mm6Random` stream
+seeded per run and advancing `misc_seed`, rather than process-global
+`rand()`. `inferred` engine policies.

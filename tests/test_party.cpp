@@ -226,7 +226,7 @@ TEST_CASE("reshaping a character re-derives what the class decides", "[party]") 
     who.class_name = "Cleric";
     derive_start(who);
     REQUIRE(who.max_spell_points > 0);
-    REQUIRE(who.known_spells.contains(68));
+    REQUIRE(who.known_spells.empty());
     who.class_name = "Knight";
     derive_start(who);
     REQUIRE(who.max_spell_points == 0);

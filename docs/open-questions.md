@@ -3,7 +3,7 @@ title: "Open-question register"
 summary: "Authoritative evidence-backed answers and unresolved questions gathered from public StarHaven documentation."
 doc_type: index
 status: verified
-last_updated: 2026-12-30
+last_updated: 2026-12-31
 tags:
   - open-questions
   - research
@@ -59,8 +59,16 @@ establish which reels appear, what each skip input does, how the smaller
 intro is displayed and which of its two audio tracks play.
 The [New Game routes](explanation/startup-journey.md#new-path) and
 [preset assignments](formats/party-record.md#where-a-new-game-begins)
-are supported by the 1.2 dispatcher and initialization data. Scroll
-timing, original starting equipment and random item rolls remain open.
+are supported by the 1.2 dispatcher and initialization data. Starting
+the generated `RingCategory` starter item at treasure level 2, gear IDs,
+the custom route's equipped Club, school spell-1 knowledge plus spell-2
+books, the potion-bottle and random-herb bundles and the seat-0 letter grant
+are observed in the two 1.2 grant routines and implemented in
+`start_campaign`, and a Sikarugir Wine run of the original confirmed the
+Quick Start item slots, known spells and worn anchors. Original uses a
+separate missile body anchor; StarHaven's single weapon `Slot` keeps
+displaced gear in the pack by policy. Story scroll timing, exact pack cell
+rounding and bare-metal Windows pack-screen comparison remain open.
 
 | Document | Answer | Status |
 | --- | --- | --- |

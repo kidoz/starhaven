@@ -600,9 +600,9 @@ inline void derive_start(Character& c) {
     if (casts_spells(c.class_name)) {
         c.max_spell_points = class_spell_points(
             c.class_name, 1, attribute_bonus(c.attribute(Attribute::Personality)));
-        // Every caster starts knowing First Aid; the choice of that one
-        // spell is this engine's. `inferred`
-        c.known_spells.insert(68);
+        // Class init zeroes the known-spell arrays at 0x483e7f–0x483e8f; school
+        // grants add each held magic school's first spell in start_campaign.
+        // `observed` in MM6 1.2.
     }
     c.spell_points = c.max_spell_points;
     c.armor_bonus = 0;

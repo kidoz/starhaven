@@ -135,7 +135,10 @@ struct Campaign {
                   world::MapScript::parse(raw, global) == world::MapScriptError::None,
               "load global events");
         SaveState fresh;
-        check(start_campaign(starting_draft(words), true, items, cache, fresh), "new game");
+        check(start_campaign(starting_draft(words), true, items,
+                             StarterGenerationTables{random, standard, special}, cache, fresh,
+                             true),
+              "new game");
         restore(fresh);
         const auto opening = live.camera.position;
         live.arrive_at_start();

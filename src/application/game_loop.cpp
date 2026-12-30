@@ -724,8 +724,8 @@ int run(int argc, char** argv) {
     // The opening quest's own seed: bit 81's designers' note reads "Set
     // when the party starts", and its journal line is "Show Sulman's letter
     // to Andover Potbello" — so a fresh party begins holding The Letter
-    // (item 505) with the bit lit. `observed` for the note; the seeding
-    // site is the engine's.
+    // (item 505) with the bit lit. `observed` for bit 81 at 0x4862c1 and the
+    // item 505 grant to seat 0 at 0x485dd7 and 0x452ae5.
     bool seed_start = true;
     // Interactive startup and explicit creation use the shared point budget.
     // Direct map captures and benchmarks can enter the world immediately.
@@ -2287,19 +2287,31 @@ int run(int argc, char** argv) {
                         party[0].attributes[1] == 6 &&
                         std::ranges::all_of(party, [](const auto& member) {
                             return member.skills.size() == game::kStartingSkillsRequired &&
-                                   member.known_spells.empty();
+                                   member.equipped[static_cast<std::size_t>(game::Slot::Weapon)] ==
+                                       58;
                         });
-                    // Utility skills such as Meditation do not grant an item.
+                    // Observed 1.2 custom-editor grants: generated ring and
+                    // Club worn/packed, gear and school books packed, spell 1
+                    // per school known, and a bottle plus herb per bundle skill.
                     bool stocked = true;
                     for (std::size_t seat = 0; seat < party.size(); ++seat) {
-                        const auto gear =
-                            std::ranges::count_if(party[seat].skills, [](const auto& entry) {
-                                const int id = game::skill_id(entry.first);
-                                return id >= 0 && id <= 18;
-                            });
-                        stocked = stocked &&
-                                  packs[seat].size() == static_cast<std::size_t>(gear) +
-                                                            (seat == 0 && seed_start ? 1u : 0u);
+                        std::size_t expected_pack = 1;  // generated starter ring
+                        std::set<int> expected_spells;
+                        for (const auto& entry : party[seat].skills) {
+                            const int id = game::skill_id(entry.first);
+                            if ((id >= 0 && id <= 6) || (id >= 8 && id <= 11)) {
+                                ++expected_pack;
+                            } else if (id >= 12 && id <= 18) {
+                                ++expected_pack;
+                                expected_spells.insert(1 + 11 * (id - 12));
+                            } else if (id == 21 || id == 23 || id == 25 || id == 26 || id == 27 ||
+                                       id == 29 || id == 30) {
+                                expected_pack += 2;
+                            }
+                        }
+                        stocked = stocked && party[seat].known_spells == expected_spells &&
+                                  packs[seat].size() ==
+                                      expected_pack + (seat == 0 && seed_start ? 1u : 0u);
                     }
                     const bool gate = clock.minutes() == game::kStartMinute &&
                                       camera.forward().z > 0.999f && camera.right().x > 0.999f;
@@ -2736,8 +2748,11 @@ int run(int argc, char** argv) {
                 story.skipped = true;
                 continue;
             case InputResult::QuickStart:
-                if (!game::start_campaign(game::starting_draft(interface_words), seed_start,
-                                          item_stats, cache, pending_load)) {
+                if (!game::start_campaign(
+                        game::starting_draft(interface_words), seed_start, item_stats,
+                        game::StarterGenerationTables{random_items, standard_bonuses,
+                                                      special_bonuses},
+                        cache, pending_load, true, static_cast<std::uint32_t>(SDL_GetTicks()))) {
                     creation_message = "Check the installed party and item data.";
                     continue;
                 }
@@ -3310,8 +3325,12 @@ int run(int argc, char** argv) {
                         creation_message = "Spend all points before starting.";
                     else if (!creation_draft.ready())
                         creation_message = "Each member needs a name and four skills.";
-                    else if (!game::start_campaign(creation_draft, seed_start, item_stats, cache,
-                                                   pending_load))
+                    else if (!game::start_campaign(creation_draft, seed_start, item_stats,
+                                                   game::StarterGenerationTables{random_items,
+                                                                                 standard_bonuses,
+                                                                                 special_bonuses},
+                                                   cache, pending_load, false,
+                                                   static_cast<std::uint32_t>(SDL_GetTicks())))
                         creation_message = "Check the installed starting item data.";
                     else {
                         if (map_audio_ready)
