@@ -452,7 +452,9 @@ std::vector<std::byte> make_odm_entry_with_meshes(const std::vector<MeshSpec>& s
             put_i32(o + 0x04, 0);      // normal y
             put_i32(o + 0x08, 65536);  // normal z = 1.0 in 16.16
             put_i32(o + 0x0C, -65536 * static_cast<std::int32_t>(f + 1));
-            put_u32(o + 0x1C, 0x100u + f);          // attributes
+            put_u32(o + 0x1C, 0x100u + f);  // attributes
+            put_u16(o + 0x112, static_cast<std::uint16_t>(-20));
+            put_u16(o + 0x114, 258);
             payload[o + 0x12E] = s.facet_vertices;  // polygon size
             for (std::uint8_t k = 0; k < s.facet_vertices; ++k) {
                 // Cycle through the model's own vertices.
@@ -564,6 +566,8 @@ TEST_CASE("model meshes decode vertices, facets, and texture names", "[odm]") {
     REQUIRE(f0.vertex_ids[3] == 3);
     REQUIRE(f0.u[2] == 20);
     REQUIRE(f0.v[2] == 40);
+    CHECK(f0.texture_u(2) == 0);
+    CHECK(f0.texture_v(2) == 298);
     REQUIRE(f0.texture_name == "tex0x0");
     REQUIRE(meshes[0].facets[1].texture_name == "tex0x1");
     REQUIRE(meshes[0].facets[1].attributes == 0x101);

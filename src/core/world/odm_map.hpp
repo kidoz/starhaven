@@ -174,6 +174,11 @@ struct OdmModelFacet {
     std::array<std::int16_t, kFacetMaxVertices> u{};
     std::array<std::int16_t, kFacetMaxVertices> v{};
 
+    // Signed shifts applied before tiling. Keep the stored arrays intact.
+    std::int16_t offset_u = 0, offset_v = 0;
+    [[nodiscard]] int texture_u(std::size_t corner) const { return u[corner] + offset_u; }
+    [[nodiscard]] int texture_v(std::size_t corner) const { return v[corner] + offset_v; }
+
     // The facet's texture: a BITMAPS.LOD entry name. May be empty.
     std::string texture_name;
 

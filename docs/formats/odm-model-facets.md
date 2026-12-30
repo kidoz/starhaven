@@ -3,7 +3,7 @@ title: "ODM model facets and geometry stream"
 summary: "Verified geometry-stream and facet-record layouts for Might and Magic VI outdoor models."
 doc_type: reference
 status: partial
-last_updated: 2026-08-01
+last_updated: 2026-12-30
 tags:
   - mm6
   - odm
@@ -99,7 +99,10 @@ would desynchronize on any map that used one. `observed`
 | 0x20 | 40 | u16[20] | vertex_ids | observed | indices into this model's vertices |
 | 0x48 | 40 | i16[20] | u | observed | per-vertex texture coordinate, texels |
 | 0x70 | 40 | i16[20] | v | observed | per-vertex texture coordinate, texels |
-| 0x98 | 150 | — | unknown | unknown | three further 20-entry i16 arrays and a tail |
+| 0x98 | 122 | — | unknown | unknown | three further 20-entry i16 arrays and a word |
+| 0x112 | 2 | i16 | offset U | observed | horizontal texel offset |
+| 0x114 | 2 | i16 | offset V | observed | vertical texel offset |
+| 0x116 | 24 | — | tail | partial | includes the event id at 0x124 |
 | 0x12E | 1 | u8 | vertex_count | observed | the polygon's size |
 | 0x12F | 5 | — | unknown | unknown | |
 
@@ -130,19 +133,16 @@ Every id in every facet indexes inside its own model's vertex array. `observed`
 ### Texture coordinates
 
 `u`/`v` are per-vertex texture coordinates in texels, parallel to
-`vertex_ids`. Dividing by the texture's width/height gives normalized
-coordinates that tile correctly on real geometry. `observed`
+`vertex_ids`. The draw path reads the per-corner values at `0x4080c0`.
+At `0x469bc3` and `0x469bce` MM6 1.2 reads two additional signed words
+from the facet at `+0x112` and `+0x114`. `observed`
 
-They are close to the vertex world position projected onto the two axes the
-facet's normal does *not* dominate, but not identically so: a per-facet offset
-is involved, and the exact rule reproduces only about half the facets.
-`unknown` — this does not block rendering, because the values are stored
-explicitly rather than derived. Confirmed from the executable: the renderer
-(`fcn.004080c0`) reads the stored `u`/`v` directly and does **not** derive them
-at runtime, and the `+0x10` span (the candidate offset/gradient seat) is not
-read by the render path — consistent with it being zero in most facets. The
-mismatch is an authoring-time offset baked into the stored values, not a runtime
-computation to recover. `observed`
+Add these shifts before dividing by the width and height and wrapping.
+For example, the front of the New Sorpigal gate sign has U from −9856
+to −9600 and V from −576 to −448. The shifts +9856 and +576 map its
+corners to the outer edges of a 256×128 texture. Without them the
+horizontal and vertical repeats split the lettering at the center.
+The stored coordinates and the shifts remain separate in the parser.
 
 ### Attributes
 
@@ -236,5 +236,5 @@ mis-attribute later models' facets.
   remaining bits (`0x1000`, `0x2000000`, …) are still `unknown`.
 - The exact rule that derives `u`/`v` from world coordinates — resolved as
   **not a runtime computation**: the renderer reads the stored `u`/`v` directly
-  and the `+0x10` span is unused by it (see the u/v note above). The remaining
-  mismatch is an authoring-time offset in the stored values.
+  and the `+0x10` span is unused by it (see the u/v note above). For display, apply the
+  separate signed texture shifts recorded in the facet.

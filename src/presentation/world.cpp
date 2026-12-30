@@ -117,8 +117,9 @@ void draw_outdoor(render::SceneRenderer& scene, const world::MapSession& session
                 for (int c = 0; c < 3; ++c) {
                     const auto& v = m.vertices[f.vertex_ids[idx[c]]];
                     w[static_cast<std::size_t>(c)] = world::to_render_space(v.x, v.y, v.z);
-                    uv[static_cast<std::size_t>(c)] = {static_cast<float>(f.u[idx[c]]) * inv_w,
-                                                       static_cast<float>(f.v[idx[c]]) * inv_h};
+                    uv[static_cast<std::size_t>(c)] = {
+                        static_cast<float>(f.texture_u(idx[c])) * inv_w,
+                        static_cast<float>(f.texture_v(idx[c])) * inv_h};
                 }
                 scene.draw_triangle(w, uv, lambert, tex, render::WrapMode::Repeat, false);
             }
